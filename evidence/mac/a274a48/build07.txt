@@ -1,0 +1,69 @@
+Sun Dec 27 20:28:41 UTC 2026
+VERIFIED a274a48306dce2182116de99f8cd26dd207b89f4 88 files 8bb6e93d88bcd119fc45d363d3e2b18a36224f780f377b64f158f5e5339072b3
+Darwin arm64
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+machdep.cpu.brand_string: Apple M2 Pro
+hw.physicalcpu: 12
+hw.memsize: 17179869184
+Xcode 27.3
+Build version 27C47
+SDK 27.3
+swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+Target: arm64-apple-macosx27.2.0
+Apple clang version 21.0.0 (clang-2100.5.3.3)
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+cargo 1.99.1 (5f94df478 2026-08-27)
+Python 3.12.11
+GStreamer 1.28.10
+CARGO_BUILD_JOBS=1 MACOSX_DEPLOYMENT_TARGET=14.0
+ODIN_TYPECHECK_ONLY=1 bash scripts/build-macos.sh full
+typecheck-media-a274a48-01 exit=0 tee exit=0
+bash scripts/build-macos.sh full
+Using private Servo visibility and navigation overrides target/odin-overrides/e91704e9add862d398a3.toml
+warning: `servo-script-bindings` (lib) generated 2 warnings (run `cargo fix --lib -p servo-script-bindings` to apply 1 suggestion)
+warning: `servo-script` (lib) generated 50 warnings (run `cargo fix --lib -p servo-script` to apply 33 suggestions)
+   Compiling odin-policy v0.1.0 (snapshots/a274a48306dce2182116de99f8cd26dd207b89f4/policy)
+   Compiling odin-recovery v0.1.0 (snapshots/a274a48306dce2182116de99f8cd26dd207b89f4/bridge)
+   Compiling odin-engine v0.1.0 (snapshots/a274a48306dce2182116de99f8cd26dd207b89f4/engine)
+    Finished `release` profile [optimized] target(s) in 11.72s
+Verified a274a48306dce2182116de99f8cd26dd207b89f4
+media-full-a274a48-01 exit=0 tee exit=0
+Odin --version
+a274a48306dce2182116de99f8cd26dd207b89f4
+Odin.app: valid on disk
+Odin.app: satisfies its Designated Requirement
+Odin.app/Contents/MacOS/Odin: valid on disk
+Odin.app/Contents/MacOS/Odin: satisfies its Designated Requirement
+Identifier=local.odin.browser.test
+Format=app bundle with Mach-O thin (arm64)
+CDHash=8c8836dec042bbc09abdb710afa227f2d166c856
+Signature=adhoc
+ platform MACOS
+    minos 14.0
+      sdk 27.3
+9c79a21ce857c1f2f6dc9dcbe538a3cbe5a4ce04225d0e9b1b61c181788b55e3  Odin.app/Contents/MacOS/Odin
+Odin.app/Contents/Frameworks/libodin_engine.dylib: valid on disk
+Odin.app/Contents/Frameworks/libodin_engine.dylib: satisfies its Designated Requirement
+Identifier=libodin_engine-55554944ce24b7b2f628392c8e7b09c1a7f0e15b
+Format=Mach-O thin (arm64)
+CDHash=b0b889517adf72e787e14d83068cb93d73c4d917
+Signature=adhoc
+ platform MACOS
+    minos 14.0
+      sdk 27.3
+3fe4ca94f8451558942acdebac17d9b929061089b40c9b7a9b5c6ec7e1575e7b  Odin.app/Contents/Frameworks/libodin_engine.dylib
+Odin.app/Contents/Frameworks/libodin_recovery.dylib: valid on disk
+Odin.app/Contents/Frameworks/libodin_recovery.dylib: satisfies its Designated Requirement
+Identifier=libodin_recovery-5555494486e47d91d1a133f7bcb9e8d1d876443d
+Format=Mach-O thin (arm64)
+CDHash=2fbc1838d5d424bab50dc722893e8c1130798da2
+Signature=adhoc
+ platform MACOS
+    minos 14.0
+      sdk 27.3
+15053c7f0ac7004f9699c3db0682f1445a60f630611cb62488854950e2747f60  Odin.app/Contents/Frameworks/libodin_recovery.dylib
+a95a00a9e2166fed0555203ba12f2bf11d895c0adc6abd6cacb1ef7deee0ebe0  Odin.app/Contents/Resources/Odin.icns
+dcf9aa80aed23928e386df078751edb990d888236e421f2cdce3bf17948233b1  media-full-a274a48-01.log
+18ee41b1e92045df584f915dcfbdf8c195d411a57d061e43ae8c1aaba0f3c413  typecheck-media-a274a48-01.log

@@ -1,0 +1,9 @@
+off07-1 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GLD_TEXTURE_INDEX_2D 1
+off07-8 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GLD_TEXTURE_INDEX_2D 1
+off07-24 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GLD_TEXTURE_INDEX_2D 1
+on07-24 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GLD_TEXTURE_INDEX_2D 1
+on07-38 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GLD_TEXTURE_INDEX_2D 1
+rec07 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GLD_TEXTURE_INDEX_2D 1
+minrec07 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GLD_TEXTURE_INDEX_2D 1
+work07 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GLD_TEXTURE_INDEX_2D 3
+ordinary07 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GLD_TEXTURE_INDEX_2D 2

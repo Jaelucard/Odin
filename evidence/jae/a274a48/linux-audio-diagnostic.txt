@@ -1,0 +1,19 @@
+Jae isolated Linux container. Default frozen t07 content and actions, OpenAL null output.
+Revision a274a48306dce2182116de99f8cd26dd207b89f4
+ALSOFT_DRIVERS=null
+gst-inspect-1.0 version 1.22.0
+GStreamer 1.22.0
+https://tracker.debian.org/pkg/gstreamer1.0
+
+/src/target/debug/libodin_engine.so: OK
+open {"state":{"id":"t07","kind":"media","document":1,"origin":"http://127.0.0.1:35817","path":"/page/t07","hidden":false,"status":"Ready","fault":"","progress":0,"hiddenProgress":0,"muted":false,"mediaPath":"/silence.wav","playing":false},"frame":{"width":980,"height":650,"sha256":"93fe54baf5453df78b47528a51cef575b70f04d99e2827f39e476ceacdcbee02","levels":168},"restartable":true}
+started {"id":"t07","kind":"media","document":1,"origin":"http://127.0.0.1:35817","path":"/page/t07","hidden":false,"status":"Playing","fault":"","progress":0,"hiddenProgress":0,"muted":false,"mediaPath":"/silence.wav","playing":true}
+open {"state":{"id":"t04","kind":"filter","document":1,"origin":"http://127.0.0.1:35817","path":"/page/t04","hidden":false,"status":"Ready","fault":"","items":"Map,Beacon,Compass,Lamp","query":""},"frame":{"width":980,"height":650,"sha256":"6cfea11764fd83fe2af012bc2858c39b855e631d23115620f6efea75ce915f3a","levels":164},"restartable":true}
+hidden {"id":"t07","kind":"media","document":1,"origin":"http://127.0.0.1:35817","path":"/page/t07","hidden":true,"status":"Playing","fault":"","progress":5680,"hiddenProgress":5680,"muted":false,"mediaPath":"/silence.wav","playing":true}
+visibility-events [["hidden",true],["visible",true]]
+Done checking foreground, hidden progress and return. Closing pages.
+Released view handles. Destroying engine.
+
+(python3:14): GStreamer-CRITICAL **: 20:31:37.622: gst_bus_set_flushing: assertion 'GST_IS_BUS (bus)' failed
+Engine stopped.
+Process exit 0

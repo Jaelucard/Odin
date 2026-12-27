@@ -1,0 +1,27 @@
+Offline functional replay on Jae. No live browser, timing or memory collection.
+Revision 5ee011acefb55fd82ef92f896d532a3e06830889 Python 3.12.13 Workload 1 Freeze 132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797
+
+Raw SHA-256 a2e4f0f25839b8f2aa16f40658e374f3bc67fb617ce2dbf053ae00aef6f125db
+$ python -m bench verify-smoke evidence/mac/a274a48/off07-1.json --tabs 1 --variant minimal-off --revision a274a48306dce2182116de99f8cd26dd207b89f4
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 1, "build": "a274a48306dce2182116de99f8cd26dd207b89f4", "attempts": 3, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 7b95e2c5f01517345bef5042c2a9029e33f9b050f6e07a849a15d64cf43f7eb3
+$ python -m bench verify-smoke evidence/mac/a274a48/off07-8.json --tabs 8 --variant minimal-off --revision a274a48306dce2182116de99f8cd26dd207b89f4
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 8, "build": "a274a48306dce2182116de99f8cd26dd207b89f4", "attempts": 24, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 552f82916f4a8b1086099dcd13d6eee61e30adee09be3df1db57e031bf92cd33
+$ python -m bench verify-smoke evidence/mac/a274a48/off07-24.json --tabs 24 --variant minimal-off --revision a274a48306dce2182116de99f8cd26dd207b89f4
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 24, "build": "a274a48306dce2182116de99f8cd26dd207b89f4", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 ecd447a16820e1d110c78427c917a2c10f876a380c89edf7d6b20dc8584bd735
+$ python -m bench verify-smoke evidence/mac/a274a48/on07-24.json --tabs 24 --variant full-on --revision a274a48306dce2182116de99f8cd26dd207b89f4
+{"kind": "functional-replay", "variant": "full-on", "tabs": 24, "build": "a274a48306dce2182116de99f8cd26dd207b89f4", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 080373b170739d9fc4df0683ae1affde19c9657bc9b023560585c0f51bcbd829
+$ python -m bench verify-smoke evidence/mac/a274a48/on07-38.json --tabs 38 --variant full-on --revision a274a48306dce2182116de99f8cd26dd207b89f4
+{"kind": "functional-replay", "variant": "full-on", "tabs": 38, "build": "a274a48306dce2182116de99f8cd26dd207b89f4", "attempts": 114, "deactivated_returns": []}
+exit 0 expected 0
