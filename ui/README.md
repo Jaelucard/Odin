@@ -20,7 +20,7 @@ Run `sh ui/tests/run.sh` from the repository root in a Swift environment. On Win
 docker run --rm --network none --mount "type=bind,source=$PWD,target=/src,readonly" -w /src swift:6.2.3-noble sh ui/tests/run.sh
 ```
 
-The runner parses every UI source, then compiles and runs the production Foundation model and simulated engine against the shared contract in a temporary directory. It checks benchmark identity and command sequencing, stale generations, failed restores and writes, library retention, profile scoping, 24 and 38 tabs, cleanup, split visibility, overview safety and layout thresholds. A Linux parse cannot check AppKit symbols or native input.
+The runner parses every UI source, then compiles and runs the production Foundation model and simulated engine against the shared contract in a temporary directory. It checks benchmark identity and command sequencing, stale generations, failed restores and writes, library retention, profile scoping, 24 and 38 tabs, cleanup, split visibility, overview safety and layout thresholds. With the integrated app sources present, the same command also exercises the production ManagedEngine wrapper using synthetic fixture verification and a controlled recovery port. This does not exercise Rust policy or Servo. A Linux parse cannot check AppKit symbols or native input.
 
 ## Checks for the lead's Mac tester
 
@@ -28,7 +28,7 @@ From the integrated checkout, run the existing simulation build command and use 
 
 ```sh
 bash scripts/build-macos.sh simulation
-revision="$(git rev-parse HEAD)"   # use the value from REVISION in a source snapshot
+if [ -f REVISION ]; then revision="$(cat REVISION)"; else revision="$(git rev-parse HEAD)"; fi
 ODIN_EVIDENCE_DIR="$(mktemp -d)" "out/$revision/simulation/Odin.app/Contents/MacOS/Odin" --simulate --ui-smoke
 ```
 

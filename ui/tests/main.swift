@@ -341,10 +341,92 @@ private func simulationLoop() {
     print("PASS simulated engine, guarded unload, failure injection and repeatable recovery")
 }
 
+#if MANAGED_UI_CHECK
+// This double selects a single eligible fixture. The production wrapper still has
+// to validate the candidate, request an unload and confirm the returned content.
+@MainActor
+private final class ShellRecovery: RecoveryPort {
+    var saved: PolicyTab?
+    var attempts: [PageCommand] = []
+    var checked: [Bool] = []
+    func pressure(_ level: String, tabs: [PolicyTab]) throws -> PageCommand? {
+        guard let page = tabs.first(where: { !$0.visible && ($0.keep ?? "automatic") == "automatic" }) else { return nil }
+        saved = page
+        return PageCommand(kind: .unload, key: page.key, generation: page.generation)
+    }
+    func archive(_ tab: PolicyTab) throws -> Bool { saved = tab; return true }
+    func authorize(_ command: PageCommand) throws -> Bool {
+        attempts.append(command)
+        guard let saved = saved else { return false }
+        return command.key == saved.key && command.url == saved.url && command.generation > saved.generation
+    }
+    func confirm(_ event: PageEvent, intended: Bool) throws -> Bool {
+        checked.append(intended)
+        if intended { saved = nil }
+        return intended
+    }
+    func cancel(_ key: PageKey) {}
+}
+
+@MainActor
+private func managedIntegration() throws {
+    let simulated = SimulatedBrowserEngine(directory: scratch.appendingPathComponent("managed"))
+    let recovery = ShellRecovery()
+    let model = ProductSession(simulated: false, benchmark: true)
+    let origin = "http://127.0.0.1:8181"
+    let managed = ManagedEngine(engine: simulated, recovery: recovery, automatic: true) { _, key, completion in
+        let value = """
+        {"origin":"\(origin)","path":"/\(key.tab)","document":1,"fault":"","id":"\(key.tab)","kind":"article"}
+        """
+        completion(.success(value))
+    }
+    managed.onEvent = { model.receive($0) }
+    model.onKeepChange = { managed.keep($0, generation: $1, value: $2) }
+    func pump() { for command in model.flushCommands() { managed.send(command) } }
+    func open(_ id: String) -> ProductPage {
+        let key = PageKey(profile: "test", tab: id)
+        let fixture = Fixture(id: id, role: "standby", page: "/" + id, kind: "article", protection: [], reload_safe: true)
+        let url = origin + fixture.page
+        managed.register(fixture, key: key, url: url)
+        let page = model.open(url, key: key, force: true)!
+        pump()
+        return page
+    }
+    let a = open("alpha")
+    let b = open("bravo")
+    expect(managed.confirms(a.key, generation: a.generation, url: a.url), "Wrapper confirmed first fixture")
+    expect(managed.tabs[a.key]?.visible == false && managed.tabs[b.key]?.visible == true, "Wrapper visibility follows tab selection")
+    model.split(with: a.key)
+    pump()
+    let splitRelease = try managed.pressure("critical")
+    expect(splitRelease == nil && managed.tabs[a.key]?.visible == true, "Neither visible split pane is a candidate")
+    model.unlink()
+    pump()
+    model.setKeep(.running, for: a)
+    let kept = try managed.pressure("critical")
+    expect(kept == nil && managed.tabs[a.key]?.keep == "keepRunning", "Keep running survives the bridge")
+    model.setKeep(.automatic, for: a)
+    let release = try managed.pressure("critical")
+    expect(release == a.key && a.load == .unloaded, "Actual wrapper reports external unload")
+    simulated.nextFault = .offline
+    model.select(a.key)
+    pump()
+    expect(a.load == .failed && recovery.saved?.key == a.key, "Failed restore keeps wrapper record")
+    model.retry(a)
+    pump()
+    expect(recovery.attempts.map(\.generation) == [2, 3] && recovery.checked == [false, true], "Exact recovery command and confirmation sequence")
+    expect(a.load == .ready && recovery.saved == nil && simulated.selected == a.key, "Recovered through actual policy wrapper")
+    print("PASS ManagedEngine integration with simulated document evidence and controlled recovery port")
+}
+#endif
+
 try benchmarkAndGeneration()
 projectAndSplit()
 try librarySafety()
 identityAndCleanup()
 addresses()
 MainActor.assumeIsolated { simulationLoop() }
+#if MANAGED_UI_CHECK
+try MainActor.assumeIsolated { try managedIntegration() }
+#endif
 print("PASS \(assertions) checks")
