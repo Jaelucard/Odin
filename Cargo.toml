@@ -1,5 +1,6 @@
 [workspace]
-members = ["checks/servo", "engine"]
+members = ["checks/servo", "engine", "policy", "bridge"]
+default-members = ["policy", "bridge"]
 resolver = "2"
 
 [workspace.dependencies]

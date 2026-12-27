@@ -1,0 +1,145 @@
+//! Swift calls this on the AppKit thread. Only the policy library can authorize
+//! pressure releases. Returning a command always happens after the disk commit.
+use odin_policy::{
+    Error, Navigation, PageCommand, PageEvent, PageKey, Policy, Pressure, RecordKind, Recovery,
+    Scope, Session, Store, Tab,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    cell::RefCell,
+    ffi::{CStr, CString, c_char},
+    panic::catch_unwind,
+    path::PathBuf,
+};
+
+struct Runtime {
+    policy: Policy,
+    store: Store,
+}
+
+thread_local! {
+    static RUNTIME: RefCell<Option<Runtime>> = const { RefCell::new(None) };
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
+enum Request {
+    Start { root: PathBuf, enabled: bool },
+    Pressure { pressure: Pressure, tabs: Vec<Tab> },
+    Archive { tab: Tab },
+    Restore { command: PageCommand },
+    Confirm { event: PageEvent, confirmed: bool },
+    Cancel { key: PageKey },
+    Entries,
+    Checkpoint { session: Session },
+    Restart,
+    Stop,
+}
+
+fn respond(slot: &mut Option<Runtime>, request: Request) -> Result<Value, Error> {
+    match request {
+        Request::Start { root, enabled } => {
+            if slot.is_some() || !root.is_absolute() {
+                return Err(Error::Conflict);
+            }
+            let store = Store::open(root, "test", Scope::Regular)?;
+            let policy = Policy::from_store(enabled, &store);
+            *slot = Some(Runtime { policy, store });
+            return Ok(json!(true));
+        }
+        Request::Stop => {
+            *slot = None;
+            return Ok(json!(true));
+        }
+        _ => {}
+    }
+    let Runtime { policy, store } = slot.as_mut().ok_or(Error::Missing)?;
+    Ok(match request {
+        Request::Pressure { pressure, tabs } => {
+            let Some(tab) = policy.candidate(pressure, &tabs) else {
+                return Ok(Value::Null);
+            };
+            let record = Recovery::from_tab(tab)?;
+            let release = policy.prepare_unload(store, pressure, tab, record)?;
+            json!(release)
+        }
+        Request::Archive { tab } => {
+            if !tab.protection.is_empty()
+                || tab.navigation != Navigation::Get
+                || tab.load != odin_policy::Load::Ready
+                || matches!(
+                    tab.activity,
+                    odin_policy::Activity::Background | odin_policy::Activity::Unknown
+                )
+            {
+                return Err(Error::Protected);
+            }
+            let record = Recovery::from_tab(&tab)?;
+            store.save(record, RecordKind::Temporary, tab.navigation)?;
+            json!(true)
+        }
+        Request::Restore { command } => {
+            let key = &command.key;
+            let record = store.read(key)?.ok_or(Error::Missing)?;
+            if command.kind != odin_policy::Kind::Restore
+                || command.url.as_ref() != Some(&record.url)
+            {
+                return Err(Error::Stale);
+            }
+            json!(store.begin_restore(key, key, command.generation)?)
+        }
+        Request::Confirm { event, confirmed } => {
+            json!(store.ack(&event.command.key, &event, confirmed)?)
+        }
+        Request::Cancel { key } => {
+            store.cancel(&key);
+            json!(true)
+        }
+        Request::Entries => json!(store.entries().collect::<Vec<_>>()),
+        Request::Checkpoint { session } => {
+            store.save_session(session)?;
+            policy.rules = store.session().rules.clone();
+            json!(true)
+        }
+        Request::Restart => {
+            let starts = store.restart()?;
+            json!({"starts": starts, "session": store.session()})
+        }
+        Request::Start { .. } | Request::Stop => unreachable!(),
+    })
+}
+
+fn run(bytes: &[u8]) -> Result<Value, Error> {
+    let request = serde_json::from_slice::<Request>(bytes)?;
+    RUNTIME.with(|state| respond(&mut state.borrow_mut(), request))
+}
+
+/// # Safety
+/// Input must be null or point to a NUL-terminated string valid until return.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn odin_recovery_call(json: *const c_char) -> *mut c_char {
+    if json.is_null() {
+        return std::ptr::null_mut();
+    }
+    let reply = catch_unwind(|| {
+        let bytes = unsafe { CStr::from_ptr(json) }.to_bytes();
+        let message = match run(bytes) {
+            Ok(value) => json!({"value": value}),
+            Err(error) => json!({"error": error.to_string()}),
+        };
+        CString::new(message.to_string())
+            .map(CString::into_raw)
+            .unwrap_or_default()
+    });
+    reply.unwrap_or_default()
+}
+
+/// # Safety
+/// Pass null or an outstanding allocation returned by odin_recovery_call exactly once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn odin_recovery_free(reply: *mut c_char) {
+    if !reply.is_null() {
+        drop(unsafe { CString::from_raw(reply) });
+    }
+}

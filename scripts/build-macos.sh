@@ -1,0 +1,64 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ "$(uname -s)" == Darwin ]] || { echo 'AppKit requires macOS' >&2; exit 2; }
+variant="${1:-full}"
+case "$variant" in minimal|full|simulation) ;; *) echo 'Use minimal, full or simulation' >&2; exit 2 ;; esac
+if [[ -f REVISION ]]; then
+    rev=$(cat REVISION)
+else
+    rev=$(git rev-parse HEAD)
+    [[ -z $(git status --porcelain --untracked-files=normal -- Cargo.toml Cargo.lock scripts shared app engine ui policy bridge workload) ]] ||
+        { echo 'Commit the build inputs first to preserve revision identity' >&2; exit 2; }
+fi
+[[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid revision' >&2; exit 2; }
+export MACOSX_DEPLOYMENT_TARGET=14.0
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+dest="$PWD/out/$rev/$variant"
+bundle="$dest/Odin.app"
+bin="$bundle/Contents/MacOS"
+frameworks="$bundle/Contents/Frameworks"
+resources="$bundle/Contents/Resources"
+mkdir -p "$bin" "$frameworks" "$resources"
+sed "s/GIT_REVISION/$rev/" app/Info.plist > "$bundle/Contents/Info.plist"
+plutil -lint "$bundle/Contents/Info.plist"
+cp workload/manifest.json "$resources/"
+sources=(shared/Browser.swift app/*.swift)
+flags=(-target "$(uname -m)-apple-macosx14.0" -swift-version 5 -O -parse-as-library -framework AppKit -framework CoreGraphics)
+if [[ $variant != minimal ]]; then
+    sources+=(ui/*.swift)
+    flags+=(-D PRODUCT)
+fi
+if [[ $variant != simulation ]]; then
+    packages=(-p odin-engine)
+    libs=(odin_engine)
+    sources+=(engine/mac/*.swift)
+    flags+=(-D SERVO -L "$frameworks" -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+    printf '#include "%s/engine/include/odin_engine.h"\n' "$PWD" > "$dest/Imports.h"
+    if [[ -f bridge/Cargo.toml ]]; then
+        packages+=(-p odin-recovery)
+        libs+=(odin_recovery)
+        flags+=(-D RECOVERY)
+        printf '#include "%s/bridge/odin_recovery.h"\n' "$PWD" >> "$dest/Imports.h"
+    fi
+    flags+=(-import-objc-header "$dest/Imports.h")
+    if [[ "${ODIN_TYPECHECK_ONLY:-0}" == 1 ]]; then
+        xcrun swiftc "${flags[@]}" -typecheck "${sources[@]}"
+        exit 0
+    fi
+    cargo build --release --locked "${packages[@]}"
+    for name in "${libs[@]}"; do
+        file="lib$name.dylib"
+        cp "$CARGO_TARGET_DIR/release/$file" "$frameworks/$file"
+        install_name_tool -id "@rpath/$file" "$frameworks/$file"
+        codesign --force --sign - "$frameworks/$file"
+        flags+=("-l$name")
+    done
+fi
+xcrun swiftc "${flags[@]}" "${sources[@]}" -o "$bin/Odin"
+codesign --force --sign - "$bundle"
+codesign --verify --strict --deep "$bundle"
+otool -L "$bin/Odin"
+xcrun vtool -show-build "$bin/Odin"
+[[ $("$bin/Odin" --version) == "$rev" ]]
+printf 'Verified %s\n%s\n' "$rev" "$bin/Odin"

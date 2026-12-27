@@ -3726,6 +3726,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "odin-policy"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "odin-recovery"
+version = "0.1.0"
+dependencies = [
+ "odin-policy",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "odin-servo-check"
 version = "0.1.0"
 dependencies = [

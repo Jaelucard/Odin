@@ -1,0 +1,177 @@
+#if canImport(AppKit)
+import AppKit
+import Darwin
+
+let buildRevision = Bundle.main.object(forInfoDictionaryKey: "OdinRevision") as? String ?? "development"
+
+@main
+@MainActor
+private final class Odin: NSObject, NSApplicationDelegate {
+    private var host: NSWindowController?
+    #if SERVO
+    private var session: ManagedEngine?
+    private var pipe: ControlPipe?
+    private var pressure: DispatchSourceMemoryPressure?
+    #endif
+    #if RECOVERY
+    private var store: DiskRecovery?
+    #endif
+
+    static func main() {
+        if CommandLine.arguments.dropFirst().first == "--version" {
+            print(buildRevision)
+            return
+        }
+        let application = NSApplication.shared
+        let delegate = Odin()
+        application.setActivationPolicy(.regular)
+        application.delegate = delegate
+        withExtendedLifetime(delegate) { application.run() }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        do {
+            #if PRODUCT
+            let product = true
+            #else
+            let product = false
+            #endif
+            let options = try LaunchOptions(Array(CommandLine.arguments.dropFirst()), hasProduct: product)
+            installMenus()
+            let controller: NSWindowController
+            if options.mode == .simulated {
+                #if PRODUCT
+                controller = ProductWindowController(engine: SimulatedBrowserEngine())
+                #else
+                throw LaunchError("This build only includes the minimal window")
+                #endif
+            } else {
+                #if SERVO
+                controller = try liveWindow(options)
+                #else
+                throw LaunchError("UI check build. Run this executable with --simulate.")
+                #endif
+            }
+            host = controller
+            guard let window = controller.window else { throw LaunchError("No window was created") }
+            window.setFrame(NSRect(origin: window.frame.origin, size: options.size), display: false)
+            window.center()
+            window.isRestorable = false
+            controller.showWindow(nil)
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            #if SERVO
+            pipe?.readNext()
+            #endif
+        } catch {
+            FileHandle.standardError.write(Data("Odin: \(error.localizedDescription)\n".utf8))
+            exit(2)
+        }
+    }
+
+    #if SERVO
+    private func liveWindow(_ options: LaunchOptions) throws -> NSWindowController {
+        var output: FileHandle?
+        if options.mode == .benchmark {
+            // Keep library diagnostics out of the JSONL response stream.
+            let fd = dup(STDOUT_FILENO)
+            guard fd >= 0, dup2(STDERR_FILENO, STDOUT_FILENO) >= 0 else {
+                throw LaunchError("Cannot reserve the fixture pipe")
+            }
+            output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        }
+        let recovery: RecoveryPort?
+        #if RECOVERY
+        let root: URL
+        if let profile = options.profile { root = profile }
+        else {
+            root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                               appropriateFor: nil, create: true)
+                .appendingPathComponent("Odin/TestShell/test", isDirectory: true)
+        }
+        let disk = try DiskRecovery(root: root.appendingPathComponent("recovery"), enabled: options.automatic)
+        store = disk
+        recovery = disk
+        #else
+        guard !options.automatic else { throw LaunchError("This baseline has no automatic release") }
+        recovery = nil
+        #endif
+        let engine = try ServoEngine()
+        let managed = ManagedEngine(engine: engine, recovery: recovery, automatic: options.automatic) {
+            script, key, completion in engine.evaluate(script, for: key, completion: completion)
+        }
+        session = managed
+        let controller: NSWindowController & DrivenWindow
+        if options.window == .minimal {
+            controller = MinimalWindowController(engine: managed)
+        } else {
+            #if PRODUCT
+            let shell = ProductWindowController(engine: managed)
+            shell.confirmArchive = { try managed.confirmArchive($0, generation: $1, url: $2) }
+            shell.confirmReopen = { managed.confirms($0, generation: $1, url: $2) }
+            shell.onKeepChange = { managed.keep($0, generation: $1, value: $2) }
+            controller = shell
+            #else
+            throw LaunchError("Full window missing")
+            #endif
+        }
+        if let output {
+            pipe = try ControlPipe(output: output, host: controller, session: managed, engine: engine, options: options)
+        }
+        if options.automatic {
+            let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+            source.setEventHandler { [weak self] in
+                guard let source = self?.pressure, let session = self?.session else { return }
+                do { _ = try session.pressure(source.data.contains(.critical) ? "critical" : "warning") }
+                catch { FileHandle.standardError.write(Data("Page retained: \(error.localizedDescription)\n".utf8)) }
+            }
+            pressure = source
+            source.resume()
+        }
+        return controller
+    }
+    #endif
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationWillTerminate(_ notification: Notification) {
+        #if SERVO
+        pressure?.cancel()
+        pipe = nil
+        #endif
+        host = nil
+        #if SERVO
+        session = nil
+        #endif
+        #if RECOVERY
+        store?.stop()
+        #endif
+    }
+
+    private func installMenus() {
+        let menu = NSMenu()
+        func submenu(_ name: String) -> NSMenu {
+            let sub = NSMenu(title: name)
+            let item = menu.addItem(withTitle: name, action: nil, keyEquivalent: "")
+            item.submenu = sub
+            return sub
+        }
+        let app = submenu("Odin")
+        app.addItem(withTitle: "About Odin", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide Odin", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Quit Odin", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let edit = submenu("Edit")
+        for (title, selector, key) in [("Undo", "undo:", "z"), ("Redo", "redo:", "Z"),
+                                      ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
+                                      ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+            edit.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
+        }
+        let windows = submenu("Window")
+        windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windows.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "W")
+        NSApp.windowsMenu = windows
+        NSApp.mainMenu = menu
+    }
+}
+#endif
