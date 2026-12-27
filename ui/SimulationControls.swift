@@ -52,7 +52,7 @@ extension ProductWindowController {
 
     func canSimulateUnload(_ page: ProductPage) -> Bool {
         simulation != nil && !state.isPrivate && !state.benchmark && page.key.profile == state.profile &&
-        page.load == .ready && page.keep == .automatic && page.protections.isEmpty &&
+        page.load == .ready && page.savedID == nil && page.keep == .automatic && page.protections.isEmpty &&
         state.locate(page.key)?.tab.split == false && !state.visible.contains(where: { $0 === page })
     }
 
@@ -288,8 +288,28 @@ extension ProductWindowController {
                 engine.nextFault = .signIn
                 reopenEntry(saved.id)
                 check("unexpectedSignIn", state.entries.contains { $0.id == saved.id })
-                reopenEntry(saved.id)
+                if let live = state.current, let view = hosts[live.key]?.surface as? ProductDemoPage {
+                    let draft = "Preserve this draft"
+                    view.editor.stringValue = draft
+                    view.editor.change?(draft)
+                    let generation = live.generation
+                    let count = engine.navigationCount
+                    reopenEntry(saved.id)
+                    check("reopenKeepsDraft", state.current === live && engine.navigationCount == count &&
+                          view.editor.stringValue == draft && engine.pages[live.key]?.draft == draft)
+                    state.retry(live)
+                    refresh(.page)
+                    check("retryUsesFreshKey", state.current !== live && live.generation == generation &&
+                          engine.pages[live.key]?.draft == draft)
+                } else { check("reopenKeepsDraft", false) }
                 check("confirmedReopen", !state.entries.contains { $0.id == saved.id } && state.current?.url == aURL)
+                if let live = state.current, let command = live.completed {
+                    engine.onEvent?(PageEvent(command: command, outcome: .failed, detail: "Simulated renderer failure"))
+                    check("rendererFailure", live.load == .failed && hosts[live.key]?.firstControl != nil)
+                    perform(.reload)
+                    check("rendererRetry", live.load == .ready && live.generation == command.generation + 1 &&
+                          hosts[live.key]?.surface != nil)
+                } else { check("rendererFailure", false) }
             }
         } else { check("twoDistinctKeys", false) }
         if let work = state.workspaces.first(where: { $0.profile == "work" }) {

@@ -63,7 +63,8 @@ private func benchmarkAndGeneration() throws {
     expect(!model.receive(PageEvent(command: open, outcome: .succeeded, url: firstURL)), "Ignore stale success")
     expect(page.url == secondURL && page.load == .loading, "Stale outcome has no effect")
     expect(model.receive(PageEvent(command: replacement, outcome: .succeeded, url: secondURL, title: "New")), "Complete new generation")
-    expect(!model.receive(PageEvent(command: replacement, outcome: .failed)), "Ignore second terminal outcome")
+    expect(!model.receive(PageEvent(command: replacement, outcome: .succeeded, url: firstURL)) && page.url == secondURL,
+           "Ignore duplicate navigation success")
     for kind in [PageCommand.Kind.back, .forward, .reload] {
         let old = page.generation
         model.navigate(page, kind: kind)
@@ -194,18 +195,21 @@ private func librarySafety() throws {
     let initial = navigation(live, .open)
     live.receive(PageEvent(command: initial, outcome: .failed, detail: "Offline"))
     expect(live.entries == [entry] && live.sidebar && live.current?.load == .failed, "Failed reopen stays retryable")
-    let reopened = live.current!
     let scenarios: [(String?, String?)] = [(nil, nil), ("https://trails.example/sign-in", nil), (firstURL, "uncertain"), (firstURL, nil)]
     for (url, detail) in scenarios {
-        live.retry(reopened)
-        let retry = navigation(live, .navigate)
+        let previous = live.current!
+        let fresh = previous.load == .ready
+        live.retry(previous)
+        let retry = navigation(live, fresh ? .open : .navigate)
+        expect((retry.key != previous.key) == fresh, "Only reuse a key when no live document exists")
         expect(retry.url == firstURL, "Always retry the saved URL")
         live.receive(PageEvent(command: retry, outcome: .succeeded, url: url, detail: detail))
         expect(live.entries == [entry] && live.sidebar, "Missing, redirected, uncertain and unchecked results do not consume")
     }
     live.confirmReopen = { _, _, _ in true }
-    live.retry(reopened)
-    let success = navigation(live, .navigate)
+    live.retry(live.current!)
+    let reopened = live.current!
+    let success = navigation(live, .open)
     expect(!live.receive(PageEvent(command: initial, outcome: .succeeded, url: firstURL)), "Late initial success cannot consume")
     let foreign = PageCommand(kind: .navigate, key: PageKey(profile: "work", tab: reopened.key.tab),
                               generation: success.generation, url: firstURL)
@@ -314,6 +318,55 @@ private func interruptedRecovery() {
 }
 
 @MainActor
+private func livePageSafety() {
+    let model = session()
+    let engine = SimulatedBrowserEngine(directory: scratch.appendingPathComponent("draft-test"))
+    engine.onEvent = { model.receive($0) }
+    func pump() { for command in model.flushCommands() { engine.send(command) } }
+    _ = model.saveLink(firstURL)
+    let id = model.entries[0].id
+    engine.nextFault = .ambiguous
+    model.reopen(id)
+    pump()
+    let live = model.current!
+    let initialGeneration = live.generation
+    live.protections.insert("Unsaved draft")
+    engine.pages[live.key]?.draft = "Do not clear this draft"
+    let navigationCount = engine.navigationCount
+    model.reopen(id)
+    pump()
+    let protected = model.current === live && model.entries.first?.id == id &&
+        engine.navigationCount == navigationCount && live.generation == initialGeneration &&
+        engine.pages[live.key]?.draft == "Do not clear this draft"
+
+    let other = session(simulated: false)
+    let page = ready(other)
+    let done = PageCommand(kind: .open, key: page.key, generation: page.generation, url: firstURL)
+    let wrong = PageCommand(kind: .navigate, key: page.key, generation: page.generation, url: firstURL)
+    expect(!other.receive(PageEvent(command: wrong, outcome: .failed, detail: "Other command")), "Reject unrelated post-load failure")
+    let reported = other.receive(PageEvent(command: done, outcome: .failed, detail: "Renderer stopped"))
+    let surfaced = reported && page.load == .failed && page.failure == "Renderer stopped"
+    if !protected || !surfaced {
+        FileHandle.standardError.write(Data("draft-preserved=\(protected), renderer-failure-surfaced=\(surfaced)\n".utf8))
+    }
+    expect(protected, "Opening an already-live saved page cannot replace its draft")
+    expect(surfaced, "Surface a same-command failure that occurs after a successful load")
+    model.retry(live)
+    pump()
+    expect(model.current !== live && model.current?.url == firstURL && model.entries.isEmpty, "Explicit saved-page retry uses a fresh key")
+    expect(engine.pages[live.key]?.draft == "Do not clear this draft" && live.generation == initialGeneration,
+           "Retry keeps the original live view and draft")
+    expect(!other.receive(PageEvent(command: done, outcome: .failed)), "Do not repeat a renderer failure")
+    other.retry(page)
+    let retry = navigation(other, .navigate)
+    expect(retry.generation == done.generation + 1 && retry.url == firstURL, "Post-load failure is recoverable")
+    other.receive(PageEvent(command: retry, outcome: .succeeded, url: firstURL))
+    expect(!other.receive(PageEvent(command: done, outcome: .failed, detail: "Late failure")) && page.load == .ready,
+           "Old renderer failure cannot replace a newer successful generation")
+    print("PASS existing saved-page drafts, explicit fresh-key retry and post-load renderer failure")
+}
+
+@MainActor
 private func simulationLoop() {
     let engine = SimulatedBrowserEngine(directory: scratch.appendingPathComponent("recovery"))
     let model = session()
@@ -355,11 +408,12 @@ private func simulationLoop() {
     let id = model.entries[0].id
     for fault in [SimulatedBrowserEngine.Fault.offline, .signIn, .ambiguous, .unsupported] {
         engine.nextFault = fault
-        model.reopen(id)
+        if let attempt = model.current, attempt.savedID == id { model.retry(attempt) }
+        else { model.reopen(id) }
         pump()
-        expect(model.entries.first?.id == id, "Retain the saved page on \(fault)")
+        expect(engine.nextFault == .none && model.entries.first?.id == id, "Retain the saved page on \(fault)")
     }
-    model.reopen(id)
+    model.retry(model.current!)
     pump()
     expect(model.entries.isEmpty && model.current?.url == firstURL, "Retire only on exact success")
     print("PASS simulated engine, guarded unload, failure injection and repeatable recovery")
@@ -450,6 +504,7 @@ try librarySafety()
 identityAndCleanup()
 addresses()
 interruptedRecovery()
+MainActor.assumeIsolated { livePageSafety() }
 MainActor.assumeIsolated { simulationLoop() }
 #if MANAGED_UI_CHECK
 try MainActor.assumeIsolated { try managedIntegration() }
