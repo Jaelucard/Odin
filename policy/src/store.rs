@@ -118,6 +118,8 @@ pub struct Store {
     path: PathBuf,
     state: Snapshot,
     pending: BTreeMap<String, PageCommand>,
+    #[cfg(test)]
+    fail_next_final_sync: bool,
 }
 
 impl Store {
@@ -158,6 +160,8 @@ impl Store {
             path,
             state,
             pending: BTreeMap::new(),
+            #[cfg(test)]
+            fail_next_final_sync: false,
         })
     }
 
@@ -172,6 +176,13 @@ impl Store {
     }
 
     fn commit(&mut self, next: Snapshot) -> Result<(), Error> {
+        let file = self.replace_snapshot(next)?;
+        self.sync_replacement(&file)
+    }
+
+    // Once rename succeeds there are no more fallible steps here. The caller
+    // can distinguish a failed replacement from a failed durability barrier.
+    fn replace_snapshot(&mut self, next: Snapshot) -> Result<File, Error> {
         next.validate(&self.state.profile)?;
         let bytes = serde_json::to_vec(&next)?;
         // The profile lock serializes staging. An interrupted, partial .next
@@ -194,11 +205,18 @@ impl Store {
         file.sync_all()?;
         fs::rename(staged, &self.path)?;
         self.state = next;
-        // A barrier failure still returns an error. Never release on error.
+        Ok(file)
+    }
+
+    fn sync_replacement(&mut self, _file: &File) -> Result<(), Error> {
+        #[cfg(test)]
+        if std::mem::take(&mut self.fail_next_final_sync) {
+            return Err(io::Error::other("injected final sync failure").into());
+        }
         #[cfg(unix)]
         File::open(self.path.parent().ok_or(Error::InvalidRecord)?)?.sync_all()?;
         #[cfg(not(unix))]
-        file.sync_all()?;
+        _file.sync_all()?;
         Ok(())
     }
 
@@ -310,6 +328,8 @@ impl Store {
     }
 
     /// Only a verified terminal event for the current attempt may consume data.
+    /// On an I/O error the record is still available. After replacement the
+    /// caller must keep the verified view, even if final sync fails.
     pub fn ack(
         &mut self,
         saved: &PageKey,
@@ -339,7 +359,11 @@ impl Store {
         } else {
             let mut next = self.state.clone();
             next.entries.remove(&saved.tab);
-            self.commit(next)?;
+            let file = self.replace_snapshot(next)?;
+            // Returning an error now would discard the verified view after its
+            // recovery record is gone. A failed final sync can resurrect the
+            // entry after power loss, so only this confirmed removal is best effort.
+            let _ = self.sync_replacement(&file);
             Ack::Consumed
         };
         self.pending.remove(&saved.tab);
@@ -438,5 +462,102 @@ impl Store {
             }
         }
         Ok(starts)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Activity, Kind, Load, Policy, Pressure};
+
+    fn fixture(name: &str, run: impl FnOnce(&Path, Store, Tab)) {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fixtures");
+        fs::create_dir_all(&parent).unwrap();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = parent.join(format!("sync-{name}-{nanos}-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let store = Store::open(&root, "test", Scope::Regular).unwrap();
+        let path = store.path.clone();
+        let page = Tab {
+            key: PageKey::new("test", "t1"),
+            generation: 1,
+            url: "https://fixture.test/notes".into(),
+            title: "Fixture".into(),
+            visible: false,
+            activity: Activity::Dormant,
+            protection: vec![],
+            load: Load::Ready,
+            navigation: Navigation::Get,
+            last_interaction_ms: None,
+            keep: None,
+            pinned: false,
+            private: false,
+        };
+        run(&root, store, page);
+        fs::remove_file(path.with_extension("lock")).unwrap();
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn verified_ack_returns_consumed_when_final_sync_fails_after_replacement() {
+        for kind in [RecordKind::Unload, RecordKind::Temporary] {
+            fixture(&format!("ack-{kind:?}"), |root, mut store, page| {
+                let saved = Recovery::from_tab(&page).unwrap();
+                store.save(saved, kind, Navigation::Get).unwrap();
+                let key = &page.key;
+                let command = store.begin_restore(key, key, 2).unwrap();
+                let event = PageEvent {
+                    command,
+                    outcome: Outcome::Succeeded,
+                    url: Some(page.url),
+                    title: None,
+                    detail: None,
+                };
+                store.fail_next_final_sync = true;
+                let reply = store.ack(key, &event, true);
+                assert!(!store.fail_next_final_sync);
+                assert_eq!(store.read(key).unwrap(), None);
+                assert_eq!(serde_json::to_value(reply.unwrap()).unwrap(), "consumed");
+                assert_eq!(store.ack(key, &event, true).unwrap(), Ack::Ignored);
+                drop(store);
+                let reopened = Store::open(root, "test", Scope::Regular).unwrap();
+                assert_eq!(reopened.read(key).unwrap(), None);
+            });
+        }
+    }
+
+    #[test]
+    fn final_sync_failure_still_blocks_release_and_restore_dispatch() {
+        fixture("save", |_, mut store, page| {
+            let policy = Policy::new(true);
+            let saved = Recovery::from_tab(&page).unwrap();
+            store.fail_next_final_sync = true;
+            let result =
+                policy.prepare_unload(&mut store, Pressure::Critical, &page, saved.clone());
+            assert!(matches!(result, Err(Error::Io(_))));
+            assert_eq!(store.read(&page.key).unwrap(), Some(&saved));
+            let retry = policy
+                .prepare_unload(&mut store, Pressure::Critical, &page, saved)
+                .unwrap();
+            assert_eq!(retry.kind, Kind::Unload);
+            store.fail_next_final_sync = true;
+            assert!(matches!(
+                store.begin_restore(&page.key, &page.key, 2),
+                Err(Error::Io(_))
+            ));
+            assert_eq!(store.next_generation(&page.key).unwrap(), 3);
+            assert!(store.pending.is_empty());
+            store.fail_next_final_sync = true;
+            assert!(matches!(
+                store.save_session(Session::default()),
+                Err(Error::Io(_))
+            ));
+        });
     }
 }

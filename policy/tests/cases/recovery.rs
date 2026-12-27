@@ -160,6 +160,50 @@ fn failed_ack_write_preserves_the_record_and_can_be_retried() {
     assert!(scratch.store().read(&key).unwrap().is_none());
 }
 
+#[cfg(windows)]
+#[test]
+fn real_rename_failure_retains_the_entry_after_view_rejection_and_restart() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let scratch = Scratch::new();
+    let mut store = scratch.store();
+    let key = key(1);
+    store
+        .save(record(1), RecordKind::Temporary, Navigation::Get)
+        .unwrap();
+    let command = store.begin_restore(&key, &key, 2).unwrap();
+    let success = event(&command, Outcome::Succeeded);
+    let snapshot = scratch.snapshot();
+    let prior = fs::read(&snapshot).unwrap();
+    // Keep a read handle open without delete sharing on this synthetic file.
+    // The staged file can be written and synced, but Windows rejects the rename.
+    let reader = fs::File::options()
+        .read(true)
+        .share_mode(1)
+        .open(&snapshot)
+        .unwrap();
+    assert!(matches!(store.ack(&key, &success, true), Err(Error::Io(_))));
+    drop(reader);
+    assert!(snapshot.with_extension("next").is_file());
+    assert_eq!(fs::read(&snapshot).unwrap(), prior);
+    assert_eq!(store.read(&key).unwrap(), Some(&record(1)));
+    store.cancel(&key);
+    assert_eq!(store.ack(&key, &success, true).unwrap(), Ack::Ignored);
+    drop(store);
+
+    let mut reopened = scratch.store();
+    assert_eq!(reopened.read(&key).unwrap(), Some(&record(1)));
+    let retry = reopened.begin_restore(&key, &key, 3).unwrap();
+    assert_eq!(
+        reopened
+            .ack(&key, &event(&retry, Outcome::Succeeded), true)
+            .unwrap(),
+        Ack::Consumed
+    );
+    drop(reopened);
+    assert!(scratch.store().read(&key).unwrap().is_none());
+}
+
 #[test]
 fn private_pages_are_ephemeral_and_profile_identity_is_preserved() {
     let scratch = Scratch::new();
