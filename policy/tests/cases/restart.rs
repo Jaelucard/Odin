@@ -20,7 +20,10 @@ fn each_session_retry_reserves_its_own_generation_before_dispatch() {
     assert_eq!(command.generation, 4);
     drop(store);
     let mut reopened = scratch.store();
-    assert!(matches!(reopened.activate_at(&key(1), 3), Err(Error::Stale)));
+    assert!(matches!(
+        reopened.activate_at(&key(1), 3),
+        Err(Error::Stale)
+    ));
     let next = reopened.restart().unwrap();
     assert_eq!(next[0].generation, 5);
     assert_eq!(next[0].url, command.url);
