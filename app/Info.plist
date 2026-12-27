@@ -7,6 +7,7 @@
     <key>CFBundleIdentifier</key><string>local.odin.browser.test</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleExecutable</key><string>Odin</string>
+    <key>CFBundleIconFile</key><string>Odin.icns</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>NSHighResolutionCapable</key><true/>

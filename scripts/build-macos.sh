@@ -56,6 +56,7 @@ if [[ $variant != simulation ]]; then
     fi
     flags+=(-import-objc-header "$dest/Imports.h")
     if [[ "${ODIN_TYPECHECK_ONLY:-0}" == 1 ]]; then
+        xcrun swiftc -swift-version 5 -typecheck scripts/OdinIcon.swift
         xcrun swiftc "${flags[@]}" -typecheck "${sources[@]}"
         exit 0
     fi
@@ -75,6 +76,9 @@ if [[ $variant != simulation ]]; then
         flags+=("-l$name")
     done
 fi
+xcrun swift -swift-version 5 scripts/OdinIcon.swift "$dest/Odin.iconset"
+iconutil --convert icns "$dest/Odin.iconset" --output "$resources/Odin.icns"
+test -s "$resources/Odin.icns"
 xcrun swiftc "${flags[@]}" "${sources[@]}" -o "$bin/Odin"
 codesign --force --sign - "$bundle"
 codesign --verify --strict --deep "$bundle"
