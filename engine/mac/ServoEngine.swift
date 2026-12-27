@@ -11,6 +11,7 @@ private struct ServoFailure: LocalizedError {
 private final class ServoPage {
     enum Phase { case loading, ready, failed }
     var command: PageCommand
+    var deferredHistory: PageCommand?
     let raw: OpaquePointer
     private var closed = false
     let surface: ServoSurface
@@ -114,6 +115,7 @@ final class ServoEngine: BrowserEngine {
                 return
             }
             generations[key] = command.generation
+            page?.deferredHistory = nil
             cancelEvaluations(for: key)
             navigate(command, existing: page)
         case .select, .hide, .resize, .unload, .close:
@@ -182,7 +184,7 @@ final class ServoEngine: BrowserEngine {
         cancelEvaluations(for: key)
     }
 
-    private func navigate(_ command: PageCommand, existing: ServoPage?) {
+    private func navigate(_ command: PageCommand, existing: ServoPage?, announce: Bool = true) {
         let key = command.key
         let address = command.url ?? (command.kind == .open ? "about:blank" : "")
         guard !address.utf8.contains(0) else {
@@ -223,23 +225,37 @@ final class ServoEngine: BrowserEngine {
             case .reload: action = ODIN_RELOAD
             default: return
             }
+            // A history operation needs this same WebView. Wait for its
+            // current document to settle and suppress the superseded reply.
+            if announce, command.kind != .navigate, page.phase == .loading ||
+                (page.phase == .ready && !odin_ready(page.raw)) {
+                page.deferredHistory = command
+                started(command)
+                return
+            }
             guard odin_navigate(page.raw, command.generation, action, address) else {
                 let error = ServoFailure.last
                 // A refused traversal leaves the verified document in place.
                 // Rust has advanced its stamp even though no load was issued.
-                if page.phase == .ready, odin_ready(page.raw) {
-                    page.command = command
-                }
-                emit(command, command.kind == .navigate ? .failed : .unsupported, error.message)
+                let preserved = page.phase == .ready && odin_ready(page.raw)
+                if preserved { page.command = command }
+                emit(command, preserved && command.kind != .navigate ? .unsupported : .failed, error.message)
                 return
             }
             page.command = command
             page.phase = .loading
         }
+        if announce { started(command) }
+    }
+
+    private func started(_ command: PageCommand) {
+        let key = command.key
         emit(command, .started)
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
             guard let self, let page = self.pages[key], self.generations[key] == command.generation,
-                  page.command.generation == command.generation, page.phase == .loading else { return }
+                  page.deferredHistory?.generation == command.generation ||
+                  (page.command.generation == command.generation && page.phase == .loading) else { return }
+            page.deferredHistory = nil
             page.phase = .failed
             self.emit(command, .failed, "Navigation timed out. Retry in Servo.")
         }
@@ -305,7 +321,7 @@ final class ServoEngine: BrowserEngine {
             let error = ServoFailure.last
             for (key, page) in pages {
                 cancelEvaluations(for: key)
-                emit(page.command, .failed, error.message)
+                emit(page.deferredHistory ?? page.command, .failed, error.message)
             }
             return
         }
@@ -314,8 +330,15 @@ final class ServoEngine: BrowserEngine {
             // Event observers may synchronously navigate, unload or close.
             var event = OdinEvent()
             while pages[key] === page && odin_poll(page.raw, &event) {
-                guard generations[key] == event.generation,
-                      page.command.generation == event.generation else { continue }
+                guard page.command.generation == event.generation else { continue }
+                if let next = page.deferredHistory, generations[key] == next.generation {
+                    guard event.kind == ODIN_FAILED || odin_ready(page.raw) else { continue }
+                    page.deferredHistory = nil
+                    page.phase = event.kind == ODIN_FAILED ? .failed : .ready
+                    navigate(next, existing: page, announce: false)
+                    continue
+                }
+                guard generations[key] == event.generation else { continue }
                 handle(event, for: page)
             }
             guard pages[key] === page, page.visible else { continue }

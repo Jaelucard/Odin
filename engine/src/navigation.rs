@@ -11,6 +11,7 @@ pub struct Ticket {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Verdict {
     Success(String),
+    Updated,
     Failed(String),
 }
 
@@ -23,6 +24,7 @@ pub struct Navigation {
     complete: bool,
     waiting_for_traversal: bool,
     checking: bool,
+    followup: bool,
     result: Option<bool>,
 }
 
@@ -36,6 +38,7 @@ impl Navigation {
             complete: false,
             waiting_for_traversal: false,
             checking: false,
+            followup: false,
             result: None,
         }
     }
@@ -76,6 +79,14 @@ impl Navigation {
     }
 
     pub fn started(&mut self) {
+        // Links and script can replace a verified document without a host
+        // command. Verify the new document before allowing input or release,
+        // but never report a second success for the old command.
+        if self.ready() {
+            self.result = None;
+            self.restore_url = None;
+            self.followup = true;
+        }
         self.invalidate();
         self.complete = false;
     }
@@ -137,7 +148,11 @@ impl Navigation {
             }
         }
         self.result = Some(true);
-        Some(Verdict::Success(actual))
+        if self.followup {
+            Some(Verdict::Updated)
+        } else {
+            Some(Verdict::Success(actual))
+        }
     }
 }
 
@@ -260,5 +275,37 @@ mod tests {
         assert!(nav.ready());
         assert_eq!(nav.committed.as_deref(), Some(PAGE));
         assert!(nav.probe().is_none());
+    }
+
+    #[test]
+    fn link_after_restore_rechecks_the_document_without_confirming_restore_again() {
+        let mut nav = Navigation::new(1, Some(PAGE.into()));
+        nav.commit(PAGE.into());
+        nav.complete();
+        let first = nav.probe().unwrap();
+        nav.verify(first, Ok(PAGE.into()));
+        nav.started();
+        assert!(!nav.ready());
+        assert!(!nav.restoring());
+        assert_eq!(nav.verify(first, Ok(PAGE.into())), None);
+        let linked = "https://example.org/next";
+        nav.commit(linked.into());
+        nav.complete();
+        assert!(!nav.ready());
+        let ticket = nav.probe().unwrap();
+        assert_eq!(
+            nav.verify(ticket, Ok(linked.into())),
+            Some(Verdict::Updated)
+        );
+        assert!(nav.ready());
+        nav.started();
+        nav.commit(PAGE.into());
+        nav.complete();
+        let ticket = nav.probe().unwrap();
+        assert!(matches!(
+            nav.verify(ticket, Err("Network error".into())),
+            Some(Verdict::Failed(_))
+        ));
+        assert!(!nav.ready());
     }
 }

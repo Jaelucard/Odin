@@ -134,6 +134,7 @@ impl Delegate {
     fn finish(&self, verdict: Option<Verdict>) {
         match verdict {
             Some(Verdict::Success(_)) => self.send(SUCCEEDED, None),
+            Some(Verdict::Updated) => self.send(UPDATED, None),
             Some(Verdict::Failed(reason)) => self.send(FAILED, Some(&reason)),
             None => (),
         }
@@ -556,4 +557,48 @@ unsafe extern "C" fn odin_free_pixels(bytes: *const u8, length: usize) {
         bytes.cast_mut(),
         length,
     )));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permitted_addresses_exclude_credentials_and_local_or_executable_schemes() {
+        for value in [
+            "about:blank",
+            "http://127.0.0.1:8000/a?q=1#part",
+            "https://example.org/path",
+        ] {
+            assert!(parse_url(value).is_ok(), "rejected {value}");
+        }
+        for value in [
+            "https://user@example.org/",
+            "https://:password@example.org/",
+            "file:///tmp/local.html",
+            "data:text/html,local",
+            "javascript:void(0)",
+            "about:config",
+            "https://",
+            "",
+        ] {
+            assert!(parse_url(value).is_err(), "accepted {value}");
+        }
+    }
+
+    #[test]
+    fn invalid_viewports_cannot_allocate_a_rendering_surface() {
+        assert_eq!(size(1920, 1080, 2.).unwrap(), PhysicalSize::new(1920, 1080));
+        for (w, h, scale) in [
+            (0, 1, 1.),
+            (1, 0, 1.),
+            (16_385, 1, 1.),
+            (1, 16_385, 1.),
+            (1, 1, 0.),
+            (1, 1, f32::NAN),
+            (1, 1, f32::INFINITY),
+        ] {
+            assert!(size(w, h, scale).is_err());
+        }
+    }
 }
