@@ -1,0 +1,232 @@
+//! Servo sends document readiness and session history over different channels.
+//! Neither signal alone confirms a navigation. A probe checks the active document
+//! after both arrive, with a ticket invalidated by any subsequent document change.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ticket {
+    generation: u64,
+    revision: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Success(String),
+    Failed(String),
+}
+
+#[derive(Debug)]
+pub struct Navigation {
+    pub generation: u64,
+    pub committed: Option<String>,
+    restore_url: Option<String>,
+    revision: u64,
+    complete: bool,
+    waiting_for_traversal: bool,
+    checking: bool,
+    result: Option<bool>,
+}
+
+impl Navigation {
+    pub fn new(generation: u64, restore_url: Option<String>) -> Self {
+        Self {
+            generation,
+            committed: None,
+            restore_url,
+            revision: 0,
+            complete: false,
+            waiting_for_traversal: false,
+            checking: false,
+            result: None,
+        }
+    }
+
+    pub fn pending(&self) -> bool {
+        self.result.is_none()
+    }
+
+    pub fn ready(&self) -> bool {
+        self.result == Some(true)
+    }
+
+    pub fn ticket(&self) -> Ticket {
+        Ticket {
+            generation: self.generation,
+            revision: self.revision,
+        }
+    }
+
+    fn invalidate(&mut self) {
+        self.revision += 1;
+        self.checking = false;
+    }
+
+    pub fn started(&mut self) {
+        self.invalidate();
+        self.complete = false;
+    }
+
+    pub fn commit(&mut self, url: String) {
+        self.invalidate();
+        self.committed = Some(url);
+    }
+
+    pub fn complete(&mut self) {
+        self.complete = true;
+    }
+
+    pub fn wait_for_traversal(&mut self) {
+        self.waiting_for_traversal = true;
+    }
+
+    pub fn traversed(&mut self, document_complete: bool) {
+        self.waiting_for_traversal = false;
+        // A traversal to a live history entry need not emit a new Complete.
+        self.complete = document_complete;
+    }
+
+    pub fn probe(&mut self) -> Option<Ticket> {
+        if !self.pending()
+            || self.checking
+            || self.waiting_for_traversal
+            || !self.complete
+            || self.committed.is_none()
+        {
+            return None;
+        }
+        self.checking = true;
+        Some(self.ticket())
+    }
+
+    pub fn fail(&mut self, reason: impl Into<String>) -> Option<Verdict> {
+        if !self.pending() {
+            return None;
+        }
+        self.result = Some(false);
+        Some(Verdict::Failed(reason.into()))
+    }
+
+    pub fn verify(&mut self, ticket: Ticket, result: Result<String, String>) -> Option<Verdict> {
+        if ticket != self.ticket() || !self.pending() || !self.checking {
+            return None;
+        }
+        let actual = match result {
+            Ok(url) => url,
+            Err(reason) => return self.fail(reason),
+        };
+        if self.committed.as_ref() != Some(&actual) {
+            return self.fail("Document URL disagrees with Servo history");
+        }
+        if let Some(expected) = &self.restore_url {
+            if *expected != actual {
+                return self.fail("Restored page redirected. Keep the recovery record.");
+            }
+        }
+        self.result = Some(true);
+        Some(Verdict::Success(actual))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAGE: &str = "http://127.0.0.1:8000/a?query=1";
+
+    #[test]
+    fn readiness_and_commit_can_arrive_in_either_order() {
+        for commit_first in [false, true] {
+            let mut n = Navigation::new(1, None);
+            if commit_first {
+                n.commit(PAGE.into());
+            } else {
+                n.complete();
+            }
+            assert_eq!(n.probe(), None);
+            if commit_first {
+                n.complete();
+            } else {
+                n.commit(PAGE.into());
+            }
+            let ticket = n.probe().unwrap();
+            assert_eq!(n.probe(), None);
+            assert_eq!(
+                n.verify(ticket, Ok(PAGE.into())),
+                Some(Verdict::Success(PAGE.into()))
+            );
+            assert!(n.ready());
+            assert_eq!(n.verify(ticket, Ok(PAGE.into())), None);
+            assert_eq!(n.fail("late failure"), None);
+        }
+    }
+
+    #[test]
+    fn same_url_supersession_and_old_document_reply_cannot_finish_a_retry() {
+        let mut n = Navigation::new(1, Some(PAGE.into()));
+        n.commit(PAGE.into());
+        n.complete();
+        let first = n.probe().unwrap();
+        let mut retry = Navigation::new(2, Some(PAGE.into()));
+        retry.commit(PAGE.into());
+        retry.complete();
+        let second = retry.probe().unwrap();
+        assert_eq!(retry.verify(first, Ok(PAGE.into())), None);
+        retry.started();
+        assert_eq!(retry.verify(second, Ok(PAGE.into())), None);
+        assert_eq!(retry.probe(), None);
+        retry.complete();
+        let current = retry.probe().unwrap();
+        assert_eq!(
+            retry.verify(current, Ok(PAGE.into())),
+            Some(Verdict::Success(PAGE.into()))
+        );
+    }
+
+    #[test]
+    fn redirects_report_actual_url_but_never_confirm_a_different_restore_target() {
+        for restoring in [false, true] {
+            let mut n = Navigation::new(7, restoring.then(|| PAGE.into()));
+            let other = "http://127.0.0.1:8000/sign-in".to_string();
+            n.commit(other.clone());
+            n.complete();
+            let ticket = n.probe().unwrap();
+            let verdict = n.verify(ticket, Ok(other.clone())).unwrap();
+            if restoring {
+                assert!(matches!(verdict, Verdict::Failed(_)));
+            } else {
+                assert_eq!(verdict, Verdict::Success(other));
+            }
+            assert_eq!(n.ready(), !restoring);
+        }
+    }
+
+    #[test]
+    fn failed_document_and_mismatched_location_are_not_success() {
+        for result in [Err("Network error".into()), Ok("about:blank".into())] {
+            let mut n = Navigation::new(2, Some(PAGE.into()));
+            n.complete();
+            n.commit(PAGE.into());
+            let ticket = n.probe().unwrap();
+            assert!(matches!(n.verify(ticket, result), Some(Verdict::Failed(_))));
+            assert!(!n.ready());
+            assert!(!n.pending());
+        }
+    }
+
+    #[test]
+    fn live_traversal_waits_for_its_own_completion() {
+        let mut n = Navigation::new(2, None);
+        n.wait_for_traversal();
+        n.commit(PAGE.into());
+        n.complete();
+        assert_eq!(n.probe(), None);
+        n.traversed(false);
+        assert_eq!(n.probe(), None);
+        n.complete();
+        assert!(n.probe().is_some());
+        let mut cached = Navigation::new(3, None);
+        cached.wait_for_traversal();
+        cached.commit(PAGE.into());
+        cached.traversed(true);
+        assert!(cached.probe().is_some());
+    }
+}
