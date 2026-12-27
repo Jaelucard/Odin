@@ -62,6 +62,12 @@ class BrowserContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "deactivation"):
             driver.select(task, 5)
 
+    def test_odin_cannot_report_a_restore_on_open(self):
+        pipe = Mock()
+        pipe.exchange.return_value = {"ok": True, "value": {"deactivated": True}}
+        with self.assertRaisesRegex(ValueError, "open result"):
+            Odin(pipe, "minimal-on").open(workload().tasks[8], ORIGIN + "/page/9", 1)
+
     def test_disposable_arguments_only(self):
         with tempfile.TemporaryDirectory() as temp:
             profile = Path(temp)

@@ -1,6 +1,6 @@
 """Read-only checks after the sampler stops, shared by collection and replay."""
 
-from .protocol import integer
+from .protocol import integer, release_eligible
 
 
 class FinalFailure(ValueError):
@@ -18,7 +18,7 @@ def required_reads(w):
     return [task for task in w.tasks if task["protected"] or task["id"] == active]
 
 
-def check_inventory(w, origin, chrome, rows, prior=None):
+def check_inventory(w, origin, variant, rows, prior=None):
     """Match all tab identities independently of order. Never wake eligible unloaded tabs."""
     if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
         raise FinalFailure(None, "missing or malformed tab list")
@@ -32,7 +32,7 @@ def check_inventory(w, origin, chrome, rows, prior=None):
         row = matches[0]
         if row.get("url") != origin + task["page"]:
             raise FinalFailure(tab, "wrong URL")
-        if chrome:
+        if variant == "chrome":
             # CDP's page list lacks visibility/load state. Check the selected and
             # protected documents directly instead of attaching to dormant pages.
             target = row.get("target_id")
@@ -44,9 +44,9 @@ def check_inventory(w, origin, chrome, rows, prior=None):
         else:
             if row.get("visible") is not (tab == active):
                 raise FinalFailure(tab, "wrong visibility")
-            can_unload = task["reload_safe"] and not task["protected"] and tab != active
+            can_unload = tab != active and release_eligible(variant, task)
             if row.get("load") != "ready" and not (can_unload and row.get("load") == "unloaded"):
-                raise FinalFailure(tab, f"invalid load state {row.get('load')!r}")
+                raise FinalFailure(tab, f"invalid load state {row.get('load')!r} for {variant}")
     if len(rows) != len(w.tasks):
         raise FinalFailure(None, "unexpected additional tab")
     return targets
@@ -82,13 +82,13 @@ def check_read(w, origin, chrome, task, previous, observation):
 def capture(w, driver, origin, trial, previous, clock, *, timed):
     """Bracket passive observations with complete inventories. Never select or mutate."""
     final = trial["final"] = {"reads": []}
-    chrome = trial["info"]["window"] == "chrome"
+    variant = trial["variant"]
     tab = None
     try:
         if timed:
             final["started_ns"] = round(clock.monotonic() * 1e9)
         final["before"] = driver.inventory(clock.monotonic() + 5)
-        targets = check_inventory(w, origin, chrome, final["before"])
+        targets = check_inventory(w, origin, variant, final["before"])
         for task in required_reads(w):
             tab = task["id"]
             deadline = clock.monotonic() + task["timeout_ms"] / 1000
@@ -101,10 +101,10 @@ def capture(w, driver, origin, trial, previous, clock, *, timed):
             driver.release(deadline)
             if clock.monotonic() >= deadline:
                 raise TimeoutError("late final read")
-            check_read(w, origin, chrome, task, previous[tab], row)
+            check_read(w, origin, variant == "chrome", task, previous[tab], row)
         tab = None
         final["after"] = driver.inventory(clock.monotonic() + 5)
-        check_inventory(w, origin, chrome, final["after"], targets)
+        check_inventory(w, origin, variant, final["after"], targets)
         if timed:
             final["finished_ns"] = round(clock.monotonic() * 1e9)
     except FinalFailure as exc:
@@ -121,9 +121,9 @@ def validate_final(trial, w, previous, *, timed):
     final = trial.get("final")
     if not isinstance(final, dict) or "failure" in final:
         raise FinalFailure(None, "missing or failed end-of-trial checks")
-    chrome = trial["variant"] == "chrome"
-    targets = check_inventory(w, trial["origin"], chrome, final.get("before"))
-    check_inventory(w, trial["origin"], chrome, final.get("after"), targets)
+    variant = trial["variant"]
+    targets = check_inventory(w, trial["origin"], variant, final.get("before"))
+    check_inventory(w, trial["origin"], variant, final.get("after"), targets)
     reads = final.get("reads")
     tasks = required_reads(w)
     if not isinstance(reads, list):
@@ -137,7 +137,7 @@ def validate_final(trial, w, previous, *, timed):
     for index, task in enumerate(tasks):
         tab = task["id"]
         row = reads[index] if index < len(reads) else None
-        check_read(w, trial["origin"], chrome, task, previous[tab], row)
+        check_read(w, trial["origin"], variant == "chrome", task, previous[tab], row)
         if timed:
             stamp = row.get("observed_ns")
             if not integer(stamp) or not last < stamp <= end:

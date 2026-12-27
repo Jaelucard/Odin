@@ -10,7 +10,7 @@ class Attempts(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
         self.driver = Driver(self.clock)
-        self.trial = {"info": {"build": REVISION}, "results": []}
+        self.trial = {"info": {"build": REVISION}, "variant": "minimal-on", "results": []}
         self.session = Session(workload(), self.driver, ORIGIN, self.trial, clock=self.clock)
         self.task = self.session.workload.tasks[8]
 
