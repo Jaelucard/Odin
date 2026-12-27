@@ -43,6 +43,7 @@ def interface(path):
     bind("resize", flag, pointer, integer, integer, c.c_float)
     bind("close", None, pointer)
     bind("ready", flag, pointer)
+    bind("has_edits", flag, pointer)
     bind("script_errors", integer, pointer)
     bind("can_unload", flag, pointer)
     bind("restartable", flag, pointer, text)
@@ -188,6 +189,10 @@ def exercise(runtime, case, record):
                     runtime.must(runtime.lib.odin_key(a, down, char.encode(), b"Unidentified", 0, False))
             record("typed", runtime.expect(a, lambda v: v["draft"] == "odin", "draft"))
             b, _ = load("t03")
+            require(runtime.lib.odin_has_edits(a) and not runtime.lib.odin_has_edits(b), "edits crossed tabs")
+            require(not runtime.lib.odin_restartable(a, (origin + tasks["t01"]["page"]).encode())
+                    and not runtime.lib.odin_can_unload(a), "edited document was eligible for release or replay")
+            record("protected-input", True)
             runtime.must(runtime.lib.odin_resize(b, 760, 520, 1))
             def sized(size):
                 frame = runtime.frames.get(b, {})

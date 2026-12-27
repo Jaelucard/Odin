@@ -186,6 +186,11 @@ extension ProductWindowController {
         guard let page = state.current, page.screen == .web else { return }
         if (page.load == .failed || page.load == .unloaded || page.savedID != nil) && kind == .reload {
             state.retry(page)
+        } else if kind == .reload && page.protections == [ProductPage.editWarning] {
+            let generation = page.generation
+            guard confirm("Reload and discard edits?", "Odin cannot restore text entered on this page.",
+                          accept: "Reload"), state.current === page, generation == page.generation else { return }
+            state.navigate(page, kind: .reload, discardEdits: true)
         } else {
             if !page.protections.isEmpty && kind != .reload &&
                 !confirm("Leave this page?", page.details, accept: "Continue") { return }

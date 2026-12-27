@@ -40,6 +40,8 @@ private final class ServoPage {
 @MainActor
 final class ServoEngine: BrowserEngine {
     var onEvent: ((PageEvent) -> Void)?
+    // State only. No typed text is passed to persistence or chrome.
+    var onEditChange: ((PageKey, UInt64, Bool) -> Void)?
     private static weak var current: ServoEngine?
     private let raw: OpaquePointer
     private var pages: [PageKey: ServoPage] = [:]
@@ -405,6 +407,7 @@ final class ServoEngine: BrowserEngine {
         case ODIN_SUCCEEDED:
             guard page.phase == .loading, let url, !url.isEmpty else { return }
             page.phase = .ready
+            onEditChange?(page.command.key, page.command.generation, odin_has_edits(page.raw))
             outcome = .succeeded
         case ODIN_FAILED:
             page.phase = .failed
@@ -450,7 +453,17 @@ final class ServoEngine: BrowserEngine {
     func keyboard(_ surface: ServoSurface, _ down: Bool, _ value: String, _ code: String,
                   _ flags: UInt32, _ repeated: Bool) {
         guard let page = page(for: surface), page.visible, selected == surface.key, !stopped else { return }
-        _ = odin_key(page.raw, down, value, code, flags, repeated)
+        _ = sendKey(page, down, value, code, flags, repeated)
+    }
+
+    private func sendKey(_ page: ServoPage, _ down: Bool, _ value: String, _ code: String,
+                         _ flags: UInt32, _ repeated: Bool) -> Bool {
+        let previous = odin_has_edits(page.raw)
+        guard odin_key(page.raw, down, value, code, flags, repeated) else { return false }
+        if !previous && odin_has_edits(page.raw) {
+            onEditChange?(page.command.key, page.command.generation, true)
+        }
+        return true
     }
 
     private func inputTarget(_ key: PageKey, at point: CGPoint? = nil) throws -> ServoPage {
@@ -492,7 +505,7 @@ final class ServoEngine: BrowserEngine {
             }
             let code = value == "Enter" || value == "Tab" ? value : "Unidentified"
             for down in [true, false] {
-                guard odin_key(page.raw, down, value, code, 0, false) else { throw ServoFailure.last }
+                guard sendKey(page, down, value, code, 0, false) else { throw ServoFailure.last }
             }
         }
     }

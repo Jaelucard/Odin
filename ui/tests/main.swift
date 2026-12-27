@@ -54,6 +54,25 @@ private func benchmarkAndGeneration() throws {
     interrupted.receive(PageEvent(command: refused, outcome: .unsupported, url: secondURL, title: "Arrived"))
     expect(initialPage.hasSurface && initialPage.url == secondURL && initialPage.title == "Arrived" &&
            initialPage.load == .ready, "Refused history on a pending redirect retains the actual ready page")
+    let editor = session(simulated: false)
+    let document = ready(editor)
+    let revision = document.generation
+    expect(editor.reflectEdits(document.key, generation: revision, editing: true) && editor.hasPossibleEdits,
+           "Possible edits protect the active document")
+    expect(!editor.reflectEdits(document.key, generation: revision - 1, editing: false) && editor.hasPossibleEdits,
+           "An obsolete callback cannot clear real edits")
+    editor.navigate(document, kind: .reload)
+    expect(editor.flushCommands().isEmpty && document.generation == revision,
+           "Background or keyboard reload cannot silently discard edits")
+    document.protections.insert("Transfer")
+    editor.navigate(document, kind: .reload, discardEdits: true)
+    expect(editor.flushCommands().isEmpty, "Discarding edits cannot override a second protection")
+    document.protections.remove("Transfer")
+    editor.navigate(document, kind: .reload, discardEdits: true)
+    let reload = navigation(editor, .reload)
+    expect(reload.generation > revision && editor.hasPossibleEdits, "Keep the warning until a new document commits")
+    expect(editor.reflectEdits(document.key, generation: reload.generation, editing: false) && !editor.hasPossibleEdits,
+           "A newly loaded document can clear the previous warning")
     struct Example: Decodable { let command: PageCommand }
     let example = try JSONDecoder().decode(Example.self, from: Data(contentsOf: exampleFile))
     let key = example.command.key

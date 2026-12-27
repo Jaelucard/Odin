@@ -12,6 +12,7 @@ extension ProductWindowController {
                 let view = engine.surface(for: page.key)
                 return ["id": page.key.tab, "url": page.url, "load": page.load.rawValue,
                         "keep": page.keep.rawValue, "generation": page.generation,
+                        "possibleEdits": page.protections.contains(ProductPage.editWarning),
                         "visible": state.visible.contains(where: { $0 === page }),
                         "mounted": view?.window != nil, "focused": view != nil && window?.firstResponder === view,
                         "failure": page.failure ?? ""]

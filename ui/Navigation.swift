@@ -81,7 +81,7 @@ extension ProductSession {
         _ = open(url)
     }
 
-    func navigate(_ page: ProductPage, kind: PageCommand.Kind, to url: String? = nil) {
+    func navigate(_ page: ProductPage, kind: PageCommand.Kind, to url: String? = nil, discardEdits: Bool = false) {
         guard page.key.profile == profile, locate(page.key)?.page === page,
               [.open, .navigate, .back, .forward, .reload, .restore].contains(kind) else { return }
         if let url = url, ProductAddress.web(url) == nil { inform("Invalid address."); return }
@@ -91,7 +91,8 @@ extension ProductSession {
         }
         if kind != .open && page.generation == 0 { return }
         guard page.generation < UInt64.max else { return }
-        if kind == .reload && !page.protections.isEmpty {
+        if kind == .reload && !page.protections.isEmpty &&
+            !(discardEdits && page.protections == [ProductPage.editWarning]) {
             inform("Reload paused. Check unsaved work or active tasks first.")
             return
         }

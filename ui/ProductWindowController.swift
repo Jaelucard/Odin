@@ -67,6 +67,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
     var isUpdating = false
     var needsUpdate = false
     var isClosing = false
+    var warnBeforeDiscardingEdits = false
     var childrenWindows = [UUID: ProductWindowController]()
     var closed: (() -> Void)?
     var noticeID: UUID?
@@ -187,6 +188,13 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) {
         if board.bounds.size != lastSize { refresh() }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard warnBeforeDiscardingEdits, !isClosing, state.hasPossibleEdits else { return true }
+        return confirm("Close with possible unsaved edits?",
+                       "Text entered in a page will be lost. Save your work on the page before closing.",
+                       accept: "Close anyway")
     }
 
     func windowWillClose(_ notification: Notification) {

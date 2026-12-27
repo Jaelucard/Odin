@@ -99,6 +99,7 @@ struct Delegate {
     unsafe_history: Cell<bool>,
     get_intent: RefCell<GetIntent>,
     script_errors: Cell<u32>,
+    possible_edits: Cell<bool>,
     next_probe: Cell<Option<Instant>>,
     broken: Cell<bool>,
     loading: Cell<bool>,
@@ -115,6 +116,7 @@ impl Delegate {
             unsafe_history: Cell::new(false),
             get_intent: RefCell::default(),
             script_errors: Cell::new(0),
+            possible_edits: Cell::new(false),
             next_probe: Cell::new(None),
             broken: Cell::new(false),
             loading: Cell::new(true),
@@ -195,6 +197,7 @@ impl WebViewDelegate for Delegate {
         match status {
             LoadStatus::Started => {
                 self.next_probe.set(None);
+                self.possible_edits.set(false);
                 self.loading.set(true);
                 self.navigation.borrow_mut().started();
             }
@@ -262,6 +265,10 @@ pub(crate) struct OdinPage {
 }
 
 impl OdinPage {
+    pub(crate) fn note_possible_edit(&self) {
+        self.delegate.possible_edits.set(true);
+    }
+
     pub(crate) fn input(&self, event: InputEvent, needs_focus: bool) -> Result<bool, String> {
         if !self.visible || (needs_focus && !self.view.focused()) {
             return Err("Page is not the input target".into());
@@ -503,10 +510,16 @@ unsafe extern "C" fn odin_restartable(page: *const OdinPage, url: *const c_char)
         let delegate = &(*page).delegate;
         let expected = text(url)?;
         Ok(delegate.ready()
+            && !delegate.possible_edits.get()
             && !delegate.unsafe_history.get()
             && delegate.navigation.borrow().committed.as_deref() == Some(expected)
             && delegate.get_intent.borrow().matches(expected))
     })
+}
+
+#[no_mangle]
+unsafe extern "C" fn odin_has_edits(page: *const OdinPage) -> bool {
+    guard(|| Ok((&*page).delegate.possible_edits.get()))
 }
 
 #[no_mangle]
@@ -518,7 +531,10 @@ unsafe extern "C" fn odin_script_errors(page: *const OdinPage) -> u32 {
 unsafe extern "C" fn odin_can_unload(page: *const OdinPage) -> bool {
     guard(|| {
         let page = &*page;
-        Ok(!page.visible && page.delegate.ready() && !page.delegate.unsafe_history.get())
+        Ok(!page.visible
+            && page.delegate.ready()
+            && !page.delegate.unsafe_history.get()
+            && !page.delegate.possible_edits.get())
     })
 }
 

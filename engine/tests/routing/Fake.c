@@ -73,6 +73,7 @@ bool odin_resize(OdinPage *p, uint32_t w, uint32_t h, float scale) { return true
 bool odin_animating(OdinPage *p) { return false; }
 bool odin_ready(OdinPage *p) { return !p->loading; }
 bool odin_recheck_pending(const OdinPage *p) { return false; }
+bool odin_has_edits(const OdinPage *p) { return p->typed[0] != 0; }
 bool odin_can_unload(OdinPage *p) { return !p->visible; }
 bool odin_restartable(OdinPage *p, const char *url) { return !p->loading && !strcmp(p->url, url); }
 

@@ -33,6 +33,7 @@ bool odin_resize(OdinPage *, uint32_t width, uint32_t height, float scale);
 bool odin_animating(OdinPage *);
 bool odin_ready(OdinPage *);
 bool odin_recheck_pending(const OdinPage *);
+bool odin_has_edits(const OdinPage *);
 // Number of Servo script exception diagnostics since this WebView opened.
 uint32_t odin_script_errors(const OdinPage *);
 bool odin_can_unload(OdinPage *);

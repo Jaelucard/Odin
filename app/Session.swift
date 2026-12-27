@@ -51,6 +51,7 @@ final class ManagedEngine: BrowserEngine {
     private var savedReleases = Set<PageKey>()
     private var releasing = Set<PageKey>()
     private var verified = Set<PageKey>()
+    private var edited = Set<PageKey>()
     // A refused restore advances the UI generation without sending any command
     // to Servo. A subsequent close still has to retire the original WebView.
     private var retainedGeneration = [PageKey: UInt64]()
@@ -163,6 +164,7 @@ final class ManagedEngine: BrowserEngine {
             if c.kind == .close {
                 if restoring.remove(key) != nil { recovery?.cancel(key) }
                 verified.remove(key)
+                edited.remove(key)
             }
         }
         tabs[key] = tab
@@ -254,6 +256,7 @@ final class ManagedEngine: BrowserEngine {
                 tab.activity = task.role
                 tab.navigation = task.reload_safe ? "get" : "unknown"
                 tab.protection = task.reload_safe ? task.protection : task.protection + ["uncertain"]
+                if self.edited.contains(key) { tab.protection.append("unsaved") }
                 tab.lastInteractionMs = self.now
                 self.tabs[key] = tab
             }
@@ -276,6 +279,18 @@ final class ManagedEngine: BrowserEngine {
         releasing.insert(key)
         engine.send(command)
         return key
+    }
+
+    func protectInput(_ key: PageKey, generation: UInt64, editing: Bool) {
+        guard var tab = tabs[key], tab.generation == generation else { return }
+        if editing {
+            edited.insert(key)
+            if !tab.protection.contains("unsaved") { tab.protection.append("unsaved") }
+        } else {
+            // A newly verified navigation establishes its own protections.
+            edited.remove(key)
+        }
+        tabs[key] = tab
     }
 
     func mayArchive(_ key: PageKey, generation: UInt64, url: String) -> Bool {

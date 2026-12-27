@@ -115,6 +115,9 @@ private final class Odin: NSObject, NSApplicationDelegate {
         session = managed
         let controller: NSWindowController & DrivenWindow
         if options.window == .minimal {
+            engine.onEditChange = { [weak managed] key, generation, editing in
+                managed?.protectInput(key, generation: generation, editing: editing)
+            }
             controller = MinimalWindowController(engine: managed)
         } else {
             #if PRODUCT
@@ -122,6 +125,13 @@ private final class Odin: NSObject, NSApplicationDelegate {
                 ProductFileLibrary(file: $0.appendingPathComponent("library-v1.json"))
             }
             let shell = ProductWindowController(engine: managed, libraryStore: library)
+            shell.warnBeforeDiscardingEdits = options.mode == .browser
+            engine.onEditChange = { [weak shell, weak managed] key, generation, editing in
+                managed?.protectInput(key, generation: generation, editing: editing)
+                guard let shell, shell.state.reflectEdits(key, generation: generation, editing: editing) else { return }
+                shell.tabFrameKey = ""
+                shell.sessionChanged?()
+            }
             shell.confirmArchive = { [weak shell] key, generation, url in
                 guard let file = shell?.state.libraryStore as? ProductFileLibrary,
                       managed.mayArchive(key, generation: generation, url: url) else { return false }
@@ -179,6 +189,13 @@ private final class Odin: NSObject, NSApplicationDelegate {
     #endif
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        #if PRODUCT
+        if let shell = host as? ProductWindowController, let window = shell.window,
+           !shell.windowShouldClose(window) { return .terminateCancel }
+        #endif
+        return .terminateNow
+    }
     func applicationWillTerminate(_ notification: Notification) {
         #if PRODUCT && RECOVERY
         liveSession?.finish()

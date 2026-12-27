@@ -73,6 +73,7 @@ def exercise(win, refuse):
     win.select("t01")
     win.op("library-save", id="t01")
     saved = snapshot(win, "saved-draft-link")
+    require(pages(saved)["t01"]["possibleEdits"], "real typing did not protect the draft")
     require("t01" in pages(saved) and len(saved["links"]) == 1, "protected tab closed or link lost")
     win.op("library-open", id=saved["links"][0]["id"])
     require(win.value("t01", "draft", "unsaved")["document"] == draft["document"], "draft replaced")

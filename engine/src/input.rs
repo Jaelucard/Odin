@@ -79,13 +79,20 @@ unsafe extern "C" fn odin_key(
     repeat: bool,
 ) -> bool {
     guard(|| {
-        let key = text(key)?
-            .parse::<Key>()
-            .map_err(|_| "Invalid keyboard key")?;
+        let value = text(key)?;
+        // The embedding API does not expose a reliable dirty form bit.
+        // Treat editing keystrokes as possible changes, without retaining text.
+        let shortcut = modifiers(flags).intersects(Modifiers::CONTROL | Modifiers::META);
+        let editing = down
+            && (matches!(value, "Backspace" | "Delete" | "Enter")
+                || (value.chars().count() == 1
+                    && (!shortcut || matches!(value, "v" | "V" | "x" | "X" | "z" | "Z"))));
+        let key = value.parse::<Key>().map_err(|_| "Invalid keyboard key")?;
         let code = text(code)?
             .parse::<Code>()
             .map_err(|_| "Invalid keyboard code")?;
-        (&*page).input(
+        let page = &*page;
+        let accepted = page.input(
             InputEvent::Keyboard(KeyboardEvent::new_without_event(
                 if down { KeyState::Down } else { KeyState::Up },
                 key,
@@ -96,6 +103,10 @@ unsafe extern "C" fn odin_key(
                 false,
             )),
             true,
-        )
+        )?;
+        if accepted && editing {
+            page.note_possible_edit();
+        }
+        Ok(accepted)
     })
 }

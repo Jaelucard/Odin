@@ -38,6 +38,8 @@ private enum RestoredWindow {
         let later = add("t20", .loaded)
         let background = add("t21", .running)
         let form = add("t01", .running)
+        let edited = add("t22", .running)
+        precondition(initial.reflectEdits(edited.key, generation: edited.generation, editing: true))
         let archived = add("t24", .automatic)
         initial.confirmArchive = { try library.confirmsSave(key: $0, generation: $1, url: $2) }
         precondition(initial.savePage(archived))
@@ -58,7 +60,7 @@ private enum RestoredWindow {
         let restored = LiveSession(state: state, disk: second, origin: origin) { _, _, _ in false }
         try restored.resume()
         precondition(state.current?.key == active.key)
-        precondition(state.profilePages.count == 4 && state.entries.count == 1)
+        precondition(state.profilePages.count == 5 && state.entries.count == 1)
         let batch = state.flushCommands()
         let automatic = batch.filter { $0.kind == .restore }
         precondition(automatic.map(\.key) == [active.key, background.key])
@@ -69,6 +71,8 @@ private enum RestoredWindow {
         }
         precondition(state.locate(later.key)?.page.load == .unloaded)
         precondition(state.locate(form.key)?.page.load == .failed)
+        precondition(state.locate(edited.key)?.page.load == .failed)
+        print("PASS possible edits prevent automatic reopening of an otherwise repeatable GET")
         state.select(form.key)
         state.retry(state.current!)
         precondition(!state.flushCommands().contains { [.open, .navigate, .restore].contains($0.kind) })

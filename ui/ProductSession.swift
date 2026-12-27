@@ -34,6 +34,7 @@ enum ProductKeep: String, CaseIterable {
 enum ProductPin { case none, project, profile }
 
 final class ProductPage {
+    static let editWarning = "Possible unsaved edits"
     let key: PageKey
     var screen: ProductScreen
     var generation: UInt64 = 0
@@ -217,6 +218,17 @@ final class ProductSession {
     var currentTab: ProductTab? { workspace.selected }
     var profileSpaces: [ProductWorkspace] { workspaces.filter { $0.profile == profile } }
     var profilePages: [ProductPage] { profileSpaces.flatMap(\.pages) }
+
+    @discardableResult
+    func reflectEdits(_ key: PageKey, generation: UInt64, editing: Bool) -> Bool {
+        guard let page = locate(key)?.page, page.generation == generation else { return false }
+        if editing { return page.protections.insert(ProductPage.editWarning).inserted }
+        return page.protections.remove(ProductPage.editWarning) != nil
+    }
+
+    var hasPossibleEdits: Bool {
+        profilePages.contains { $0.protections.contains(ProductPage.editWarning) }
+    }
     var visible: [ProductPage] {
         guard let selected = workspace.selected else { return [] }
         return compactSplit ? [selected.active] : selected.pages

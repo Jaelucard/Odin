@@ -10,6 +10,8 @@ struct Routing {
         let base = "http://127.0.0.1:8000/"
         var received: [PageEvent] = []
         engine.onEvent = { received.append($0) }
+        var edited = [PageKey]()
+        engine.onEditChange = { key, _, dirty in if dirty { edited.append(key) } }
 
         func send(_ key: PageKey, _ kind: PageCommand.Kind, _ generation: UInt64, _ url: String? = nil) {
             engine.send(PageCommand(kind: kind, key: key, generation: generation, url: url))
@@ -41,6 +43,7 @@ struct Routing {
         try engine.typeText("Beta é", for: b)
         try engine.scroll(by: 345, at: CGPoint(x: 20, y: 30), for: b)
         reject { try engine.typeText("wrong", for: a) }
+        precondition(edited == [b], "Only accepted input marks a page once")
         reject { try engine.click(at: CGPoint(x: 1e6, y: 1), for: b) }
         let aa = try await evaluate(a), bb = try await evaluate(b)
         precondition(aa == base + "a|0|0|" && bb == base + "b|1|345|Beta é")
