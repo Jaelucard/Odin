@@ -352,7 +352,7 @@ final class ProductSwitcher {
         list.frame = NSRect(x: 0, y: 0, width: sectionWidth, height: max(96, y + 8))
         let unloaded = tabs.filter { $0.active.load == .unloaded }.count
         let project = owner.state.workspace
-        let info = "\(project.name) · \(owner.state.name(of: project.profile))   /   \(tabs.count) tabs · \(unloaded) unloaded"
+        let info = "\(project.name) · \(owner.state.name(of: project.profile))   /   \(productTabCount(tabs.count)) · \(unloaded) unloaded"
         footer.panel(0, 0, w, 1, Ink.edge)
         footer.text(info, 20, 4, w - 241, 35, size: 12, color: Ink.muted)
         if grid == .large {

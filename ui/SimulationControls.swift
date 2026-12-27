@@ -123,7 +123,61 @@ extension ProductWindowController {
         var checks = [String: Bool]()
         var images = [String: String]()
         var captureErrors = [String: String]()
+        var stripEvidence = [String: Any]()
         func check(_ name: String, _ value: Bool) { checks[name] = value }
+        func checkTitles(_ name: String) {
+            board.layoutSubtreeIfNeeded()
+            board.displayIfNeeded()
+            guard let scroll = tabLane, let selected = state.currentTab,
+                  let pixels = tabRow.bitmapImageRepForCachingDisplay(in: tabRow.bounds) else {
+                check("visibleTitles-" + name, false)
+                return
+            }
+            tabRow.cacheDisplay(in: tabRow.bounds, to: pixels)
+            let viewport = tabRow.convert(scroll.contentView.bounds, from: scroll.contentView).intersection(tabRow.bounds)
+            let sx = CGFloat(pixels.pixelsWide) / tabRow.bounds.width
+            let sy = CGFloat(pixels.pixelsHigh) / tabRow.bounds.height
+            var readable = 0
+            var selectedReadable = false
+            var visible = [[String: Any]]()
+            for tab in state.workspace.tabs {
+                guard let holder = tabTargets[tab.id],
+                      let button = holder.subviews.first(where: { $0.identifier?.rawValue.hasPrefix("odin.tab.") == true }) as? ProductButton,
+                      !button.isHiddenOrHasHiddenAncestor, button.window === native else { continue }
+                let label = button.attributedTitle
+                let textWidth = min(max(0, button.bounds.width - 23), ceil(label.size().width) + 4)
+                let text = NSRect(x: 21, y: (button.bounds.height - 16) / 2, width: textWidth, height: 16)
+                let frame = tabRow.convert(text, from: button)
+                let clipped = frame.intersection(viewport).intersection(tabRow.convert(button.visibleRect, from: button))
+                if clipped.isEmpty && tab !== selected { continue }
+                var lightPixels = 0
+                if !clipped.isEmpty && clipped.width > 0 && clipped.height > 0 {
+                    let x0 = max(0, Int(clipped.minX * sx))
+                    let x1 = min(pixels.pixelsWide, Int(clipped.maxX * sx))
+                    // Sample only the central text band, outside the icon, close
+                    // button, group underline and active tab borders.
+                    let y0 = max(0, Int(8 * sy))
+                    let y1 = min(pixels.pixelsHigh, Int(32 * sy))
+                    for x in x0..<max(x0, x1) {
+                        for y in y0..<max(y0, y1) {
+                            if let color = pixels.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                               color.alphaComponent > 0.7, color.redComponent > 0.50,
+                               color.greenComponent > 0.50, color.blueComponent > 0.50 { lightPixels += 1 }
+                        }
+                    }
+                }
+                let ok = label.string.trimmingCharacters(in: .whitespaces) == tab.title &&
+                    textWidth > 8 && clipped.height >= 14 && clipped.width >= textWidth * 0.8 && lightPixels >= 12
+                if ok { readable += 1 }
+                if tab === selected { selectedReadable = ok }
+                visible.append(["title": tab.title, "selected": tab === selected, "frame": String(describing: frame),
+                                "visible": String(describing: clipped), "lightPixels": lightPixels])
+            }
+            stripEvidence[name] = ["viewport": String(describing: viewport), "topInset": Double(scroll.contentInsets.top),
+                                   "clip": String(describing: scroll.contentView.bounds), "labels": visible]
+            check("visibleTitles-" + name, readable >= (viewport.width >= 470 ? 2 : 1))
+            check("selectedTitle-" + name, selectedReadable)
+        }
         // Render only this synthetic content view. No desktop, user windows, screen
         // recording API or accessibility permission is consulted.
         func capture(_ name: String) {
@@ -165,6 +219,7 @@ extension ProductWindowController {
         let initial = state.workspace
         check("dashboard", state.current?.screen == .dashboard)
         check("commandL", key("l", code: 37, flags: .command) && address.currentEditor() != nil)
+        checkTitles("dashboard")
         capture("dashboard")
         let priorCount = initial.tabs.count
         let add = tabRow.subviews.first(where: { $0.identifier?.rawValue == "odin.newTab" }) as? ProductButton
@@ -253,7 +308,11 @@ extension ProductWindowController {
             native.setContentSize(NSSize(width: 620, height: 500))
             refresh()
             check("lane\(amount)", (tabLane?.documentView?.frame.width ?? 0) > (tabLane?.frame.width ?? 0))
+            check("lastTab\(amount)", key("9", code: 25, flags: .command) && state.currentTab === initial.tabs.last)
+            checkTitles("narrow-\(amount)")
             if amount == 24 { capture("narrow-24") }
+            check("firstTab\(amount)", key("1", code: 18, flags: .command) && state.currentTab === initial.tabs.first)
+            checkTitles("first-\(amount)")
             native.setContentSize(originalSize)
             refresh()
             if amount == 24 {
@@ -264,7 +323,7 @@ extension ProductWindowController {
         }
         let failed = checks.filter { !$0.value }.map(\.key).sorted()
         let result: [String: Any] = ["passed": failed.isEmpty, "checks": checks, "failed": failed, "simulation": true,
-                                    "images": images, "captureErrors": captureErrors]
+                                    "images": images, "captureErrors": captureErrors, "tabStrip": stripEvidence]
         if let data = try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]) {
             FileHandle.standardOutput.write(Data("ODIN_UI_SMOKE ".utf8) + data + Data("\n".utf8))
         }

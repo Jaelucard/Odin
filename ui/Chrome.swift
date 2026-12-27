@@ -22,6 +22,7 @@ extension ProductWindowController {
             return
         }
         tabFrameKey = signature
+        let previousWidth = tabLane?.frame.width
         if let scroll = tabLane { laneOwner?.scrollX = Double(scroll.contentView.bounds.origin.x) }
         laneOwner = space
         tabRow.clearContents()
@@ -70,7 +71,8 @@ extension ProductWindowController {
             x += w + 6
         }
         let laneWidth = max(62, width - x - 105)
-        let lane = ProductBoard()
+        let lane = ProductBoard(frame: NSRect(x: 0, y: 0, width: laneWidth, height: 40))
+        lane.autoresizesSubviews = false
         lane.dragWindow = true
         let shared = state.sharedPins
         let visibleTabs = tabs.filter { !space.folded.contains($0.group ?? "") }
@@ -96,7 +98,7 @@ extension ProductWindowController {
                     let members = tabs.filter { $0.group == group }
                     let hiddenSelection = folded && space.selected?.group == group
                     let groupWidth = min(155, max(84, 50 + CGFloat(group.count) * 6.5))
-                    let help = "\(group), \(members.count) tabs, \(folded ? "collapsed" : "expanded")" +
+                    let help = "\(group), \(productTabCount(members.count)), \(folded ? "collapsed" : "expanded")" +
                         (hiddenSelection ? ". Active tab \(space.selected?.title ?? "")" : "")
                     let header = lane.button(" \(group)  \(members.count)", icon: folded ? "chevron.right" : "chevron.down",
                                              help: help, x: cursor, y: 6, w: groupWidth, color: hue,
@@ -143,7 +145,9 @@ extension ProductWindowController {
         let scroll = tabRow.scroll(x, 0, laneWidth, 40, document: lane, horizontal: true)
         tabLane = scroll
         scroll.go(x: CGFloat(space.scrollX))
-        if reveal || state.currentTab?.group.map({ space.folded.contains($0) }) == true { revealSelectedTab() }
+        if reveal || previousWidth != scroll.frame.width || state.currentTab?.group.map({ space.folded.contains($0) }) == true {
+            revealSelectedTab()
+        }
         if cursor > laneWidth {
             tabRow.icon("chevron.right", "Scroll tabs. Hold Shift to scroll back.", width - 101, 6, color: Ink.muted) { [weak scroll] in
                 guard let scroll = scroll else { return }
@@ -160,7 +164,8 @@ extension ProductWindowController {
         let offset = stripLane?.contentView.bounds.origin.x ?? 0
         stripRow.clearContents()
         stripRow.paint(Ink.graphite)
-        let lane = ProductBoard()
+        let lane = ProductBoard(frame: NSRect(x: 0, y: 0, width: width - 160, height: 28))
+        lane.autoresizesSubviews = false
         lane.dragWindow = true
         var x: CGFloat = 0
         var selection: NSView?
@@ -177,13 +182,13 @@ extension ProductWindowController {
         let scroll = stripRow.scroll(84, 0, width - 160, 28, document: lane, horizontal: true)
         stripLane = scroll
         scroll.go(x: offset)
-        if let selection = selection { lane.scrollToVisible(selection.frame) }
+        if let selection = selection { scroll.revealHorizontally(selection.frame) }
         stripRow.icon("plus", "New workspace", width - 70, 0) { [weak self] in self?.perform(.newProject) }
         stripRow.icon("rectangle.compress.vertical", "Use workspace menu", width - 36, 0) { [weak self] in self?.perform(.workspaceStrip) }
     }
 
     func revealSelectedTab() {
-        if let tab = state.currentTab, let view = tabTargets[tab.id] { view.superview?.scrollToVisible(view.frame) }
+        if let tab = state.currentTab, let view = tabTargets[tab.id] { tabLane?.revealHorizontally(view.frame) }
     }
 
     func tab(from token: String) -> ProductTab? { state.workspace.tabs.first { $0.id.uuidString == token } }

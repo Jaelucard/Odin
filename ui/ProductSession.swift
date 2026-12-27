@@ -1,5 +1,7 @@
 import Foundation
 
+func productTabCount(_ count: Int) -> String { "\(count) " + (count == 1 ? "tab" : "tabs") }
+
 // Pure window state. Commands drain only after the entire mutation has completed.
 // This allows BrowserEngine.send to synchronously call back into the controller.
 enum ProductScreen: String {

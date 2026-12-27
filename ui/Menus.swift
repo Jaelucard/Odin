@@ -6,7 +6,7 @@ extension ProductWindowController {
         guard !state.isPrivate else { message("Private simulation", "This window is separate and temporary. It has no regular library or history."); return }
         let menu = NSMenu()
         for project in state.workspaces {
-            let label = "\(project.name)   ·   \(state.name(of: project.profile))   ·   \(project.tabs.count) tabs"
+            let label = "\(project.name)   ·   \(state.name(of: project.profile))   ·   \(productTabCount(project.tabs.count))"
             menu.choice(label, checked: project === state.workspace) { [weak self] in self?.switchTo(project) }
         }
         menu.divider()

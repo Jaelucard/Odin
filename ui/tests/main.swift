@@ -99,6 +99,7 @@ private func benchmarkAndGeneration() throws {
 }
 
 private func projectAndSplit() {
+    expect([0, 1, 38].map(productTabCount) == ["0 tabs", "1 tab", "38 tabs"], "Workspace and group count grammar")
     for count in [24, 38] {
         let model = session()
         for index in 1..<count { ready(model, url: "https://trails.example/\(index)", title: "Page \(index)") }
@@ -289,6 +290,29 @@ private func addresses() {
     print("PASS address routing and explicit search encoding")
 }
 
+private func interruptedRecovery() {
+    let model = session()
+    let page = ready(model)
+    _ = ready(model, url: secondURL)
+    model.receive(PageEvent(command: PageCommand(kind: .unload, key: page.key, generation: page.generation), outcome: .succeeded))
+    model.select(page.key)
+    let restore = navigation(model, .restore)
+    model.receive(PageEvent(command: restore, outcome: .failed, detail: "Offline"))
+    model.navigate(page, kind: .back)
+    expect(model.flushCommands().isEmpty, "Do not send traversal commands to a released surface")
+    let new = model.open("https://new.example/test", in: page)!
+    let fresh = navigation(model, .open)
+    expect(new !== page && new.key == fresh.key && fresh.url == "https://new.example/test", "A different destination needs a new surface")
+    expect(page.url == firstURL && page.generation == restore.generation && page.needsRestore, "Original recovery target remains intact")
+    model.select(page.key)
+    _ = model.open(firstURL, in: page)
+    let retry = navigation(model, .restore)
+    expect(retry.key == page.key && retry.generation == restore.generation + 1, "Entering the saved URL retries the same recovery")
+    model.receive(PageEvent(command: retry, outcome: .succeeded, url: firstURL))
+    expect(model.notice == nil, "Old unload and retry notices disappear after recovery")
+    print("PASS interrupted recovery, address replacement and same-key retry")
+}
+
 @MainActor
 private func simulationLoop() {
     let engine = SimulatedBrowserEngine(directory: scratch.appendingPathComponent("recovery"))
@@ -425,6 +449,7 @@ projectAndSplit()
 try librarySafety()
 identityAndCleanup()
 addresses()
+interruptedRecovery()
 MainActor.assumeIsolated { simulationLoop() }
 #if MANAGED_UI_CHECK
 try MainActor.assumeIsolated { try managedIntegration() }
