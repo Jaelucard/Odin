@@ -1,0 +1,10 @@
+policy minimal-off test original t09 status descriptive failures 0 deactivations 0
+policy minimal-off test observed_deactivation t09 status invalid failures 2 deactivations None
+policy minimal-off test final_unloaded t09 status invalid failures 2 deactivations None
+policy minimal-off test missing_draft t09 status invalid failures 2 deactivations None
+policy minimal-off test missing_tab t09 status invalid failures 2 deactivations None
+final full-on test original t04 status pass failures 0 deactivations 0
+final full-on test observed_deactivation t04 status invalid failures 5 deactivations None
+final full-on test final_unloaded t04 status invalid failures 5 deactivations None
+final full-on test missing_draft t04 status invalid failures 5 deactivations None
+final full-on test missing_tab t04 status invalid failures 5 deactivations None

@@ -4,3 +4,9 @@
 *.py text eol=lf
 *.toml text eol=lf
 Cargo.lock text eol=lf
+evidence/**/*.jsonl text eol=lf
+evidence/**/*.json text eol=lf
+evidence/**/*.txt text eol=lf
+evidence/**/*.log text eol=lf
+# Preserve the exact bytes of signed-build tool output, including compiler whitespace.
+evidence/mac/*/build*.txt -text -diff

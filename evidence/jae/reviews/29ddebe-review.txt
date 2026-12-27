@@ -1,0 +1,70 @@
+Odin independent offline review on Jae
+29ddebee3683da4f18deef4d51bd79e211de1e12
+No live Servo, browser, Mac or public requests. Reproduction sources are in this private scratch directory.
+
+A. Swift product state, managed engine, ServoEngine and actual Rust disk bridge with the repository's AppKit and C routing doubles. The retry interruption stops the store before the 600 ms checkpoint.
+offline before final save state failed g 2 disk generation=2, navigation=get, URL=http://127.0.0.1:4321/page/fail
+offline after final save disk generation=2, navigation=unknown, URL=http://127.0.0.1:4321/page/fail
+offline next launch failed guard ["Unverified navigation"] restore generations []
+interrupt before final save state loading g 2 disk generation=2, navigation=get, URL=http://127.0.0.1:4321/page/valid
+interrupt after final save disk generation=2, navigation=unknown, URL=http://127.0.0.1:4321/page/valid
+interrupt next launch failed guard ["Unverified navigation"] restore generations []
+retry before final save state failed g 2 disk generation=2, navigation=get, URL=http://127.0.0.1:4321/page/fail
+Retry dispatched 3 disk generation=2, navigation=get, URL=http://127.0.0.1:4321/page/fail
+retry next launch loading guard [] restore generations [3]
+Back on first load UI failed hasSurface false managed ready actual adapter http://127.0.0.1:4321/page/valid|0|0| events ["open/started", "select/succeeded", "back/started", "select/succeeded", "back/unsupported"]
+Unconfirmed ready The returned content could not be confirmed. Your saved entry is still in the library. 82C1E332-EB43-416B-AEAE-ECDB269A3CAE 1 http://127.0.0.1:4321/page/note|0|0|unsaved
+Removed 0 warning remains true savedID nil
+Retried on original key true generation 2 command [Optional("http://127.0.0.1:4321/page/note")]
+Entered http://127.0.0.1:4321/page/t01|0|0|draft managed protections ["uncertain"] UI protections []
+After editing saved generation=1, navigation=get, URL=http://127.0.0.1:4321/page/t01
+Next launch inputs http://127.0.0.1:4321/page/t01|0|0| commands [review.PageCommand.Kind.restore, review.PageCommand.Kind.select]
+
+B. The same exercise with synthetic redirect and refusal events. The C double in this variant models a new document by clearing its typed buffer. The interrupted restore injects an updated event before finish.
+offline before final save state failed g 2 disk generation=2, navigation=get, URL=http://127.0.0.1:4321/page/fail
+offline after final save disk generation=2, navigation=unknown, URL=http://127.0.0.1:4321/page/fail
+offline next launch failed guard ["Unverified navigation"] restore generations []
+interrupt before final save state loading g 2 disk generation=2, navigation=get, URL=http://127.0.0.1:4321/page/valid
+interrupt after final save disk generation=2, navigation=unknown, URL=http://127.0.0.1:4321/page/valid
+interrupt next launch failed guard ["Unverified navigation"] restore generations []
+retry before final save state failed g 2 disk generation=2, navigation=get, URL=http://127.0.0.1:4321/page/fail
+Retry dispatched 3 disk generation=2, navigation=get, URL=http://127.0.0.1:4321/page/fail
+retry next launch loading guard [] restore generations [3]
+Back on first load UI failed hasSurface false managed ready actual adapter http://127.0.0.1:4321/page/valid|0|0| events ["open/started", "select/succeeded", "back/started", "select/succeeded", "back/unsupported"]
+Unconfirmed ready The returned content could not be confirmed. Your saved entry is still in the library. 5AE674FC-CE02-41DD-91ED-93007A23E645 1 http://127.0.0.1:4321/page/note|0|0|unsaved
+Removed 0 warning remains true savedID nil
+Retried on original key http://127.0.0.1:4321/page/note|0|0| true generation 2 command [Optional("http://127.0.0.1:4321/page/note")]
+Entered http://127.0.0.1:4321/page/t01|0|0|draft managed protections ["uncertain"] UI protections []
+After editing saved generation=1, navigation=get, URL=http://127.0.0.1:4321/page/t01
+Next launch inputs http://127.0.0.1:4321/page/t01|0|0| commands [withredirect.PageCommand.Kind.restore, withredirect.PageCommand.Kind.select]
+Unavailable Forward during redirect UI ready http://127.0.0.1:4321/page/redirect managed http://127.0.0.1:4321/page/redirect actual http://127.0.0.1:4321/page/actual|0|0| events ["open/started", "select/succeeded", "open/updated", "open/succeeded", "navigate/started", "select/succeeded", "forward/started", "select/succeeded", "forward/unsupported"]
+Refused reload UI ready http://127.0.0.1:4321/page/post managed failed actual http://127.0.0.1:4321/page/post|0|0| events ["open/started", "select/succeeded", "open/updated", "open/succeeded", "reload/unsupported", "select/succeeded"]
+Pending requested Optional("http://127.0.0.1:4321/page/original") visible http://127.0.0.1:4321/page/interstitial
+Interrupted redirect saved generation=2, navigation=unknown, URL=http://127.0.0.1:4321/page/interstitial
+
+C. Isolated Rust navigation. NavigationProof.rs uses the checkout's Navigation module and copies of its input, odin_navigate and odin_restartable functions. The WebView methods are stubs. Operations 2, 3 and 4 are Back, Forward and Reload.
+typed input count=1 restartable_after_input=true
+operation=2 dispatched=false ready=true restartable=false generation=2
+operation=3 dispatched=false ready=true restartable=false generation=2
+operation=4 dispatched=true ready=true restartable=false generation=2
+
+D. Synthetic benchmark replay with the frozen workload, recorded 24-tab action states, artificial clocks, post-interval reads and process samples. Each mutation was applied to the indicated Odin variant across its trials. No Mac performance conclusion.
+policy minimal-off test original t09 status descriptive failures 0 deactivations 0
+policy minimal-off test observed_deactivation t09 status descriptive failures 0 deactivations 2
+policy minimal-off test final_unloaded t09 status descriptive failures 0 deactivations 0
+policy minimal-off test missing_draft t09 status invalid failures 2 deactivations None
+policy minimal-off test missing_tab t09 status invalid failures 2 deactivations None
+final full-on test original t04 status pass failures 0 deactivations 0
+final full-on test observed_deactivation t04 status pass failures 0 deactivations 5
+final full-on test final_unloaded t04 status pass failures 0 deactivations 0
+final full-on test missing_draft t04 status invalid failures 5 deactivations None
+final full-on test missing_tab t04 status invalid failures 5 deactivations None
+
+E. LaunchOptions exercised using isolated profile directories, with no browser process.
+accepted default browser full automatic false
+accepted minimal browser minimal automatic false
+accepted sim simulated full automatic false
+accepted benchmark benchmark full automatic true
+accepted workflow workflow full automatic false
+accepted workflowResume workflow full automatic false
+rejected 10 forbidden mode combinations

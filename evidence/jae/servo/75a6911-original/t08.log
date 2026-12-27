@@ -1,0 +1,18 @@
+error: XDG_RUNTIME_DIR is invalid or not set in the environment.
+error: XDG_RUNTIME_DIR is invalid or not set in the environment.
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/src/checks/adapter.py", line 82, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/src/checks/adapter.py", line 42, in main
+    single(library, args.single, remote)
+  File "/src/checks/adapter.py", line 23, in single
+    exercise(runtime, name, record)
+  File "/src/checks/servo_api.py", line 215, in exercise
+    done = runtime.expect(a, lambda v: not check(task, task["actions"][0], v, begun, origin=origin),
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/src/checks/servo_api.py", line 125, in expect
+    raise TimeoutError(f"{label}: {value!r}")
+TimeoutError: progress while hidden: {'id': 't08', 'kind': 'transfer', 'document': 1, 'origin': 'http://127.0.0.1:37875', 'path': '/page/t08', 'hidden': False, 'status': 'Receiving', 'fault': '', 'progress': 36864, 'hiddenProgress': 0}

@@ -1,0 +1,23 @@
+error: XDG_RUNTIME_DIR is invalid or not set in the environment.
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/src/checks/adapter.py", line 82, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/src/checks/adapter.py", line 42, in main
+    single(library, args.single, remote)
+  File "/src/checks/adapter.py", line 23, in single
+    exercise(runtime, name, record)
+  File "/src/checks/servo_api.py", line 201, in exercise
+    record("link", runtime.expect(a, lambda v: v["status"] == "Map", "route"))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/src/checks/servo_api.py", line 121, in expect
+    value = self.evaluate(page)
+            ^^^^^^^^^^^^^^^^^^^
+  File "/src/checks/servo_api.py", line 116, in evaluate
+    return self.wait(page, self.seq, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/src/checks/servo_api.py", line 93, in wait
+    raise RuntimeError((event.detail or b"page failed").decode())
+RuntimeError: Document changed during JavaScript evaluation

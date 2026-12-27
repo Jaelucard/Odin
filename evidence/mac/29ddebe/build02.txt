@@ -1,0 +1,160 @@
+VERIFIED 29ddebee3683da4f18deef4d51bd79e211de1e12 84 files 420cb9b73f8f0b2653f4a0212dc83e81aec40e19dbbc9ed30098dde559fc9ed9
+Sun Dec 27 19:27:38 UTC 2026
+Darwin arm64
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+27.3
+swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+Target: arm64-apple-macosx27.2.0
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+binary: rustc
+commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67
+commit-date: 2026-10-13
+host: aarch64-apple-darwin
+release: 1.99.1
+LLVM version: 23.1.1
+cargo 1.99.1 (5f94df478 2026-08-27)
+Python 3.15.2
+1.28.10
+CARGO_BUILD_JOBS=1 SDKROOT=/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk ODIN_MEDIA_PREFIX=/Users/eaj/.t3/projects/odin/native-test/media-tools/gst-1.28.10
+3fc8f877264cb7ff9371003223bbca36fee826d06a0c5937c930af57f3c95208  /Users/eaj/.t3/projects/odin/native-test/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/servo-script-0.9.0.crate
+Filesystem      Size    Used   Avail Capacity iused ifree %iused  Mounted on
+/dev/disk3s5   926Gi   820Gi    69Gi    93%    6.2M  723M    1%   /System/Volumes/Data
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 14336.00M  used = 13040.81M  free = 1295.19M  (encrypted)
+The system has 17179869184 (1048576 pages with a page size of 16384).
+System-wide memory free percentage: 55%
+Verified original registry and private file inventory 875 files
+Expected private differences ['dom/document/document.rs', 'event_loop/script_thread.rs']
+Private override key 2a1e8524a54d0afb77e9
+dom/document/document.rs private SHA256 ced895223add52f1e86eeb874d2edf9645c1667ea96047794cbbb5729225c0aa
+event_loop/script_thread.rs private SHA256 8b8de0200cfe3fd5625062b8f98474bd2377d1be5d24b987bbd3ae5d8565630a
+bash scripts/build-macos.sh full
+Using private Servo visibility override /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-2a1e8524a54d0afb77e9.toml
+   Compiling gstreamer v0.25.4
+   Compiling servo-script v0.9.0 (/Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-2a1e8524a54d0afb77e9)
+warning: unused import: `ObjectValue` dom/console.rs:23:36
+warning: unused import: `JS_GetPrototype` dom/console.rs:42:75
+warning: unused import: `GlobalScope` dom/document/document_event_handler.rs:82:52
+warning: unused import: `crate::dom::globalscope::GlobalScope` dom/element/element.rs:140:5
+warning: unused import: `script_bindings::error::Fallible` dom/html/embedded_content/htmlvideoelement.rs:28:5
+warning: unused import: `ShadowRootMode` dom/node/node.rs:72:5
+warning: unused import: `std::borrow::ToOwned` dom/window/window.rs:7:5
+warning: unused import: `FxHashSet` dom/window/window.rs:68:44
+warning: unused import: `GenericCallback` dom/window/window.rs:84:41
+warning: unused import: `GenericReceiver` dom/workers/dedicatedworkerglobalscope.rs:31:41
+warning: unused import: `GenericReceiver` dom/workers/sharedworkerglobalscope.rs:32:35
+warning: unused import: `GenericSender` dom/workers/workerglobalscope.rs:47:48
+warning: unused import: `WorkerId` event_loop/script_thread.rs:93:33
+warning: unused import: `crate::dom::bindings::codegen::Bindings::DocumentBinding::DocumentMethods` event_loop/script_thread.rs:127:5
+warning: unused import: `Dom` event_loop/script_thread.rs:135:34
+warning: unused import: `Node` event_loop/script_thread.rs:147:24
+warning: unused import: `GenericCallback` messaging.rs:22:35
+warning: unused import: `crate::dom::bindings::codegen::Bindings::NodeListBinding::NodeListMethods` dom/node/node.rs:69:5
+warning: unreachable pattern dom/canvas/2d/canvas_state.rs:962:17
+note: multiple earlier patterns match some of the same values dom/canvas/2d/canvas_state.rs:962:17
+warning: unused variable: `cx` dom/console.rs:90:9
+warning: unused variable: `global` dom/console.rs:91:9
+warning: unused variable: `level` dom/console.rs:92:9
+warning: unused variable: `messages` dom/console.rs:93:9
+warning: unused variable: `include_stacktrace` dom/console.rs:94:9
+warning: unused variable: `cx` dom/document/document.rs:2580:41
+warning: unused variable: `document` dom/document/document.rs:7690:40
+warning: variable does not need to be mutable dom/serviceworker/serviceworker_manager.rs:799:5
+warning: unused variable: `debugger_global` dom/serviceworker/serviceworkerglobalscope.rs:288:9
+warning: unused variable: `devtools_receiver` dom/serviceworker/serviceworkerglobalscope.rs:327:9
+warning: unused variable: `pipeline_id` dom/workers/dedicatedworkerglobalscope.rs:463:21
+warning: unused variable: `debugger_global` dom/workers/sharedworkerglobalscope.rs:253:9
+warning: unused variable: `pipeline_id` dom/workers/sharedworkerglobalscope.rs:415:21
+warning: unused variable: `devtools_enabled` dom/workers/sharedworkerglobalscope.rs:469:69
+warning: unused variable: `devtools_receiver` dom/workers/workerglobalscope.rs:422:9
+warning: variable does not need to be mutable event_loop/script_thread.rs:868:13
+warning: method `gamepad_task_source` is never used tasks/task_manager.rs:145:34
+warning: method `advance_specific` is never used dom/animations/animationtimeline.rs:42:19
+warning: method `advance_specific` is never used dom/animations/documenttimeline.rs:80:19
+warning: method `set` is never used dom/bindings/weakref.rs:33:19
+warning: method `context_id` is never used dom/canvas/canvas_context.rs:75:8
+warning: method `get_snapshot` is never used dom/canvas/imagedata.rs:192:19
+warning: methods `href`, `title`, and `origin` are never used dom/css/cssstylesheet.rs:175:19
+warning: method `advance_animation_timeline_for_testing` is never used dom/document/document.rs:5285:19
+warning: method `is_valid` is never used dom/html/embedded_content/htmlcanvaselement.rs:391:19
+warning: method `gc` is never used dom/window/window.rs:1099:19
+warning: method `advance_animation_clock` is never used dom/window/window.rs:2758:19
+warning: method `perform_a_worklet_task` is never used dom/worklet/worklet.rs:281:8
+warning: associated function `handle_tick_all_animations_for_testing` is never used event_loop/script_thread.rs:3390:19
+warning: this lint expectation is unfulfilled dom/mod.rs:208:10
+warning: this lint expectation is unfulfilled dom/bindings/mod.rs:179:14
+warning: `servo-script` (lib) generated 50 warnings (run `cargo fix --lib -p servo-script` to apply 33 suggestions) 
+   Compiling servo-media-gstreamer v0.9.0
+   Compiling servo v0.9.0
+   Compiling odin-recovery v0.1.0 (/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/bridge)
+   Compiling odin-engine v0.1.0 (/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/engine)
+    Finished `release` profile [optimized] target(s) in 14m 42s
+Verified 29ddebee3683da4f18deef4d51bd79e211de1e12
+media-full-29ddebe-01 exit=0 tee exit=0
+ODIN --version
+29ddebee3683da4f18deef4d51bd79e211de1e12
+OdinMediaPrefix /Users/eaj/.t3/projects/odin/native-test/media-tools/gst-1.28.10
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app: valid on disk
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app: satisfies its Designated Requirement
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/MacOS/Odin: valid on disk
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/MacOS/Odin: satisfies its Designated Requirement
+Identifier=local.odin.browser.test
+Format=app bundle with Mach-O thin (arm64)
+CDHash=bf17b4106f2c54058a01fb215185154fbda8cfbc
+Signature=adhoc
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/MacOS/Odin: Mach-O 64-bit executable arm64
+ platform MACOS
+    minos 14.0
+      sdk 27.3
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib: valid on disk
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib: satisfies its Designated Requirement
+Identifier=libodin_engine-555549440335eab4cc7e3f98a6a3c829fc37c85d
+Format=Mach-O thin (arm64)
+CDHash=bee1e342a31a58a16c527c12f38821648c900ea4
+Signature=adhoc
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib: Mach-O 64-bit dynamically linked shared library arm64
+ platform MACOS
+    minos 14.0
+      sdk 27.3
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib: valid on disk
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib: satisfies its Designated Requirement
+Identifier=libodin_recovery-5555494479dcfe393d883e1f8f904acc1a1a8e77
+Format=Mach-O thin (arm64)
+CDHash=51d83eb872dcbcac69826536c7852a473b30b48d
+Signature=adhoc
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib: Mach-O 64-bit dynamically linked shared library arm64
+ platform MACOS
+    minos 14.0
+      sdk 27.3
+58c68972f81e1cf2fa1b21173d57372c69adc2725bcbfc4f583abc6c3a66480f  /Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/MacOS/Odin
+5486df09c8d7d7da49eb1f183d796a78c8dd7e33bfb3f89404a4de2449404a7c  /Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib
+1345a44d1fb917b5a1f83d4dde85127f60b4d7280e0174f796314368f971aade  /Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib
+52b3aa45973faa843c61687506a27d75340c1ac7019e760ee5f86a409691dbdc  /Users/eaj/.t3/projects/odin/native-test/artifacts-29ddebe/libodin_engine.dylib
+3480fbda45be79f08ab5fde368d12981cd07c4e6ebc8752217e236d224dcf925  /Users/eaj/.t3/projects/odin/native-test/artifacts-29ddebe/libodin_recovery.dylib
+6074b2ff9100dbf4d09da5b4e794f0943c768be0b7bf8d0fcead9049311dffa9  /Users/eaj/.t3/projects/odin/native-test/media-full-29ddebe-01.log
+	@rpath/libodin_engine.dylib (compatibility version 0.0.0, current version 0.0.0)
+	@rpath/libodin_recovery.dylib (compatibility version 0.0.0, current version 0.0.0)
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib:
+	@rpath/libodin_engine.dylib (compatibility version 0.0.0, current version 0.0.0)
+	@rpath/libgstplay-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstvideo-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstbase-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstreamer-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstwebrtc-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstsdp-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstaudio-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstapp-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib:
+	@rpath/libodin_recovery.dylib (compatibility version 0.0.0, current version 0.0.0)
+126M	/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out/29ddebee3683da4f18deef4d51bd79e211de1e12/full-media/Odin.app
+4.2G	/Users/eaj/.t3/projects/odin/native-test/target
+311M	/Users/eaj/.t3/projects/odin/native-test/media-tools/gst-1.28.10
+1.0G	/Users/eaj/.t3/projects/odin/native-test/cargo-home
+Filesystem      Size    Used   Avail Capacity iused ifree %iused  Mounted on
+/dev/disk3s5   926Gi   823Gi    66Gi    93%    6.2M  693M    1%   /System/Volumes/Data
+kern.memorystatus_vm_pressure_level: 2
+vm.swapusage: total = 14336.00M  used = 13401.94M  free = 934.06M  (encrypted)
+The system has 17179869184 (1048576 pages with a page size of 16384).
+System-wide memory free percentage: 33%

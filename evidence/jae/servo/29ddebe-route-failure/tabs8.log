@@ -1,0 +1,44 @@
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5180:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5180:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1334:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5180:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5703:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2666:(snd_pcm_open_noupdate) Unknown PCM default
+AL lib: (EE) ALCplaybackAlsa_open: Could not open playback device 'default': No such file or directory
+
+(python3:93): GStreamer-CRITICAL **: 19:29:25.890: gst_bus_set_flushing: assertion 'GST_IS_BUS (bus)' failed
+Traceback (most recent call last):
+  File "/src/bench/trial.py", line 88, in attempt
+    state, discarded = self.driver.evaluate(task, script, deadline)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/src/checks/servo_session.py", line 46, in evaluate
+    return self.runtime.evaluate(self.views[task["id"]], script, remaining(deadline)), None
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/src/checks/servo_api.py", line 117, in evaluate
+    return self.wait(page, self.seq, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/src/checks/servo_api.py", line 94, in wait
+    raise RuntimeError((event.detail or b"page failed").decode())
+RuntimeError: Document changed during JavaScript evaluation
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/src/checks/adapter.py", line 88, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/src/checks/adapter.py", line 47, in main
+    single(library, args.single, remote)
+  File "/src/checks/adapter.py", line 24, in single
+    smoke(runtime, int(name[4:]), record)
+  File "/src/checks/servo_session.py", line 71, in smoke
+    session.work()
+  File "/src/bench/trial.py", line 158, in work
+    self.attempt(task, cycle)
+  File "/src/bench/trial.py", line 132, in attempt
+    raise RuntimeError(f"{tab} cycle {cycle}: {result['outcome']}: {exc}") from exc
+RuntimeError: t02 cycle 1: driver_error: Document changed during JavaScript evaluation

@@ -1,0 +1,2 @@
+main/RestoredWindow.swift:31: Precondition failed
+checks/product.sh: line 13: 78943 Trace/BPT trap: 5       "$bin"
