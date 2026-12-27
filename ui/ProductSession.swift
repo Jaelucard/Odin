@@ -41,6 +41,7 @@ final class ProductPage {
     var title: String
     var load: ProductLoad = .local
     var pending: PageCommand?
+    var completed: PageCommand?
     var failure: String?
     var lastVisit: Date
     var visits = 0

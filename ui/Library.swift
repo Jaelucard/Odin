@@ -226,7 +226,11 @@ extension ProductSession {
         guard !isPrivate, let item = entries.first(where: { $0.id == id }) else { return }
         if let existing = profilePages.first(where: { $0.savedID == id }) {
             select(existing.key)
-            if existing.load != .loading { retry(existing) }
+            // The page may now contain a draft, even if its original response
+            // could not be verified. Selecting the entry is never a reload.
+            if existing.load != .loading {
+                inform("This saved page is already open. Retry keeps the current view intact.", action: .retry(existing.key))
+            }
             return
         }
         // A pre-existing live tab is not proof that the saved page was recovered.
@@ -235,9 +239,19 @@ extension ProductSession {
             inform("This page is open. The saved entry is unchanged.", action: .copy(item.url))
             return
         }
-        guard let page = newTab(.web) else { return }
+        openSaved(item)
+    }
+
+    func openSaved(_ item: SavedPage, replacingAttempt previous: ProductPage? = nil) {
+        guard !isPrivate, item.profile == profile, entries.contains(item),
+              let page = newTab(.web) else { return }
+        if let previous = previous, previous.savedID == item.id {
+            previous.savedID = nil
+            if previous.load == .ready { previous.failure = nil }
+            notice = nil
+        }
         page.title = item.title
-        page.savedID = id
+        page.savedID = item.id
         navigate(page, kind: .open, to: item.url)
     }
 

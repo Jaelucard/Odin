@@ -97,6 +97,7 @@ extension ProductSession {
         }
         if kind != .restore && kind != .open && kind != .navigate { page.savedID = nil }
         page.generation += 1
+        page.completed = nil
         page.screen = .web
         page.load = .loading
         page.failure = nil
@@ -110,8 +111,19 @@ extension ProductSession {
     }
 
     func retry(_ page: ProductPage) {
-        guard page.key.profile == profile, page.screen == .web, page.load != .loading else { return }
+        guard page.key.profile == profile, page.screen == .web, page.load != .loading,
+              locate(page.key)?.page === page else { return }
         let item = entries.first { $0.id == page.savedID }
+        if let item = item, page.load == .ready || page.hasSurface || !page.protections.isEmpty {
+            // An existing document may have changed since the server responded.
+            // A deliberate retry gets its own key and never replaces that document.
+            openSaved(item, replacingAttempt: page)
+            return
+        }
+        guard page.protections.isEmpty else {
+            inform("Retry paused to protect work in this tab.")
+            return
+        }
         if page.savedID != nil && item == nil { page.savedID = nil }
         // Retrying a failed load is a new URL navigation, never a replay of a submission.
         let destination = item?.url ?? page.restoreURL ?? page.url
@@ -149,9 +161,16 @@ extension ProductSession {
         default: break
         }
 
-        // Live title and address changes may arrive after completion. Only the matching
-        // terminal navigation may consume Visit Later. Updates never trigger recovery.
-        if event.outcome == .updated && page.pending == nil && page.load == .ready {
+        // A renderer can fail after its successful load. Accept only the completed
+        // document's command. Late events from replaced pages cannot change state.
+        if page.pending == nil {
+            guard page.load == .ready, let completed = page.completed, completed.kind == command.kind,
+                  completed.url == command.url else { return false }
+            if event.outcome == .failed {
+                fail(page, event.detail ?? "The page renderer stopped.")
+                return true
+            }
+            guard event.outcome == .updated else { return false }
             let previous = page.url
             let oldTitle = page.title
             if let actual = event.url.flatMap(ProductAddress.web) { page.url = actual }
@@ -167,6 +186,7 @@ extension ProductSession {
             page.pending = nil
             if event.outcome == .unsupported, [.back, .forward, .reload].contains(command.kind), page.hasSurface {
                 page.load = .ready
+                page.completed = command
                 if current === page { inform(event.detail ?? "Navigation is unavailable.") }
             } else {
                 fail(page, event.detail ?? (event.outcome == .unsupported ? "Unsupported by this engine." : "The page did not open."))
@@ -184,6 +204,7 @@ extension ProductSession {
             page.url = actual
             page.title = event.title.flatMap { $0.isEmpty ? nil : $0 } ?? page.host
             page.load = .ready
+            page.completed = command
             page.needsRestore = false
             page.restoreURL = nil
             page.hasSurface = true
