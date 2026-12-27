@@ -1,6 +1,7 @@
 """Replay real *untimed* P2 DOM states with controlled clocks and process data."""
 
 from collections import deque
+from copy import deepcopy
 from importlib.util import find_spec
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 
 from bench.protocol import FIXTURE_REVISION, FREEZE_SHA256, Workload, workload_digest
+from bench.final_state import FinalFailure, check_read, validate_final
 from bench.validate import validate_trial
 from .controls import Driver, make_trial, metadata
 
@@ -65,11 +67,27 @@ class FrozenWorkload(unittest.TestCase):
             with self.subTest(size=size):
                 class Replay(Driver):
                     def evaluate(driver, task, script, deadline):
+                        if not observations:
+                            # P2 stops recording at the end of cycle two. Model only
+                            # the additional post-interval reads here. The real P4
+                            # final observations are checked independently below.
+                            self.assertEqual(script, expression())
+                            state = dict(driver.last[task["id"]], hidden=driver.current != task["id"])
+                            if task["role"] == "background":
+                                state["progress"] += 4096
+                                state["hiddenProgress"] = state["progress"]
+                            driver.clock.sleep(0.01)
+                            return state, False
                         tab, expected, state = observations.popleft()
                         self.assertEqual((task["id"], script), (tab, expected))
                         self.assertIs(state["hidden"], driver.current != tab)
+                        driver.last[tab] = state
                         driver.clock.sleep(0.01)
                         return state, False
+
+                    def __init__(driver, clock):
+                        super().__init__(clock)
+                        driver.last = {}
 
                 run = metadata(w, "stress" if size == 38 else "final")
                 trial = make_trial(w, run, 0, 123456, Replay, origin)
@@ -81,3 +99,46 @@ class FrozenWorkload(unittest.TestCase):
                 trial["results"][size]["steps"][1]["state"]["draft"] = ""
                 with self.assertRaisesRegex(ValueError, "draft"):
                     validate_trial(trial, run["order"][0], run, w)
+
+    def test_actual_final_chrome_reads_and_protected_losses(self):
+        path = Path(__file__).parents[1] / "evidence" / "jae-final-checks.json"
+        if not path.exists():
+            self.skipTest("P4 Jae observations omitted from this test snapshot")
+        sessions = json.loads(path.read_bytes())["sessions"]
+        self.assertEqual([s["tabs"] for s in sessions], [1, 8, 24, 38])
+        for recorded in sessions:
+            w = Workload.load(recorded["tabs"])
+            self.assertEqual(w.fingerprint, recorded["freeze_sha256"])
+            previous = recorded["last_verified"]
+            trial = {"variant": "chrome", "origin": previous["t01"]["origin"],
+                     "final": recorded["final"]}
+            validate_final(trial, w, previous, timed=False)
+            if recorded["tabs"] == 1:
+                continue
+            for tab, change in (("t01", {"draft": ""}), ("t01", {"document": 2}),
+                                ("t01", {"hidden": False}), ("t03", {"y": 0}),
+                                ("t06", previous["t06"]), ("t07", {"playing": False}),
+                                ("t08", {"hiddenProgress": 0})):
+                with self.subTest(tabs=recorded["tabs"], tab=tab, change=change):
+                    damaged = deepcopy(trial)
+                    row = next(r for r in damaged["final"]["reads"] if r["id"] == tab)
+                    row["state"].update(change)
+                    with self.assertRaisesRegex(FinalFailure, tab):
+                        validate_final(damaged, w, previous, timed=False)
+
+    def test_hidden_draft_loss_in_same_chrome_document_after_all_returns(self):
+        path = Path(__file__).parents[1] / "evidence" / "jae-late-draft.json"
+        if not path.exists():
+            self.skipTest("P4 Jae observations omitted from this test snapshot")
+        control = json.loads(path.read_bytes())
+        w = Workload.load(24)
+        self.assertEqual(control["freeze_sha256"], w.fingerprint)
+        self.assertEqual(control["verified_attempts_before_injection"], 72)
+        previous, state = control["last_verified"], control["observed"]
+        self.assertEqual(previous["document"], state["document"])
+        self.assertIs(state["hidden"], True)
+        self.assertEqual((previous["draft"], state["draft"]), ("Atlas plan", ""))
+        with self.assertRaisesRegex(FinalFailure, "t01.*draft") as failure:
+            check_read(w, previous["origin"], True, w.tasks[0], previous,
+                       {"id": "t01", "state": state, "deactivated": False})
+        self.assertEqual(failure.exception.detail, control["rejected"])

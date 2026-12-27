@@ -12,6 +12,24 @@ from .controls import ORIGIN, REVISION, workload
 
 
 class BrowserContracts(unittest.TestCase):
+    def test_inventory_is_passive_and_keeps_unexpected_pages(self):
+        pipe = Mock()
+        url = ORIGIN + "/page/1"
+        pipe.exchange.return_value = {"ok": True, "value": [
+            {"id": "t01", "url": url, "load": "ready", "visible": True}]}
+        self.assertEqual(Odin(pipe, "minimal-off").inventory(5)[0]["url"], url)
+        pipe.exchange.assert_called_once_with({"op": "inventory"}, 5, "seq")
+        chrome = Chrome(Mock(), True)
+        chrome.urls = {"t01": url}
+        chrome.call = Mock(return_value={"targetInfos": [
+            {"type": "page", "targetId": "one", "url": url},
+            {"type": "page", "targetId": "two", "url": url},
+            {"type": "page", "targetId": "other", "url": "about:blank"},
+            {"type": "worker", "targetId": "worker", "url": url},
+        ]})
+        self.assertEqual([row["id"] for row in chrome.inventory(5)], ["t01", "t01", None])
+        chrome.call.assert_called_once_with("Target.getTargets", 5)
+
     def test_windows_cannot_run_native_or_smoke(self):
         with patch("sys.platform", "win32"), patch("bench.__main__.launch") as launch:
             for args in (["probe"], ["smoke", "--browser", "chrome", "--out", "test"],

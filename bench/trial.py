@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import threading
 import time
 
+from .final_state import capture, validate_final
 from .protocol import SAMPLE_MS, TOLERANCE_MS, Workload, require, slot_samples
 
 
@@ -52,6 +53,7 @@ class Session:
     def __init__(self, workload: Workload, driver, origin, trial, *, clock=time):
         self.workload, self.driver, self.clock = workload, driver, clock
         self.origin, self.trial = origin, trial
+        self.trial["origin"] = origin
         self.previous = {}
 
     def attempt(self, task, cycle=0, scheduled=None, start=None):
@@ -154,6 +156,12 @@ class Session:
                 if cycle > 1 and offset == w.cycle_ms:
                     self.clock.sleep(w.data["slot_ms"] / 1000)
                 self.attempt(task, cycle)
+            # An unpaced 8-tab smoke ends immediately after the transfer read.
+            # Give hidden jobs a chance to advance before observing them again.
+            if any(t["role"] == "background" for t in w.tasks):
+                self.clock.sleep(w.data["slot_ms"] / 1000)
+            capture(w, self.driver, self.origin, self.trial, self.previous, self.clock, timed=False)
+            validate_final(self.trial, w, self.previous, timed=False)
             return
         self.trial["interval_start_ns"] = round(start * 1e9)
         self.trial["setup_end_ns"] = round(ready * 1e9)
@@ -174,6 +182,7 @@ class Session:
                 if result["cycle"]:
                     result["samples"] = slot_samples(self.trial["samples"], result["scheduled_ms"],
                                                      w.data["slot_ms"])
+        capture(w, self.driver, self.origin, self.trial, self.previous, self.clock, timed=True)
 
 
 def collect(start, duration_ms, sample, samples, *, wait, now):

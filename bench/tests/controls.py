@@ -55,7 +55,7 @@ def workload(size=24):
     tasks = []
     for i, role in enumerate(roles[:size], 1):
         task = deepcopy(EXAMPLE["task"])
-        protected = role == "background" or i == 1
+        protected = role == "background" or i in (1, 3)
         task.update(id=f"t{i:02}", role=role, page=f"/page/{i}", at_ms=(i - 1) * 2000,
                     protected=protected, protection=["test"] if protected else [],
                     reload_safe=not protected, setup=[], check="state")
@@ -73,6 +73,8 @@ class Driver:
         self.clock = clock
         self.current = None
         self.selections = []
+        self.urls = {}
+        self.chrome = False
         self.commands = []
         self.progress = {}
         self.reload = False
@@ -80,6 +82,11 @@ class Driver:
 
     def open(self, task, url, deadline):
         self.current = task["id"]
+        self.urls[self.current] = url
+
+    def inventory(self, deadline):
+        return [{"id": tab, "url": url, **({"target_id": "page-" + tab} if self.chrome else
+                  {"load": "ready", "visible": tab == self.current})} for tab, url in self.urls.items()]
 
     def select(self, task, deadline):
         self.selections.append(task["id"])
@@ -94,7 +101,7 @@ class Driver:
         self.progress[tab] = self.progress.get(tab, 0) + 1
         return {"id": tab, "path": task["page"], "origin": ORIGIN, "document": 1,
                 "hidden": tab != self.current, "status": "ready",
-                "progress": self.progress[tab]}, None
+                "progress": self.progress[tab]}, False if self.chrome else None
 
     def release(self, deadline):
         pass
@@ -141,6 +148,7 @@ def make_trial(w, run, index, total, driver=None, origin=ORIGIN):
              "components": run["components"].copy(),
              "binary_sha256": run["binaries"]["chrome" if variant == "chrome" else "odin"]}
     session = Session(w, driver(clock) if driver else Driver(clock), origin, trial, clock=clock)
+    session.driver.chrome = variant == "chrome"
     with patch("bench.trial.sampling", synthetic_sampling):
         session.prepare()
         session.work(lambda: sample(total() if callable(total) else total))

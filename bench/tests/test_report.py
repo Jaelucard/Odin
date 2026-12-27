@@ -153,6 +153,58 @@ class PairedReports(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare(self.run_data | change, self.w, self.trials)
 
+    def test_replay_counts_missing_protected_tab_in_every_odin_trial(self):
+        damaged = deepcopy(self.trials)
+        for trial in damaged:
+            if trial["variant"] == "full-on":
+                trial["final"]["after"].pop(0)
+        report = compare(self.run_data, self.w, damaged)
+        self.assertEqual(report["status"], "invalid")
+        self.assertNotIn("savings_pct", report)
+        self.assertEqual(len(report["errors"]), 5)
+        self.assertTrue(all("t01" in error for error in report["errors"]))
+        self.assertEqual([t["protected_failures"] for t in report["trials"]
+                          if t["variant"] == "full-on"], [1] * 5)
+
+    def test_raw_final_checks_are_mandatory_and_outside_the_sample_window(self):
+        mutations = {
+            "no final checks": lambda f: f.clear(),
+            "duplicate": lambda f: f["before"].append(f["before"][0]),
+            "wrong url": lambda f: f["after"][0].update(url="http://127.0.0.1:1/other"),
+            "missing unprotected tab": lambda f: f["after"].pop(12),
+            "missing final read": lambda f: f["reads"].pop(0),
+            "duplicated final read": lambda f: f["reads"].append(f["reads"][0]),
+            "stale protected edit": lambda f: f["reads"][0]["state"].update(status="lost"),
+            "changed document": lambda f: f["reads"][0]["state"].update(document=2),
+            "stale background": lambda f: f["reads"][2]["state"].update(progress=1),
+            "unobserved": lambda f: f["reads"][0].pop("observed_ns"),
+            "before final sample": lambda f: f.update(started_ns=f["started_ns"] - 1_000_000_000),
+            "stale read": lambda f: f["reads"][1].update(observed_ns=f["started_ns"]),
+            "deactivated": lambda f: f["reads"][0].update(deactivated=True),
+        }
+        for i in (0, 1):
+            specific = ({
+                "alias": lambda f: f["after"][0].update(target_id=f["after"][1]["target_id"]),
+                "replaced": lambda f: f["after"][0].update(target_id="replacement"),
+                "unknown discard": lambda f: f["reads"][0].update(deactivated=None),
+            } if i == 0 else {
+                "missing load": lambda f: f["after"][1].pop("load"),
+                "protected asleep": lambda f: f["before"][0].update(load="unloaded"),
+                "failed": lambda f: f["after"][1].update(load="failed"),
+                "lost focus": lambda f: f["after"][-1].update(visible=False),
+                "extra visible tab": lambda f: f["before"][0].update(visible=True),
+            })
+            for label, alter in (mutations | specific).items():
+                with self.subTest(trial=i, mutation=label):
+                    trial = deepcopy(self.trials[i])
+                    alter(trial["final"])
+                    with self.assertRaises(ValueError):
+                        validate_trial(trial, self.run_data["order"][i], self.run_data, self.w)
+        # The automatic policy may leave an eligible, hidden tab unloaded.
+        trial = deepcopy(self.trials[1])
+        trial["final"]["after"][8].update(load="unloaded")
+        validate_trial(trial, self.run_data["order"][1], self.run_data, self.w)
+
     def test_replay_from_disk_uses_raw_files_not_stale_report(self):
         with tempfile.TemporaryDirectory() as folder, patch(
                 "bench.report.Workload.load", return_value=self.w):

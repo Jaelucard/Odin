@@ -19,17 +19,21 @@ uv run --no-project --python 3.12 python -m bench plan --suite final
 ```
 
 The tests use known process trees, byte counts, fake clocks, intentional failure
-controls and P2's 318 recorded Chrome action states. The P2 replay test skips if
-that separate evidence file is absent. No unit test launches a browser.
+controls and P2's 318 recorded Chrome action states. The recorded Chrome tests
+skip when their evidence files are absent. No unit test launches a browser.
 
 This optional **untimed** check exercises P4's Chrome settings and tab adapter
 through P2's disposable headless socket transport on Jae. Its only extra dependency
-is P2's WebSocket client. The [captured Windows observations](evidence/jae-chrome-controls.json)
-include the effective settings before and after each session. This does not test
-Darwin, the native pipe, AppKit or Servo.
+is P2's WebSocket client. The [original Windows observations](evidence/jae-chrome-controls.json)
+record effective settings. The [repeat with final checks](evidence/jae-final-checks.json)
+also preserves page inventories and fresh states alongside the prior observations.
+A [late draft loss control](evidence/jae-late-draft.json) cleared the hidden
+synthetic draft after 72 successful attempts. The final read caught the empty
+value in the same document with all 24 tabs still present.
+These runs do not test Darwin, the native pipe, AppKit or Servo.
 
 ```powershell
-uv run --no-project --python 3.12 --with websockets==17.4 python -m bench.tests.chrome_control --out out/jae-chrome-controls.json
+uv run --no-project --python 3.12 --with websockets==17.4 python -m bench.tests.chrome_control --out out/jae-final-checks.json
 ```
 
 ## Single Mac tester
@@ -139,7 +143,15 @@ case stays separate. Only `final` can meet or miss the 25% target.
   snapshot. The 5-second task timeout includes every step. Keep initial roles.
   Report actual deactivations observed on return via Odin's select reply or
   Chrome's `document.wasDiscarded` once per document. Never force discards.
-  Deactivations after a tab's final visit may go unobserved.
+  Deactivations after an unprotected tab's final visit may go unobserved.
+- After the sampler stops, check the entire inventory twice, bracketing fresh
+  read-only observations of the protected documents and last selected page.
+  Require the exact tab IDs and URLs, continuous documents, preserved draft,
+  scroll position and fresh hidden timer, media and transfer progress. No tab
+  is selected for these checks. Chrome lists page targets through CDP and
+  checks document visibility on read. Odin reports visibility and load state
+  for every tab. Eligible hidden pages may remain unloaded. Smoke uses the
+  same checks. Neither the sample window nor the return counts include them.
 - Missing work, timeout, failure, mismatched controls or protected loss blocks
   a score. For valid trials take the median of sampled process totals, then the
   median of trial medians per browser. Savings are
@@ -153,8 +165,10 @@ case stays separate. Only `final` can meet or miss the 25% target.
 Keep the entire output directory on the Mac for the lead's private return to
 Jae. `run.json` pins the schedule, host, build, library hashes and controls.
 Each `trial-NN.json` contains raw process samples and per-task records, including
-failed and pending observations, role, cycle and timing. Setup is outside
-the interval. `report.json` and `report.md` preserve the reduction and failures.
+failed and pending observations, role, cycle and timing. The `final` record
+includes inventories, document reads and post-sampling timestamps. Replay
+rejects older trials without that evidence. Setup is outside the interval.
+`report.json` and `report.md` preserve the reduction and failures.
 `report` replays raw state and timing through the frozen checks, ignoring any
 old summary. A failed trial stops the series. Keep it and start a new directory
 after a fix. Exit 0 means a valid descriptive series or a passing final.
@@ -176,4 +190,5 @@ share the task deadline and quit allows 5 seconds.
 | `open` | `id`, `url`, `role`, `protection`, `reload_safe` | Null after opening and selecting the test page |
 | `select` | `id` | `{"deactivated":true}` if restoring, otherwise false |
 | `eval` | `id`, `script` | JSON string from the fixture expression in that tab without selecting it |
+| `inventory` | None | Array of all tabs with `id`, `url`, `load` and boolean `visible`, including unloaded tabs |
 | `quit` | None | Null before normal exit |

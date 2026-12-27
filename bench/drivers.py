@@ -93,6 +93,9 @@ class Odin:
         require(isinstance(result, str), "expected a JSON string from Odin")
         return strict_json(result), None
 
+    def inventory(self, deadline):
+        return self.request("inventory", deadline)
+
     def release(self, deadline):
         pass
 
@@ -147,6 +150,12 @@ class Chrome:
     def pages(self, deadline):
         return [t for t in self.call("Target.getTargets", deadline)["targetInfos"]
                 if t["type"] == "page"]
+
+    def inventory(self, deadline):
+        # Preserve duplicates and unmatched targets so replay can reject them.
+        by_url = {url: tab for tab, url in self.urls.items()}
+        return [{"id": by_url.get(p["url"]), "url": p["url"], "target_id": p["targetId"]}
+                for p in self.pages(deadline)]
 
     def lookup(self, task, deadline):
         # Chrome can replace a page target when a discarded tab reloads.

@@ -1,0 +1,49 @@
+{
+  "kind": "functional failure control",
+  "host": "Windows",
+  "python": "3.12.13",
+  "browser": {
+    "build": "Chrome/159.0.8154.60",
+    "window": "chrome",
+    "policy": "balanced",
+    "width": 1280,
+    "height": 800,
+    "memory_saver": {
+      "state": 2,
+      "aggressiveness": 1
+    }
+  },
+  "freeze_sha256": "132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797",
+  "tabs": 24,
+  "verified_attempts_before_injection": 72,
+  "injected": "clear the hidden t01 synthetic draft after its final return",
+  "last_verified": {
+    "id": "t01",
+    "kind": "draft",
+    "document": 1,
+    "origin": "http://127.0.0.1:65340",
+    "path": "/page/t01",
+    "hidden": false,
+    "status": "Editing",
+    "fault": "",
+    "draft": "Atlas plan",
+    "preview": ""
+  },
+  "observed": {
+    "id": "t01",
+    "kind": "draft",
+    "document": 1,
+    "origin": "http://127.0.0.1:65340",
+    "path": "/page/t01",
+    "hidden": true,
+    "status": "Editing",
+    "fault": "",
+    "draft": "",
+    "preview": ""
+  },
+  "rejected": {
+    "id": "t01",
+    "reason": "changed draft",
+    "timeout": false
+  }
+}

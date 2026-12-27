@@ -3,6 +3,7 @@
 from pathlib import Path
 from statistics import median
 
+from .final_state import FinalFailure
 from .protocol import (
     MAX_PAIR_SPREAD_PP, MAX_RELATIVE_SPREAD, SUITES, TARGET_PCT, Workload,
     order, require, strict_json,
@@ -60,6 +61,15 @@ def diagnostics(trial, w):
     }
 
 
+def record_final_failure(summary, w, failure):
+    tab = failure["id"]
+    summary["state_failures"] += 1
+    summary["protected_failures"] += int(any(t["id"] == tab and t["protected"] for t in w.tasks))
+    summary["timeouts"] += int(failure["timeout"] is True)
+    summary["failures"].append({"id": tab, "cycle": "final", "reason": failure["reason"],
+                                "outcome": "timeout" if failure["timeout"] else "state_failure"})
+
+
 def compare(run, w, trials):
     """Keep diagnostic failures, but never promote a partial series into a comparison."""
     validate_run(run, w)
@@ -84,6 +94,8 @@ def compare(run, w, trials):
         summaries.append(summary)
         try:
             summary.update(diagnostics(trial, w))
+            if failure := trial.get("final", {}).get("failure"):
+                raise FinalFailure(failure["id"], failure["reason"], timeout=failure["timeout"])
             if trial.get("error"):
                 raise ValueError(trial["error"])
             validate_trial(trial, slot, run, w)
@@ -98,6 +110,9 @@ def compare(run, w, trials):
             summary.update(valid=True, median_bytes=median(totals), range_bytes=spread(totals),
                            build=build, process_count_range=spread(counts),
                            resume_by_role=resume_by_role(trial["results"]))
+        except FinalFailure as exc:
+            record_final_failure(summary, w, exc.detail)
+            errors.append(f"{name} {exc}")
         except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError) as exc:
             errors.append(f"{name} {exc}")
     if errors:
