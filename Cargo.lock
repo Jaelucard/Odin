@@ -3715,6 +3715,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "odin-engine"
+version = "0.1.0"
+dependencies = [
+ "dpi",
+ "euclid",
+ "rustls",
+ "servo",
+ "url",
+]
+
+[[package]]
 name = "odin-servo-check"
 version = "0.1.0"
 dependencies = [

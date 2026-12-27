@@ -1,0 +1,78 @@
+import Foundation
+
+struct PolicyTab: Codable {
+    let key: PageKey
+    var generation: UInt64
+    var url: String
+    var title = ""
+    var visible = false
+    var activity = "unknown"
+    var protection = ["uncertain"]
+    var load = "loading"
+    var navigation = "unknown"
+    var lastInteractionMs: UInt64 = 0
+    var keep: String?
+}
+
+@MainActor
+protocol RecoveryPort: AnyObject {
+    func pressure(_ level: String, tabs: [PolicyTab]) throws -> PageCommand?
+    func archive(_ tab: PolicyTab) throws -> Bool
+    func authorize(_ command: PageCommand) throws -> Bool
+    func confirm(_ event: PageEvent, intended: Bool) throws -> Bool
+    func cancel(_ key: PageKey)
+}
+
+#if RECOVERY
+@MainActor
+final class DiskRecovery: RecoveryPort {
+    private static func call(_ params: [String: Any]) throws -> Any {
+        let wire = try JSONSerialization.data(withJSONObject: params)
+        let reply = String(decoding: wire, as: UTF8.self).withCString { odin_recovery_call($0) }
+        guard let reply else { throw LaunchError("Recovery store unavailable") }
+        defer { odin_recovery_free(reply) }
+        let json = try JSONSerialization.jsonObject(with: Data(String(cString: reply).utf8))
+        guard let object = json as? [String: Any], let value = object["value"] else {
+            let reason = (json as? [String: String])?["error"] ?? "Invalid recovery reply"
+            throw LaunchError(reason)
+        }
+        return value
+    }
+
+    private func encode<T: Encodable>(_ value: T) throws -> Any {
+        try JSONSerialization.jsonObject(with: JSONEncoder().encode(value))
+    }
+
+    init(root: URL, enabled: Bool) throws {
+        _ = try Self.call(["op": "start", "root": root.path, "enabled": enabled])
+    }
+
+    func stop() { _ = try? Self.call(["op": "stop"]) }
+
+    func pressure(_ level: String, tabs: [PolicyTab]) throws -> PageCommand? {
+        let reply = try Self.call(["op": "pressure", "pressure": level, "tabs": encode(tabs)])
+        if reply is NSNull { return nil }
+        return try JSONDecoder().decode(PageCommand.self, from: JSONSerialization.data(withJSONObject: reply))
+    }
+
+    func archive(_ tab: PolicyTab) throws -> Bool {
+        try Self.call(["op": "archive", "tab": encode(tab)]) as? Bool == true
+    }
+
+    func authorize(_ command: PageCommand) throws -> Bool {
+        let reply = try Self.call(["op": "restore", "command": encode(command)])
+        let saved = try JSONDecoder().decode(PageCommand.self, from: JSONSerialization.data(withJSONObject: reply))
+        return saved.key == command.key && saved.generation == command.generation
+            && saved.url == command.url && saved.kind == .restore
+    }
+
+    func confirm(_ event: PageEvent, intended: Bool) throws -> Bool {
+        let reply = try Self.call(["op": "confirm", "event": encode(event), "confirmed": intended])
+        return reply as? String == "consumed"
+    }
+
+    func cancel(_ key: PageKey) {
+        _ = try? Self.call(["op": "cancel", "key": encode(key)])
+    }
+}
+#endif

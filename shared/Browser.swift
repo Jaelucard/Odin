@@ -1,4 +1,7 @@
+import Foundation
+#if canImport(AppKit)
 import AppKit
+#endif
 
 // AppKit owns the window. Each page surface belongs to exactly one profile and tab.
 struct PageKey: Codable, Hashable {
@@ -29,5 +32,7 @@ struct PageEvent: Codable {
 protocol BrowserEngine: AnyObject {
     var onEvent: ((PageEvent) -> Void)? { get set }
     func send(_ command: PageCommand)
+    #if canImport(AppKit)
     func surface(for key: PageKey) -> NSView?
+    #endif
 }

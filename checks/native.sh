@@ -8,7 +8,7 @@ mkdir -p out
 sw_vers
 uname -m
 xcrun swiftc --version
-xcrun swiftc -swift-version 5 -parse-as-library shared/Browser.swift checks/AppKit.swift -o out/contract
+xcrun swiftc -target "$(uname -m)-apple-macosx14.0" -swift-version 5 -parse-as-library shared/Browser.swift checks/AppKit.swift -o out/contract
 out/contract
 cargo -V
 rustc -Vv

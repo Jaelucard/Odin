@@ -1,0 +1,241 @@
+import Foundation
+#if canImport(AppKit)
+import AppKit
+#endif
+
+// Only a loopback task declared by the host can attest to safe reload. Ordinary
+// browsing stays protected until Servo can supply reliable activity signals.
+struct Fixture: Decodable {
+    let id: String
+    let role: String
+    let page: String
+    let kind: String
+    let protection: [String]
+    let reload_safe: Bool
+
+    func confirms(_ state: String, at url: String) -> Bool {
+        guard let json = try? JSONSerialization.jsonObject(with: Data(state.utf8)) as? [String: Any],
+              let origin = json["origin"] as? String, let path = json["path"] as? String,
+              let number = json["document"] as? Int, number > 0 else { return false }
+        return json["fault"] as? String == "" && json["id"] as? String == id
+            && json["kind"] as? String == kind && path == page && origin + path == url
+    }
+}
+
+struct Workload: Decodable {
+    let tasks: [Fixture]
+    func fixture(id: String, url: String) -> Fixture? {
+        guard let parts = URLComponents(string: url), let port = parts.port,
+              (1...65535).contains(port), let task = tasks.first(where: { $0.id == id }),
+              url == "http://127.0.0.1:\(port)" + task.page else { return nil }
+        return task
+    }
+}
+
+@MainActor
+final class ManagedEngine: BrowserEngine {
+    typealias Evaluate = (String, PageKey, @escaping (Result<String, Error>) -> Void) -> Void
+    var onEvent: ((PageEvent) -> Void)?
+    var observe: ((PageEvent) -> Void)?
+    private let engine: BrowserEngine
+    private let recovery: RecoveryPort?
+    private let evaluate: Evaluate
+    private let automatic: Bool
+    private var known = [PageKey: Fixture]()
+    private var intended = [PageKey: String]()
+    private var retired = Set<PageKey>()
+    private var restoring = Set<PageKey>()
+    private var releasing = Set<PageKey>()
+    private var verified = Set<PageKey>()
+    private(set) var tabs = [PageKey: PolicyTab]()
+    private(set) var fault: String?
+
+    init(engine: BrowserEngine, recovery: RecoveryPort?, automatic: Bool, evaluate: @escaping Evaluate) {
+        self.engine = engine
+        self.recovery = recovery
+        self.automatic = automatic
+        self.evaluate = evaluate
+        engine.onEvent = { [weak self] event in self?.receive(event) }
+    }
+
+    #if canImport(AppKit)
+    func surface(for key: PageKey) -> NSView? { engine.surface(for: key) }
+    #endif
+
+    func register(_ fixture: Fixture, key: PageKey, url: String) {
+        guard key.profile == "test", key.tab == fixture.id, tabs[key] == nil else { return }
+        known[key] = fixture
+        intended[key] = url
+    }
+
+    private var now: UInt64 { DispatchTime.now().uptimeNanoseconds / 1_000_000 }
+
+    private func emit(_ event: PageEvent) {
+        onEvent?(event)
+        observe?(event)
+    }
+
+    private func reject(_ command: PageCommand, _ detail: String) {
+        emit(PageEvent(command: command, outcome: .failed, detail: detail))
+    }
+
+    func send(_ c: PageCommand) {
+        let key = c.key
+        guard key.profile == "test", !key.tab.isEmpty, c.generation > 0, !retired.contains(key) else {
+            reject(c, "Unavailable test identity")
+            return
+        }
+        var tab = tabs[key] ?? PolicyTab(key: key, generation: 0, url: c.url ?? "")
+        switch c.kind {
+        case .unload:
+            reject(c, "A durable policy decision is required")
+            return
+        case .open, .navigate, .back, .forward, .reload, .restore:
+            guard c.generation > tab.generation,
+                  c.kind != .open || tab.generation == 0,
+                  tab.generation != 0 || c.kind == .open || c.kind == .restore else {
+                reject(c, "Stale navigation")
+                return
+            }
+            if restoring.remove(key) != nil { recovery?.cancel(key) }
+            if c.kind == .restore && (tab.load == "unloaded" || tab.load == "failed") && intended[key] != nil {
+                do {
+                    guard try recovery?.authorize(c) == true else { throw LaunchError("Restore mismatch") }
+                    restoring.insert(key)
+                } catch {
+                    reject(c, error.localizedDescription)
+                    return
+                }
+            }
+            tab.generation = c.generation
+            tab.url = c.url ?? tab.url
+            tab.load = "loading"
+            tab.protection = ["uncertain"]
+            tab.navigation = "unknown"
+            verified.remove(key)
+        case .hide, .select, .close, .resize:
+            guard c.generation == tab.generation else { return }
+            if c.kind == .select {
+                tab.visible = true
+                tab.lastInteractionMs = now
+            }
+            if c.kind == .close {
+                if restoring.remove(key) != nil { recovery?.cancel(key) }
+                verified.remove(key)
+            }
+        }
+        tabs[key] = tab
+        engine.send(c)
+    }
+
+    private func receive(_ event: PageEvent) {
+        let c = event.command, key = c.key
+        guard var tab = tabs[key], c.generation == tab.generation else { return }
+        let navigation = [.open, .restore, .navigate, .back, .forward, .reload].contains(c.kind)
+        if navigation {
+            if let url = event.url { tab.url = url }
+            if let title = event.title { tab.title = title }
+            if event.outcome == .started || tab.url != intended[key] {
+                verified.remove(key)
+                tab.navigation = "unknown"
+                tab.protection = ["uncertain"]
+            }
+            if event.outcome == .started { tab.load = "loading" }
+            if event.outcome == .failed || event.outcome == .unsupported {
+                tab.load = "failed"
+                if restoring.remove(key) != nil { _ = try? recovery?.confirm(event, intended: false) }
+            }
+            if event.outcome == .succeeded {
+                tab.load = "ready"
+                tabs[key] = tab
+                if let task = known[key], let url = intended[key] {
+                    // Confirm content independently of address and HTTP completion.
+                    checkDocument(task, url: url, event: event)
+                    return
+                }
+            }
+        } else if c.kind == .unload {
+            guard releasing.remove(key) != nil else { return }
+            if event.outcome == .succeeded {
+                tab.load = "unloaded"
+                verified.remove(key)
+            } else {
+                tab.protection = ["uncertain"]
+                fault = event.detail ?? "Unload was not confirmed"
+            }
+        } else if event.outcome == .succeeded {
+            if c.kind == .hide { tab.visible = false }
+            if c.kind == .close {
+                tabs[key] = nil
+                known[key] = nil
+                intended[key] = nil
+                retired.insert(key)
+                emit(event)
+                return
+            }
+        }
+        tabs[key] = tab
+        emit(event)
+    }
+
+    private func checkDocument(_ task: Fixture, url: String, event: PageEvent) {
+        let command = event.command, key = command.key
+        evaluate("JSON.stringify(window.odin ? window.odin.read() : null)", key) { [weak self] result in
+            guard let self, var tab = self.tabs[key], tab.generation == command.generation,
+                  tab.load == "ready" else { return }
+            let confirmed = event.url == url && tab.url == url && task.confirms((try? result.get()) ?? "", at: url)
+            let resuming = self.restoring.remove(key) != nil
+            if resuming && (try? self.recovery?.confirm(event, intended: confirmed)) != true {
+                tab.load = "failed"
+                tab.protection = ["uncertain"]
+                self.tabs[key] = tab
+                self.reject(command, "Could not verify restored document. Recovery entry retained.")
+                return
+            }
+            if confirmed {
+                self.verified.insert(key)
+                tab.activity = task.role
+                tab.navigation = task.reload_safe ? "get" : "unknown"
+                tab.protection = task.reload_safe ? task.protection : task.protection + ["uncertain"]
+                tab.lastInteractionMs = self.now
+                self.tabs[key] = tab
+            }
+            self.emit(event)
+        }
+    }
+
+    func pressure(_ level: String) throws -> PageKey? {
+        guard automatic, fault == nil, let recovery, releasing.isEmpty else { return nil }
+        let candidates = tabs.values.filter { verified.contains($0.key) && !restoring.contains($0.key) }
+        guard let command = try recovery.pressure(level, tabs: Array(candidates)) else { return nil }
+        let key = command.key
+        guard command.kind == .unload, let tab = tabs[key], tab.generation == command.generation,
+              verified.contains(key), !tab.visible, tab.load == "ready", tab.navigation == "get",
+              tab.protection.isEmpty, (tab.keep ?? "automatic") == "automatic",
+              ["dormant", "standby"].contains(tab.activity) else {
+            fault = "Recovery store selected an unsafe release"
+            throw LaunchError(fault!)
+        }
+        releasing.insert(key)
+        engine.send(command)
+        return key
+    }
+
+    func confirmArchive(_ key: PageKey, generation: UInt64, url: String) throws -> Bool {
+        guard confirms(key, generation: generation, url: url), let tab = tabs[key],
+              tab.protection.isEmpty, tab.navigation == "get" else { return false }
+        return try recovery?.archive(tab) == true
+    }
+
+    func confirms(_ key: PageKey, generation: UInt64, url: String) -> Bool {
+        verified.contains(key) && tabs[key]?.generation == generation && tabs[key]?.url == url
+    }
+
+    func keep(_ key: PageKey, generation: UInt64, value: String) -> Bool {
+        guard tabs[key]?.generation == generation,
+              let keep = ["automatic": "automatic", "keep_loaded": "keepLoaded",
+                          "keep_running": "keepRunning"][value] else { return false }
+        tabs[key]?.keep = keep
+        return true
+    }
+}
