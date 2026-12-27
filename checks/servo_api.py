@@ -249,6 +249,27 @@ def exercise(runtime, case, record):
             require(previous["document"] != current["document"], "same document after close")
             record("new-view", current)
         elif case == "diagnostics":
+            from .native_window import check_fault, site
+            with site(disconnect=True) as (local, refuse):
+                target = local + "/page/t19"
+                for restore in (False, True):
+                    refuse.set()
+                    try:
+                        runtime.open(target, restore=restore)
+                    except RuntimeError as error:
+                        check_fault(str(error), True)
+                        record("disconnect", {"restore": restore, "detail": str(error)})
+                    else:
+                        raise ValueError("closed connection reported success")
+                    finally:
+                        refuse.clear()
+                    view = runtime.visible
+                    runtime.must(runtime.lib.odin_navigate(view, 2, 1, target.encode()))
+                    require(runtime.wait(view) == target, "retry changed address")
+                    state = runtime.evaluate(view)
+                    require(not check(tasks["t19"], None, state, origin=local), "wrong content after disconnect")
+                    record("connected", state)
+                    runtime.close(view)
             url = origin + "/repro/retry"
             try:
                 runtime.open(url, restore=True)

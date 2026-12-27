@@ -12,7 +12,7 @@ import time
 from bench.__main__ import exclusive
 from bench.drivers import Odin, Pipe
 from bench.protocol import Workload, require
-from .native_window import Window, site, until
+from .native_window import Window, check_fault, site, until
 
 
 @contextmanager
@@ -54,7 +54,7 @@ def pages(workspace):
     return {tab["id"]: tab for tab in workspace["pages"]}
 
 
-def exercise(win, refuse):
+def exercise(win, refuse, *, disconnect=False):
     draft = win.open("t01")
     win.enter("t01", "draft", "unsaved")
     win.open("t04")
@@ -103,6 +103,7 @@ def exercise(win, refuse):
         attempt = win.op("library-open", id=entry["id"])
         failed = snapshot(win, "unconfirmed-content", lambda w: bool(pages(w)[attempt]["failure"]))
         require(entry in failed["links"], "failed reopen lost saved entry")
+        check_fault(pages(failed)[attempt]["failure"], disconnect)
     finally:
         refuse.clear()
     retry = win.op("library-retry", id=attempt)
@@ -124,20 +125,23 @@ def exercise(win, refuse):
     snapshot(win, "before-restart")
 
 
-def failed_restart(win):
+def failed_restart(win, *, disconnect=False):
     def failed(w):
         index = pages(w)
         return (w["current"] == "t24" and index["t24"]["load"] == "Failed" and
                 bool(index["t24"]["failure"]) and index["t21"]["load"] == "Loaded")
 
-    initial = snapshot(win, "restart-503", failed)
+    fault = "disconnect" if disconnect else "503"
+    initial = snapshot(win, "restart-" + fault, failed)
     selected = pages(initial)["t24"]
+    check_fault(selected["failure"], disconnect)
     require(selected["url"] == win.origin + "/page/t24", "fallback replaced the saved address")
     require(pages(initial)["t20"]["load"] == "Unloaded", "failed restart woke a deferred tab")
     require(len(initial["links"]) == 1, "failed restart changed the library")
     win.op("restart-retry", id="t24")
-    retry = snapshot(win, "restart-retry-503", lambda w:
+    retry = snapshot(win, "restart-retry-" + fault, lambda w:
                      failed(w) and pages(w)["t24"]["generation"] == selected["generation"] + 1)
+    check_fault(pages(retry)["t24"]["failure"], disconnect)
     require(pages(retry)["t24"]["url"] == selected["url"], "Retry replaced the saved address")
     return pages(retry)["t24"]["generation"]
 
@@ -193,11 +197,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--odin", type=Path, required=True)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--disconnect", action="store_true", help="drop each failed request before HTTP")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     tasks = {task["id"]: task for task in Workload.load(24).tasks}
     restart_fault = threading.Event()
-    with (exclusive(), site(restart_fault=restart_fault) as (origin, refuse),
+    with (exclusive(), site(restart_fault=restart_fault, disconnect=args.disconnect) as (origin, refuse),
           tempfile.TemporaryDirectory(prefix="odin-workflow-") as temp):
         args.out.mkdir(parents=True, exist_ok=False)
         with (args.out / "workflow.jsonl").open("x", encoding="utf-8") as stream:
@@ -213,9 +218,9 @@ def main():
                     with product(args.odin, args.revision, Path(temp), origin, stage != "initial", record) as driver:
                         win = Window(driver, tasks, origin, record, args.out)
                         if stage == "initial":
-                            exercise(win, refuse)
+                            exercise(win, refuse, disconnect=args.disconnect)
                         elif stage == "offline":
-                            last_attempt = failed_restart(win)
+                            last_attempt = failed_restart(win, disconnect=args.disconnect)
                         else:
                             resumed(win, last_attempt)
                 record("passed", True)

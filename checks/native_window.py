@@ -16,8 +16,14 @@ from workload.driver import check, expression
 from workload.server import FixtureServer, Handler
 
 
+def check_fault(detail, disconnect):
+    expected = "a closed connection" if disconnect else "HTTP 503"
+    actual = detail.startswith("Could not load the requested page:") if disconnect else detail == "HTTP 503"
+    require(actual, f"expected {expected}, observed {detail!r}")
+
+
 @contextmanager
-def site(*, restart_fault=None):
+def site(*, restart_fault=None, disconnect=False):
     # Deliberate failure injection only in this functional suite. Frozen workload
     # content, fixture server and benchmark sessions remain unchanged.
     refuse = threading.Event()
@@ -26,6 +32,10 @@ def site(*, restart_fault=None):
         def do_GET(self):
             if ((refuse.is_set() and self.path == "/page/t19") or
                     (restart_fault is not None and restart_fault.is_set() and self.path == "/page/t24")):
+                if disconnect:
+                    # Close before sending any HTTP status, headers or body.
+                    self.close_connection = True
+                    return
                 self.reply(b"<!doctype html><title>Unavailable</title><p>Offline</p>",
                            "text/html; charset=utf-8", 503)
             else:
@@ -174,7 +184,7 @@ class Window:
         require(all(state[key] == destination[key] for key in ("path", "heading", "status")),
                 "reload landed on the wrong history entry")
 
-    def recovery(self, enabled, refuse):
+    def recovery(self, enabled, refuse, *, disconnect=False):
         self.open("t01")
         a = self.enter("t01", "draft", "preserve")
         old = self.open("t19")
@@ -192,10 +202,11 @@ class Window:
                 self.driver.select(self.tasks["t19"], time.monotonic() + 15)
             except RuntimeError as error:
                 self.record("rejected-restore", str(error))
+                check_fault(str(error).removeprefix("Odin select failed: "), disconnect)
                 require(any(t["id"] == "t19" and t["load"] == "failed" for t in self.op("inventory")),
                         "restore failure did not reach window")
             else:
-                raise RuntimeError("503 document incorrectly confirmed as restored")
+                raise RuntimeError("failed request incorrectly confirmed as restored")
             finally:
                 refuse.clear()
             retry = self.op("restore", id="t19")
@@ -227,13 +238,16 @@ def main():
     cli.add_argument("--revision", required=True)
     cli.add_argument("--window", choices=("minimal", "full"), default="minimal")
     cli.add_argument("--policy", choices=("on", "off"), default="off")
+    cli.add_argument("--disconnect", action="store_true", help="close the recovery connection before HTTP")
     cli.add_argument("--case", choices=("input", "history", "recovery", "t06", "t07", "t08"),
                      nargs="+", default=["input", "history", "recovery", "t06", "t08", "t07"])
     cli.add_argument("--out", type=Path, required=True)
     args = cli.parse_args()
     tasks = {t["id"]: t for t in Workload.load(24).tasks}
     failed = []
-    with exclusive(), site() as (origin, refuse):
+    if args.disconnect and (args.policy != "on" or "recovery" not in args.case):
+        cli.error("--disconnect requires policy on and the recovery case")
+    with exclusive(), site(disconnect=args.disconnect) as (origin, refuse):
         args.out.mkdir(parents=True, exist_ok=False)
         with (args.out / "checks.jsonl").open("x", encoding="utf-8") as stream:
             for case in args.case:
@@ -249,7 +263,7 @@ def main():
                         require(info["build"] == args.revision, "binary revision mismatch")
                         win = Window(driver, tasks, origin, record, args.out)
                         if case == "recovery":
-                            win.recovery(args.policy == "on", refuse)
+                            win.recovery(args.policy == "on", refuse, disconnect=args.disconnect)
                         elif case.startswith("t"):
                             win.background(case)
                         else:
