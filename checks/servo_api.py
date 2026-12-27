@@ -1,0 +1,255 @@
+"""Exercise the built Servo adapter directly. No product UI, profile or performance data."""
+from contextlib import contextmanager
+import ctypes as c
+import hashlib
+import json
+from pathlib import Path
+import time
+
+from workload.driver import ROOT, check, expression, load_manifest
+from workload.server import serve
+
+
+class Event(c.Structure):
+    _fields_ = [("generation", c.c_uint64), ("request", c.c_uint64), ("kind", c.c_int32),
+                ("url", c.c_char_p), ("title", c.c_char_p), ("detail", c.c_char_p)]
+
+
+class Frame(c.Structure):
+    _fields_ = [("bytes", c.c_void_p), ("width", c.c_uint32), ("height", c.c_uint32)]
+
+
+@c.CFUNCTYPE(None)
+def wake():
+    # The test driver pumps on the main thread at short intervals.
+    pass
+
+
+def interface(path):
+    lib = c.CDLL(str(Path(path).resolve()))
+    pointer, flag, integer, index, text = c.c_void_p, c.c_bool, c.c_uint32, c.c_uint64, c.c_char_p
+
+    def bind(name, result, *args):
+        fn = getattr(lib, "odin_" + name)
+        fn.argtypes = args
+        fn.restype = result
+
+    bind("last_error", text)
+    bind("create", pointer, type(wake))
+    bind("destroy", None, pointer)
+    bind("pump", flag, pointer)
+    bind("open", pointer, pointer, index, text, flag, integer, integer, c.c_float)
+    bind("display", flag, pointer, flag, flag)
+    bind("resize", flag, pointer, integer, integer, c.c_float)
+    bind("close", None, pointer)
+    bind("can_unload", flag, pointer)
+    bind("restartable", flag, pointer, text)
+    bind("navigate", flag, pointer, index, c.c_int32, text)
+    bind("poll", flag, pointer, c.POINTER(Event))
+    bind("evaluate", flag, pointer, index, text)
+    bind("frame", flag, pointer, c.POINTER(Frame))
+    bind("free_pixels", None, pointer, c.c_size_t)
+    bind("pointer", flag, pointer, c.c_int32, c.c_float, c.c_float, c.c_uint16,
+         c.c_double, c.c_double, integer)
+    bind("key", flag, pointer, flag, text, text, integer, flag)
+    return lib
+
+
+class Engine:
+    def __init__(self, path):
+        self.lib = interface(path)
+        self.raw = self.must(self.lib.odin_create(wake))
+        self.handles = set()
+        self.seq = 0
+        self.visible = None
+        self.frames = {}
+
+    def must(self, result):
+        if not result:
+            raise RuntimeError((self.lib.odin_last_error() or b"engine call failed").decode())
+        return result
+
+    def tick(self):
+        self.must(self.lib.odin_pump(self.raw))
+        if self.visible:
+            frame = Frame()
+            if self.lib.odin_frame(self.visible, c.byref(frame)):
+                size = 4 * frame.width * frame.height
+                try:
+                    rgba = c.string_at(frame.bytes, size)
+                    self.frames[self.visible] = dict(
+                        width=frame.width, height=frame.height, sha256=hashlib.sha256(rgba).hexdigest(),
+                        levels=len(set(rgba[::40])))
+                finally:
+                    self.lib.odin_free_pixels(frame.bytes, size)
+
+    def wait(self, page, request=0, timeout=12):
+        end = time.monotonic() + timeout
+        event = Event()
+        while time.monotonic() < end:
+            self.tick()
+            while self.lib.odin_poll(page, c.byref(event)):
+                if event.kind == 3 or (event.kind == 5 and event.request == request):
+                    raise RuntimeError((event.detail or b"page failed").decode())
+                if not request and event.kind == 2:
+                    return (event.url or b"").decode()
+                if request and event.kind == 4 and event.request == request:
+                    return json.loads(event.detail)
+            time.sleep(0.005)
+        raise TimeoutError("navigation" if not request else "evaluation")
+
+    def show(self, page):
+        if self.visible and self.visible != page:
+            self.must(self.lib.odin_display(self.visible, False, False))
+        self.must(self.lib.odin_display(page, True, True))
+        self.visible = page
+
+    def open(self, url, *, restore=False, timeout=12):
+        page = self.must(self.lib.odin_open(self.raw, 1, url.encode(), restore, 980, 650, 1))
+        self.handles.add(page)
+        self.show(page)
+        return page, self.wait(page, timeout=timeout)
+
+    def evaluate(self, page, code=expression(), timeout=8):
+        self.seq += 1
+        self.must(self.lib.odin_evaluate(page, self.seq, code.encode()))
+        return self.wait(page, self.seq, timeout)
+
+    def expect(self, page, valid, label):
+        end = time.monotonic() + 8
+        while True:
+            value = self.evaluate(page)
+            if valid(value):
+                return value
+            if time.monotonic() > end:
+                raise TimeoutError(f"{label}: {value!r}")
+            time.sleep(0.04)
+
+    def click(self, page, selector):
+        result = self.evaluate(page, "JSON.stringify((b=>[b.x+b.width/2,b.y+b.height/2])("
+                               f"document.querySelector({json.dumps(selector)}).getBoundingClientRect()))")
+        for action in (1, 2, 3):
+            self.must(self.lib.odin_pointer(page, action, *result, 0, 0, 0, 0))
+
+    def close(self, page):
+        if page == self.visible:
+            self.visible = None
+        self.handles.remove(page)
+        self.lib.odin_close(page)
+
+    def stop(self):
+        for page in list(self.handles):
+            self.close(page)
+        self.lib.odin_destroy(self.raw)
+
+
+@contextmanager
+def engine(path):
+    runtime = Engine(path)
+    try:
+        yield runtime
+    finally:
+        runtime.stop()
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def exercise(runtime, case, record):
+    tasks = {t["id"]: t for t in load_manifest()["tasks"]}
+    with serve() as origin:
+        def load(tab, restore=False):
+            url = origin + tasks[tab]["page"]
+            view, actual = runtime.open(url, restore=restore)
+            require(url == actual, "destination mismatch")
+            state = runtime.evaluate(view)
+            require(not check(tasks[tab], None, state, origin=origin), "document identity mismatch")
+            record("open", {"state": state, "frame": runtime.frames.get(view),
+                            "restartable": runtime.lib.odin_restartable(view, url.encode())})
+            return view, state
+
+        if case == "input":
+            a, first = load("t01")
+            runtime.click(a, "#draft")
+            for char in "odin":
+                for down in (True, False):
+                    runtime.must(runtime.lib.odin_key(a, down, char.encode(), b"Unidentified", 0, False))
+            record("typed", runtime.expect(a, lambda v: v["draft"] == "odin", "draft"))
+            b, _ = load("t03")
+            runtime.must(runtime.lib.odin_resize(b, 760, 520, 1))
+            runtime.must(runtime.lib.odin_pointer(b, 5, 180, 140, 0, 0, 380, 0))
+            record("wheel", runtime.expect(b, lambda v: v["y"] > 0, "scroll"))
+            runtime.show(a)
+            value = runtime.evaluate(a)
+            require(first["document"] == value["document"] and value["draft"] == "odin", "draft lost")
+            require(runtime.frames.get(a, {}).get("levels", 0) > 3, "no nonblank frame")
+            record("reselected", dict(state=value, frame=runtime.frames[a]))
+        elif case == "release":
+            a, previous = load("t19")
+            b, _ = load("t04")
+            require(runtime.lib.odin_can_unload(a) and not runtime.lib.odin_can_unload(b),
+                    "visible or hidden unload guard")
+            runtime.close(a)
+            a, current = load("t19", restore=True)
+            require(previous["document"] != current["document"], "same document after close")
+            record("new-view", current)
+        elif case == "history":
+            a, first = load("t02")
+            runtime.click(a, "#open")
+            record("link", runtime.expect(a, lambda v: v["status"] == "Map", "route"))
+            for generation, action, title in [(2, 2, "Index"), (3, 3, "Map"), (4, 4, "Map")]:
+                runtime.must(runtime.lib.odin_navigate(a, generation, action, None))
+                runtime.wait(a)
+                state = runtime.expect(a, lambda v: v["status"] == title, "traverse")
+                record(str(action), state)
+                require((first["document"] == state["document"]) == (action != 4), "bad history lifetime")
+        else:
+            task = tasks[case]
+            a, _ = load(case)
+            runtime.click(a, "#start")
+            begun = runtime.expect(a, lambda v: not check(task, task["setup"][0], v, origin=origin), "start")
+            record("started", begun)
+            load("t04")
+            done = runtime.expect(a, lambda v: not check(task, task["actions"][0], v, begun, origin=origin),
+                                  "progress while hidden")
+            record("hidden", done)
+
+
+def public_cases():
+    contents = (ROOT / "public.json").read_bytes().replace(b"\r\n", b"\n")
+    require(hashlib.sha256(contents).hexdigest() == "60f237542d32dde00420c90edbf256456943e3869c2f6ecaf8d6ac5fcba176a9",
+            "unrecognized public sample")
+    data = json.loads(contents)
+    return {case["id"]: case for case in data["cases"]}
+
+
+def public(runtime, case):
+    # Never export page text, redirect locations, credentials, or site identifiers.
+    result = {"id": case["id"], "url": case["url"], "outcome": "failed", "http": None,
+              "exceptions": None, "destination": False, "observed": None}
+    try:
+        page, _ = runtime.open(case["url"], timeout=20)
+        info = runtime.evaluate(page, "JSON.stringify({matches:location.origin+location.pathname==="
+                                + json.dumps(case["url"]) + ",status:globalThis.performance?."
+                                "getEntriesByType?.('navigation')?.[0]?.responseStatus})")
+        result["destination"] = info.get("matches") is True
+        status = info.get("status")
+        if type(status) is int and 100 <= status <= 599:
+            result["http"] = status
+        if not result["destination"]:
+            result["error"] = "unexpected destination"
+            return result
+        state = runtime.evaluate(page, case["expression"])
+        result["observed"] = {k: state.get(k) is True for k in case["expected"]}
+        if result["observed"] == case["expected"] and result["http"] in (None, 200):
+            # The embedder cannot prove zero uncaught page exceptions.
+            result["outcome"] = "actions-only"
+        else:
+            result["error"] = "HTTP or action check failed"
+    except TimeoutError:
+        result["error"] = "navigation or evaluation timeout"
+    except (RuntimeError, TypeError, ValueError, AttributeError):
+        result["error"] = "navigation or probe unavailable"
+    return result

@@ -1,0 +1,47 @@
+VERIFIED 88d0fa9c02380dc1eb58122e90a3c9056390688a 8 files 6d2158dfa177ee741421ab80f833604705af11279121632db8c162ee35e6045d
+export CARGO_TARGET_DIR=/Users/eaj/.t3/projects/odin/native-test/target
+export CARGO_BUILD_JOBS=1 MACOSX_DEPLOYMENT_TARGET=14.0
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+set -o pipefail
+bash checks/native.sh 2>&1 | tee ../../native-88d0fa9-01.log
+cargo build --locked --release -p odin-servo-check
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+arm64
+swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+Target: arm64-apple-macosx27.2.0
+PASS AppKit page keys and versioned command/event round trip
+cargo 1.99.1 (5f94df478 2026-08-27)
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+host: aarch64-apple-darwin
+LLVM version: 23.1.1
+   Compiling servo v0.9.0
+   Compiling odin-servo-check v0.1.0 (/Users/eaj/.t3/projects/odin/native-test/snapshots/88d0fa9c02380dc1eb58122e90a3c9056390688a/checks/servo)
+    Finished `release` profile [optimized] target(s) in 41m 06s
+PASS Servo two independent about:blank documents and JS callbacks
+bash checks/native.sh exit=0 tee exit=0
+out/contract: Mach-O 64-bit executable arm64
+out/contract:
+Load command 11
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform MACOS
+    minos 27.2
+      sdk 27.3
+   ntools 1
+     tool LD
+  version 27200.0
+ad8af02a0e0918c61b39e67015edca861b066de35ca89e643fd9d47d14116bb8  out/contract
+../../target/release/odin-servo-check: Mach-O 64-bit executable arm64
+../../target/release/odin-servo-check:
+Load command 11
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform MACOS
+    minos 14.0
+      sdk 27.3
+   ntools 1
+     tool LD
+  version 27200.0
+0bf7aa96b836328a5b54b578de772652105786bd52f63bb5247dc37a492179ae  ../../target/release/odin-servo-check
