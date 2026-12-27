@@ -70,8 +70,8 @@ private enum RestoredWindow {
             _ = state.receive(PageEvent(command: command, outcome: .succeeded, url: command.url))
         }
         precondition(state.locate(later.key)?.page.load == .unloaded)
-        precondition(state.locate(form.key)?.page.load == .failed)
-        precondition(state.locate(edited.key)?.page.load == .failed)
+        precondition(state.locate(form.key)?.page.addressOnly == true)
+        precondition(state.locate(edited.key)?.page.addressOnly == true)
         print("PASS possible edits prevent automatic reopening of an otherwise repeatable GET")
         state.select(form.key)
         state.retry(state.current!)

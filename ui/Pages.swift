@@ -209,17 +209,30 @@ extension ProductWindowController {
         host.surface = nil
         let w = body.bounds.width
         let y = max(12, (body.bounds.height - 200) / 2)
-        body.text(unloaded ? "Unloaded" : (missingSurface ? "Page view unavailable" : "This page didn’t load"),
+        body.text(page.addressOnly ? "Saved address" :
+                  (unloaded ? "Unloaded" : (missingSurface ? "Page view unavailable" : "This page didn’t load")),
                   14, y, w - 28, 36, size: w > 500 ? 25 : 20, weight: .semibold, align: .center)
         let location = body.text(page.url, 18, y + 43, w - 36, 24, color: Ink.muted, align: .center)
         location.isSelectable = true
         let reason = page.savedID != nil ? "Your saved page is still in the library." :
             (unloaded ? "Reload this page when you need it." : (page.failure ?? "The engine did not provide a view."))
         body.text(reason, 24, y + 78, w - 48, 50, color: Ink.muted, align: .center, wrap: true)
-        let retry = unloaded ? "Reload" : (state.simulated ? "Retry simulation" : "Retry in Servo")
+        let retry = page.addressOnly ? "Review address" :
+            (unloaded ? "Reload" : (state.simulated ? "Retry simulation" : "Retry in Servo"))
         host.firstControl = body.button(retry, x: w / 2 - 145, y: y + 132, w: 138, h: 34, color: Ink.deep, fill: Ink.mint) { [weak self] in
             guard let self = self else { return }
             self.state.select(page.key)
+            if page.addressOnly {
+                // Deliberately require an explicit address submission on a new
+                // tab. An unverified request must never be replayed by Retry.
+                guard self.state.current === page, self.state.newTab() != nil else { return }
+                self.refresh(.address)
+                if let editor = self.address.currentEditor() as? NSTextView {
+                    editor.insertText(page.url, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+                    editor.selectAll(nil)
+                }
+                return
+            }
             if !unloaded { self.state.retry(page) }
             self.refresh(.page)
         }

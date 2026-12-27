@@ -35,6 +35,10 @@ enum ProductPin { case none, project, profile }
 
 final class ProductPage {
     static let editWarning = "Possible unsaved edits"
+    static let unverifiedNavigation = "Unverified navigation"
+    var addressOnly: Bool {
+        needsRestore && load == .failed && !hasSurface && protections.contains(Self.unverifiedNavigation)
+    }
     let key: PageKey
     var screen: ProductScreen
     var generation: UInt64 = 0

@@ -27,6 +27,9 @@ extension ProductWindowController {
             guard let window, let key, state.current?.key == key else { throw LaunchError("Wrong keyboard target") }
             let chars: String, code: UInt16, flags: NSEvent.ModifierFlags
             switch text {
+            case "new-tab": (chars, code, flags) = ("t", 17, .command)
+            case "close-tab": (chars, code, flags) = ("w", 13, .command)
+            case "bookmark": (chars, code, flags) = ("d", 2, .command)
             case "address": (chars, code, flags) = ("l", 37, .command)
             case "pane": (chars, code, flags) = ("p", 35, [.command, .option])
             case "overview": (chars, code, flags) = ("o", 31, [.command, .shift])
@@ -40,6 +43,18 @@ extension ProductWindowController {
             if flags.isEmpty { window.sendEvent(event) }
             else if !window.performKeyEquivalent(with: event) { throw LaunchError("Shortcut was not handled") }
             return state.current?.key.tab ?? ""
+        case "enter-address":
+            // Only a manifest URL, selected by the caller from the fixed loopback origin.
+            guard let text, let page = state.current, page.screen == .dashboard,
+                  let editor = address.currentEditor() as? NSTextView, let window,
+                  window.firstResponder === editor,
+                  let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)
+            else { throw LaunchError("The address field must own focus on a new tab") }
+            editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            window.sendEvent(enter)
+            return page.key.tab
         case "restart-retry":
             guard let page = state.current, page.key == key, page.needsRestore, page.load == .failed else {
                 throw LaunchError("No failed restart for this tab")

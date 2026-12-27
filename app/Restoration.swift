@@ -72,8 +72,8 @@ final class LiveSession {
             } else {
                 // Offer the address only. This path cannot replay a form, even on Retry.
                 page.load = .failed
-                page.protections.insert("Unverified navigation")
-                page.failure = "This request could not be safely repeated. Enter a new address to continue."
+                page.protections.insert(ProductPage.unverifiedNavigation)
+                page.failure = "Odin kept the address. The previous request and any form text cannot be restored."
             }
         }
         state.workspace.selected = plan.session.selected.flatMap { state.locate($0)?.tab } ?? dashboard

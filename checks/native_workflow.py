@@ -63,6 +63,7 @@ def exercise(win, refuse):
     require(all(p["mounted"] and p["visible"] for p in split["pages"]), "both panes must be visible")
     require([p["id"] for p in split["pages"] if p["focused"]] == ["t01"], "wrong pane has focus")
     win.value("t01", "draft", "unsaved")
+    require(win.op("get-intent", id="t01") is False, "typed page still eligible for an ordinary restart")
     win.frame("t01", workspace=True)
     win.op("shortcut", id="t01", text="address")
     snapshot(win, "address-selected", lambda w: w["editingAddress"] and w["address"] == win.origin + "/page/t01")
@@ -161,6 +162,25 @@ def resumed(win, last_attempt):
     win.select("t20", reloaded=True)
     win.ready("t20")
     snapshot(win, "first-activation")
+    # Drive the actual AppKit field editor and menu shortcuts, without the
+    # command that creates a prepared fixture tab in the benchmark harness.
+    new_id = win.op("shortcut", id="t20", text="new-tab")
+    require(new_id not in index, "new tab reused an identity")
+    snapshot(win, "new-tab", lambda w: w["current"] == new_id and w["editingAddress"])
+    require(win.op("enter-address", id="t23") == new_id, "address submission changed tabs")
+    url = win.origin + "/page/t23"
+    snapshot(win, "address-opened", lambda w: w["current"] == new_id and w["address"] == url and
+             pages(w).get(new_id, {}).get("load") == "Loaded" and pages(w)[new_id]["focused"])
+    result = json.loads(win.op("eval", id=new_id, script="JSON.stringify(window.odin.read())"))
+    require(result["id"] == "t23" and not result["fault"], "field editor did not reach t23")
+    require(win.op("get-intent", id=new_id) is True, "typed address lacked an observed GET")
+    win.op("shortcut", id=new_id, text="bookmark")
+    snapshot(win, "bookmark-added", lambda w: len(w["links"]) == 2 and any(l["url"] == url for l in w["links"]))
+    win.op("shortcut", id=new_id, text="bookmark")
+    snapshot(win, "bookmark-removed", lambda w: w["links"] == ws["links"])
+    win.op("shortcut", id=new_id, text="close-tab")
+    snapshot(win, "tab-closed", lambda w: new_id not in pages(w))
+    require(new_id not in {row["id"] for row in win.op("inventory")}, "closed tab retained a renderer")
 
 
 def main():

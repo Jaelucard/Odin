@@ -156,7 +156,10 @@ extension ProductWindowController {
             subheading("Protection")
             explanation("Strict filtering is a design goal. This build cannot confirm blocking, site exceptions, camera prompts or password integrations. Avoid personal data.")
             subheading("Data on this device")
-            explanation("No crash reports or search suggestions are sent by this shell. Regular test links are kept locally. History, workspace arrangement and preference changes stay in memory.")
+            explanation(state.simulated
+                        ? "Simulation uses a temporary library. Private simulation keeps no library or history."
+                        : "This test profile stores local links, recent addresses for saved tabs and session details such as URLs, titles and Keep settings. It cannot restore entered text. The timeline and workspace layout stay in memory.")
+            explanation("Odin sends no crash reports or search suggestions. Submitting a search sends the query to the provider you select.")
         default:
             subheading("Odin for macOS")
             explanation(state.simulated ? "You are using a local simulation. It can test browsing workflows without loading real sites." :

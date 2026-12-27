@@ -135,10 +135,18 @@ final class ControlPipe {
                 return
             }
             #if PRODUCT
-            if options.mode == .workflow, let shell = host as? ProductWindowController,
-               let result = try shell.workflowAction(r.op, id: r.id, text: r.text) {
-                finish(result)
-                return
+            if options.mode == .workflow, let shell = host as? ProductWindowController {
+                var argument = r.text
+                if r.op == "enter-address" {
+                    guard let origin = options.fixtureOrigin,
+                          let task = workload.tasks.first(where: { $0.id == r.id })
+                    else { throw LaunchError("Unknown address fixture") }
+                    argument = origin + task.page
+                }
+                if let result = try shell.workflowAction(r.op, id: r.id, text: argument) {
+                    finish(result)
+                    return
+                }
             }
             #endif
             if r.op == "pressure" {
@@ -224,6 +232,10 @@ final class ControlPipe {
                 throw LaunchError("No ready document on the current test origin")
             }
             switch r.op {
+            case "get-intent":
+                guard options.mode == .workflow else { throw LaunchError("Fixture workflow required") }
+                finish(engine.restartable(key, generation: tab.generation, url: tab.url))
+                return
             case "eval":
                 guard let js = r.script else { throw LaunchError("Missing script") }
                 engine.evaluate(js, for: key) { [weak self] response in

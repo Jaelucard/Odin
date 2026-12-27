@@ -46,6 +46,14 @@ extension ProductWindowController {
                     color: privateMode ? Ink.lavender : Ink.mint, left: true, size: 18) { [weak self] in self?.focusAddress() }
         area.button("⌘ ⇧ P   Commands", x: x + cardWidth - 137, y: y + 1, w: 137,
                     color: Ink.muted) { [weak self] in self?.showSwitcher(overview: false) }
+        if !state.simulated {
+            area.button("Test build · Avoid sign-ins", icon: "info.circle", help: "Review test profile limits",
+                        x: x + 105, y: y + 1, w: min(210, cardWidth - 248), color: Ink.muted, left: true,
+                        size: 12) { [weak self] in
+                self?.settingsSection = "Privacy"
+                self?.perform(.settings)
+            }
+        }
         let cardHeight: CGFloat = privateMode ? 260 : (narrow ? 545 : 380)
         let card = area.panel(x, y + 47, cardWidth, cardHeight, Ink.color(0x1B1F24), radius: 12, border: Ink.edge)
         card.layer?.masksToBounds = true
