@@ -5,10 +5,10 @@ Development and integration are local to Jae. The Mac is a test destination only
 | Handoff | State |
 | --- | --- |
 | Shared interfaces | Local baseline `d798b65` from this project's `9fa2f61`. Five independent T3 worktrees started on Jae. |
-| P1 | Servo 0.9.0 and minimal control candidate `5a5707d` integrated. Mac verified the eight blobs at `88d0fa9` and passed the native AppKit contract. The Servo probe is still building. |
-| P2 | Workload v1 at `d151817`, initial untimed Windows Chrome evidence at `6bb5945`. Four sizes, 318 action observations, 13 failure and identity controls. Narrow fixture review pending. |
+| P1 | Servo 0.9.0 adapter through `03e14d9`. The Mac passed the AppKit contract at `88d0fa9` and typechecked the minimal window at `954f766`. Native Servo still pending. Optional GStreamer SDK package list verified on Jae by offline resolution. |
+| P2 | Frozen workload 1, fixture revision 2 at `8329cbb`. Windows Chrome completed four sizes, 318 actions and 134 viewport checks. Public tests passed 7/8, with a W3C timeout. Matrix and raw evidence at `92e0762`. |
 | P3 | Recovery library `6c71502` integrated. All 32 policy tests, the documentation example and Clippy passed on Jae. Swift policy boundary typechecked with the Swift 6.2.3 Linux container. Automatic unloading stays disabled by default. |
 | P4 | JSONL control pipe implemented for isolated local fixtures. No measured result. |
-| P5 | Native AppKit shell and explicit simulation in progress. |
+| P5 | Integrated product shell `f8e91bf`. The offline Linux container on Jae passed 3,263 shell assertions, simulated adapter routing and Swift-to-Rust disk recovery. AppKit controls and the actual renderer require native verification. |
 
 The 25% RAM saving at 24 tabs remains a target. No comparison is valid without the complete workload, matched Mac trials, verified Chrome Memory Saver and zero protected state loss.

@@ -37,6 +37,7 @@ final class ManagedEngine: BrowserEngine {
     typealias Evaluate = (String, PageKey, @escaping (Result<String, Error>) -> Void) -> Void
     var onEvent: ((PageEvent) -> Void)?
     var observe: ((PageEvent) -> Void)?
+    var rejectRestore: ((PageCommand) -> Void)?
     private let engine: BrowserEngine
     private let recovery: RecoveryPort?
     private let evaluate: Evaluate
@@ -189,6 +190,8 @@ final class ManagedEngine: BrowserEngine {
             let confirmed = event.url == url && tab.url == url && task.confirms((try? result.get()) ?? "", at: url)
             let resuming = self.restoring.remove(key) != nil
             if resuming && (try? self.recovery?.confirm(event, intended: confirmed)) != true {
+                self.rejectRestore?(command)
+                self.recovery?.cancel(key)
                 tab.load = "failed"
                 tab.protection = ["uncertain"]
                 self.tabs[key] = tab

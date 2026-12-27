@@ -14,7 +14,11 @@ fi
 [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid revision' >&2; exit 2; }
 export MACOSX_DEPLOYMENT_TARGET=14.0
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
-dest="$PWD/out/$rev/$variant"
+flavour="$variant"
+if [[ -n "${ODIN_MEDIA_PREFIX:-}" && "$variant" != simulation ]]; then
+    flavour="$variant-media"
+fi
+dest="$PWD/out/$rev/$flavour"
 bundle="$dest/Odin.app"
 bin="$bundle/Contents/MacOS"
 frameworks="$bundle/Contents/Frameworks"
@@ -34,6 +38,15 @@ if [[ $variant != simulation ]]; then
     libs=(odin_engine)
     sources+=(engine/mac/*.swift)
     flags+=(-D SERVO -L "$frameworks" -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+    if [[ -n "${ODIN_MEDIA_PREFIX:-}" ]]; then
+        sdk=$(cd "$ODIN_MEDIA_PREFIX" && pwd -P)
+        export PKG_CONFIG="$sdk/bin/pkg-config"
+        export PKG_CONFIG_PATH="$sdk/lib/pkgconfig:$sdk/share/pkgconfig"
+        "$PKG_CONFIG" --atleast-version=1.18 gstreamer-webrtc-1.0
+        packages+=(--features odin-engine/media)
+        flags+=(-Xlinker -rpath -Xlinker "$sdk/lib")
+        plutil -insert OdinMediaPrefix -string "$sdk" "$bundle/Contents/Info.plist"
+    fi
     printf '#include "%s/engine/include/odin_engine.h"\n' "$PWD" > "$dest/Imports.h"
     if [[ -f bridge/Cargo.toml ]]; then
         packages+=(-p odin-recovery)

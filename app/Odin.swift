@@ -96,10 +96,19 @@ private final class Odin: NSObject, NSApplicationDelegate {
         guard !options.automatic else { throw LaunchError("This baseline has no automatic release") }
         recovery = nil
         #endif
+        if let sdk = Bundle.main.object(forInfoDictionaryKey: "OdinMediaPrefix") as? String {
+            let prefix = URL(fileURLWithPath: sdk)
+            let cache = (options.profile ?? prefix.deletingLastPathComponent()).appendingPathComponent("gst-registry.bin")
+            setenv("GST_REGISTRY_1_0", cache.path, 1)
+            setenv("GST_PLUGIN_SYSTEM_PATH_1_0", sdk + "/lib/gstreamer-1.0", 1)
+            setenv("GST_PLUGIN_SCANNER_1_0", sdk + "/libexec/gstreamer-1.0/gst-plugin-scanner", 1)
+            setenv("GST_PLUGIN_PATH_1_0", "", 1)
+        }
         let engine = try ServoEngine()
         let managed = ManagedEngine(engine: engine, recovery: recovery, automatic: options.automatic) {
             script, key, completion in engine.evaluate(script, for: key, completion: completion)
         }
+        managed.rejectRestore = { engine.rejectRestore($0) }
         session = managed
         let controller: NSWindowController & DrivenWindow
         if options.window == .minimal {
