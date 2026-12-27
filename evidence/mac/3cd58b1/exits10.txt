@@ -1,0 +1,4 @@
+dropfull10-3cd58b1-01 exit=0 tee exit=0
+dropmin10-3cd58b1-01 exit=0 tee exit=0
+dropwork10-3cd58b1-01 exit=0 tee exit=0
+dropabi10-3cd58b1-01 exit=0 tee exit=0

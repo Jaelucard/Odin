@@ -1,0 +1,439 @@
+/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/out/66b44458cbb5723b1b4d075e1521e749c4b9f126/full-media/Odin.app/Contents/Info.plist: OK
+Using private Servo visibility and navigation overrides /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/e91704e9add862d398a3.toml
+warning: unused import: `js::typedarray`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-bindings-0.9.0-4c4099e47cfa37a0ec85/import.rs:29:20
+   |
+29 |     pub(crate) use js::typedarray;
+   |                    ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `CustomTrace`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-bindings-0.9.0-4c4099e47cfa37a0ec85/import.rs:26:9
+   |
+26 |         CustomTrace, HandleObject, HandleValue, MutableHandle, MutableHandleObject,
+   |         ^^^^^^^^^^^
+
+warning: `servo-script-bindings` (lib) generated 2 warnings (run `cargo fix --lib -p servo-script-bindings` to apply 1 suggestion)
+warning: unused import: `ObjectValue`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:23:36
+   |
+23 | use js::jsval::{Int32Value, JSVal, ObjectValue, UndefinedValue};
+   |                                    ^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `JS_GetPrototype`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:42:75
+   |
+42 |     GetPropertyKeys, JS_GetOwnPropertyDescriptorById, JS_GetPropertyById, JS_GetPrototype,
+   |                                                                           ^^^^^^^^^^^^^^^
+
+warning: unused import: `GlobalScope`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/document/document_event_handler.rs:82:52
+   |
+82 |     CompositionEvent, Element, Event, EventTarget, GlobalScope, HTMLAnchorElement, HTMLAreaElement,
+   |                                                    ^^^^^^^^^^^
+
+warning: unused import: `crate::dom::globalscope::GlobalScope`
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/element/element.rs:140:5
+    |
+140 | use crate::dom::globalscope::GlobalScope;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `script_bindings::error::Fallible`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/html/embedded_content/htmlvideoelement.rs:28:5
+   |
+28 | use script_bindings::error::Fallible;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `ShadowRootMode`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/node/node.rs:72:5
+   |
+72 |     ShadowRootMode, SlotAssignmentMode,
+   |     ^^^^^^^^^^^^^^
+
+warning: unused import: `std::borrow::ToOwned`
+ --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/window/window.rs:7:5
+  |
+7 | use std::borrow::ToOwned;
+  |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `FxHashSet`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/window/window.rs:68:44
+   |
+68 | use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
+   |                                            ^^^^^^^^^
+
+warning: unused import: `GenericCallback`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/window/window.rs:84:41
+   |
+84 | use servo_base::generic_channel::{self, GenericCallback, GenericSender};
+   |                                         ^^^^^^^^^^^^^^^
+
+warning: unused import: `GenericReceiver`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/dedicatedworkerglobalscope.rs:31:41
+   |
+31 | use servo_base::generic_channel::{self, GenericReceiver, GenericSender, RoutedReceiver};
+   |                                         ^^^^^^^^^^^^^^^
+
+warning: unused import: `GenericReceiver`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/sharedworkerglobalscope.rs:32:35
+   |
+32 | use servo_base::generic_channel::{GenericReceiver, RoutedReceiver};
+   |                                   ^^^^^^^^^^^^^^^
+
+warning: unused import: `GenericSender`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/workerglobalscope.rs:47:48
+   |
+47 | use servo_base::generic_channel::{GenericSend, GenericSender, RoutedReceiver};
+   |                                                ^^^^^^^^^^^^^
+
+warning: unused import: `WorkerId`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/event_loop/script_thread.rs:93:33
+   |
+93 |     ServiceWorkerId, WebViewId, WorkerId,
+   |                                 ^^^^^^^^
+
+warning: unused import: `crate::dom::bindings::codegen::Bindings::DocumentBinding::DocumentMethods`
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/event_loop/script_thread.rs:127:5
+    |
+127 | use crate::dom::bindings::codegen::Bindings::DocumentBinding::DocumentMethods;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `Dom`
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/event_loop/script_thread.rs:135:34
+    |
+135 | use crate::dom::bindings::root::{Dom, DomRoot};
+    |                                  ^^^
+
+warning: unused import: `Node`
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/event_loop/script_thread.rs:147:24
+    |
+147 | use crate::dom::node::{Node, NodeTraits};
+    |                        ^^^^
+
+warning: unused import: `GenericCallback`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/messaging.rs:22:35
+   |
+22 | use servo_base::generic_channel::{GenericCallback, GenericSender, RoutedReceiver};
+   |                                   ^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::dom::bindings::codegen::Bindings::NodeListBinding::NodeListMethods`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/node/node.rs:69:5
+   |
+69 | use crate::dom::bindings::codegen::Bindings::NodeListBinding::NodeListMethods;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unreachable pattern
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/canvas/2d/canvas_state.rs:962:17
+    |
+962 |                 _ => return Err(Error::InvalidState(None)),
+    |                 ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/canvas/2d/canvas_state.rs:962:17
+    |
+865 |                 RenderingContext::Context2d(ref context) => {
+    |                 ---------------------------------------- matches some of the same values
+...
+877 |                 RenderingContext::BitmapRenderer(ref context) => {
+    |                 --------------------------------------------- matches some of the same values
+...
+892 |                 RenderingContext::Placeholder(ref context) => {
+    |                 ------------------------------------------ matches some of the same values
+...
+962 |                 _ => return Err(Error::InvalidState(None)),
+    |                 ^ collectively making this unreachable
+    = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `cx`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:90:9
+   |
+90 |         cx: &mut JSContext,
+   |         ^^ help: if this is intentional, prefix it with an underscore: `_cx`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `global`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:91:9
+   |
+91 |         global: &GlobalScope,
+   |         ^^^^^^ help: if this is intentional, prefix it with an underscore: `_global`
+
+warning: unused variable: `level`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:92:9
+   |
+92 |         level: ConsoleLogLevel,
+   |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_level`
+
+warning: unused variable: `messages`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:93:9
+   |
+93 |         messages: Vec<HandleValue>,
+   |         ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_messages`
+
+warning: unused variable: `include_stacktrace`
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:94:9
+   |
+94 |         include_stacktrace: IncludeStackTrace,
+   |         ^^^^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_include_stacktrace`
+
+warning: unused variable: `cx`
+    --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/document/document.rs:2580:41
+     |
+2580 |     fn queue_document_completion(&self, cx: &mut JSContext) {
+     |                                         ^^ help: if this is intentional, prefix it with an underscore: `_cx`
+
+warning: unused variable: `document`
+    --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/document/document.rs:7690:40
+     |
+7690 |     fn call(&self, cx: &mut JSContext, document: &Document, now: f64) {
+     |                                        ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_document`
+
+warning: variable does not need to be mutable
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/serviceworker/serviceworker_manager.rs:799:5
+    |
+799 |     mut scope_things: ScopeThings,
+    |     ----^^^^^^^^^^^^
+    |     |
+    |     help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `debugger_global`
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/serviceworker/serviceworkerglobalscope.rs:288:9
+    |
+288 |         debugger_global: Option<&WorkerDebuggerGlobalScope>,
+    |         ^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_debugger_global`
+
+warning: unused variable: `devtools_receiver`
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/serviceworker/serviceworkerglobalscope.rs:327:9
+    |
+327 |         devtools_receiver: Option<GenericReceiver<WorkerDevtoolsControlMsg>>,
+    |         ^^^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_receiver`
+
+warning: unused variable: `pipeline_id`
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/dedicatedworkerglobalscope.rs:463:21
+    |
+463 |                     pipeline_id,
+    |                     ^^^^^^^^^^^ help: try ignoring the field: `pipeline_id: _`
+
+warning: unused variable: `debugger_global`
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/sharedworkerglobalscope.rs:253:9
+    |
+253 |         debugger_global: Option<&WorkerDebuggerGlobalScope>,
+    |         ^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_debugger_global`
+
+warning: unused variable: `pipeline_id`
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/sharedworkerglobalscope.rs:415:21
+    |
+415 |                     pipeline_id,
+    |                     ^^^^^^^^^^^ help: try ignoring the field: `pipeline_id: _`
+
+warning: unused variable: `devtools_enabled`
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/sharedworkerglobalscope.rs:469:69
+    |
+469 |                 let (devtools_mpsc_port, debugger_global_for_scope, devtools_enabled) =
+    |                                                                     ^^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_enabled`
+
+warning: unused variable: `devtools_receiver`
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/workerglobalscope.rs:422:9
+    |
+422 |         devtools_receiver: Option<RoutedReceiver<WorkerDevtoolsControlMsg>>,
+    |         ^^^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_receiver`
+
+warning: variable does not need to be mutable
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/event_loop/script_thread.rs:868:13
+    |
+868 |         let mut cx = unsafe { runtime.cx() };
+    |             ----^^
+    |             |
+    |             help: remove this `mut`
+
+warning: method `gamepad_task_source` is never used
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/tasks/task_manager.rs:145:34
+    |
+ 85 | impl TaskManager {
+    | ---------------- method in this implementation
+...
+145 |     task_source_functions!(self, gamepad_task_source, Gamepad);
+    |                                  ^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+    = note: this warning originates in the macro `task_source_functions` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: method `advance_specific` is never used
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/animations/animationtimeline.rs:42:19
+   |
+26 | impl AnimationTimeline {
+   | ---------------------- method in this implementation
+...
+42 |     pub(crate) fn advance_specific(&self, by: Duration) {
+   |                   ^^^^^^^^^^^^^^^^
+
+warning: method `advance_specific` is never used
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/animations/documenttimeline.rs:80:19
+   |
+34 | impl DocumentTimeline {
+   | --------------------- method in this implementation
+...
+80 |     pub(crate) fn advance_specific(&self, by: Duration) {
+   |                   ^^^^^^^^^^^^^^^^
+
+warning: method `set` is never used
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/bindings/weakref.rs:33:19
+   |
+24 | impl<T: WeakReferenceable> MutableWeakRef<T> {
+   | -------------------------------------------- method in this implementation
+...
+33 |     pub(crate) fn set(&self, value: Option<&T>) {
+   |                   ^^^
+
+warning: method `context_id` is never used
+  --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/canvas/canvas_context.rs:75:8
+   |
+72 | pub(crate) trait CanvasContext {
+   |                  ------------- method in this trait
+...
+75 |     fn context_id(&self) -> Self::ID;
+   |        ^^^^^^^^^^
+
+warning: method `get_snapshot` is never used
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/canvas/imagedata.rs:192:19
+    |
+ 48 | impl ImageData {
+    | -------------- method in this implementation
+...
+192 |     pub(crate) fn get_snapshot(&self, no_gc: &NoGC) -> Snapshot {
+    |                   ^^^^^^^^^^^^
+
+warning: methods `href`, `title`, and `origin` are never used
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/css/cssstylesheet.rs:175:19
+    |
+ 87 | impl CSSStyleSheet {
+    | ------------------ methods in this implementation
+...
+175 |     pub(crate) fn href(&self) -> Option<DOMString> {
+    |                   ^^^^
+...
+179 |     pub(crate) fn title(&self) -> DOMString {
+    |                   ^^^^^
+...
+190 |     pub(crate) fn origin(&self) -> Origin {
+    |                   ^^^^^^
+
+warning: method `advance_animation_timeline_for_testing` is never used
+    --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/document/document.rs:5285:19
+     |
+4336 | impl Document {
+     | ------------- method in this implementation
+...
+5285 |     pub(crate) fn advance_animation_timeline_for_testing(&self, delta: TimeDuration) {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `is_valid` is never used
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/html/embedded_content/htmlcanvaselement.rs:391:19
+    |
+188 | impl HTMLCanvasElement {
+    | ---------------------- method in this implementation
+...
+391 |     pub(crate) fn is_valid(&self) -> bool {
+    |                   ^^^^^^^^
+
+warning: method `gc` is never used
+    --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/window/window.rs:1099:19
+     |
+ 527 | impl Window {
+     | ----------- method in this implementation
+...
+1099 |     pub(crate) fn gc(&self, cx: &mut JSContext) {
+     |                   ^^
+
+warning: method `advance_animation_clock` is never used
+    --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/window/window.rs:2758:19
+     |
+2534 | impl Window {
+     | ----------- method in this implementation
+...
+2758 |     pub(crate) fn advance_animation_clock(&self, no_gc: &NoGC, delta: TimeDuration) {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `perform_a_worklet_task` is never used
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/worklet/worklet.rs:281:8
+    |
+251 | pub trait WorkletThreadPool: JSTraceable {
+    |           ----------------- method in this trait
+...
+281 |     fn perform_a_worklet_task(&self, worklet_id: WorkletId, worklet_task: WorkletTask);
+    |        ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: associated function `handle_tick_all_animations_for_testing` is never used
+    --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/event_loop/script_thread.rs:3390:19
+     |
+ 545 | impl ScriptThread {
+     | ----------------- associated function in this implementation
+...
+3390 |     pub(crate) fn handle_tick_all_animations_for_testing(no_gc: &NoGC, id: PipelineId) {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: this lint expectation is unfulfilled
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/mod.rs:208:10
+    |
+208 | #[expect(unused)]
+    |          ^^^^^^
+    |
+    = note: `#[warn(unfulfilled_lint_expectations)]` on by default
+
+warning: this lint expectation is unfulfilled
+   --> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/bindings/mod.rs:179:14
+    |
+179 |     #[expect(non_camel_case_types)]
+    |              ^^^^^^^^^^^^^^^^^^^^
+
+warning: `servo-script` (lib) generated 50 warnings (run `cargo fix --lib -p servo-script` to apply 33 suggestions)
+   Compiling odin-policy v0.1.0 (/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/policy)
+   Compiling odin-recovery v0.1.0 (/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/bridge)
+   Compiling odin-engine v0.1.0 (/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/engine)
+    Finished `release` profile [optimized] target(s) in 11.45s
+/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/out/66b44458cbb5723b1b4d075e1521e749c4b9f126/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib: replacing existing signature
+/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/out/66b44458cbb5723b1b4d075e1521e749c4b9f126/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib: replacing existing signature
+/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/out/66b44458cbb5723b1b4d075e1521e749c4b9f126/full-media/Odin.app: replacing existing signature
+/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/out/66b44458cbb5723b1b4d075e1521e749c4b9f126/full-media/Odin.app/Contents/MacOS/Odin:
+	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0, current version 2775.30.113)
+	/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics (compatibility version 64.0.0, current version 2050.2.3)
+	@rpath/libodin_engine.dylib (compatibility version 0.0.0, current version 0.0.0)
+	@rpath/libodin_recovery.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1359.40.3)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5027.2.9)
+	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5027.2.9)
+	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore (compatibility version 1.2.0, current version 1223.20.11)
+	/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)
+	/usr/lib/swift/libswiftCore.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/swift/libswiftCoreFoundation.dylib (compatibility version 1.0.0, current version 120.100.0)
+	/usr/lib/swift/libswiftCoreImage.dylib (compatibility version 1.0.0, current version 3.0.0, weak)
+	/usr/lib/swift/libswiftDarwin.dylib (compatibility version 1.0.0, current version 428.60.2)
+	/usr/lib/swift/libswiftDispatch.dylib (compatibility version 1.0.0, current version 1605.60.5)
+	/usr/lib/swift/libswiftIOKit.dylib (compatibility version 1.0.0, current version 1.0.0, weak)
+	/usr/lib/swift/libswiftMetal.dylib (compatibility version 1.0.0, current version 384.7.0, weak)
+	/usr/lib/swift/libswiftOSLog.dylib (compatibility version 1.0.0, current version 10.0.0, weak)
+	/usr/lib/swift/libswiftObjectiveC.dylib (compatibility version 1.0.0, current version 973.2.0)
+	/usr/lib/swift/libswiftQuartzCore.dylib (compatibility version 1.0.0, current version 5.0.0, weak)
+	/usr/lib/swift/libswiftSpatial.dylib (compatibility version 1.0.0, current version 1.0.0, weak)
+	/usr/lib/swift/libswiftUniformTypeIdentifiers.dylib (compatibility version 1.0.0, current version 917.2.5, weak)
+	/usr/lib/swift/libswiftXPC.dylib (compatibility version 1.0.0, current version 167.0.2, weak)
+	/usr/lib/swift/libswiftos.dylib (compatibility version 1.0.0, current version 1090.60.2, weak)
+	/usr/lib/swift/libswiftsimd.dylib (compatibility version 1.0.0, current version 25.0.0, weak)
+	/usr/lib/swift/libswiftCoreGraphics.dylib (compatibility version 1.0.0, current version 1.0.0)
+/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/out/66b44458cbb5723b1b4d075e1521e749c4b9f126/full-media/Odin.app/Contents/MacOS/Odin:
+Load command 11
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform MACOS
+    minos 14.0
+      sdk 27.3
+   ntools 1
+     tool LD
+  version 27200.0
+Verified 66b44458cbb5723b1b4d075e1521e749c4b9f126
+/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/out/66b44458cbb5723b1b4d075e1521e749c4b9f126/full-media/Odin.app/Contents/MacOS/Odin

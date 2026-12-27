@@ -1,0 +1,42 @@
+Harness revision c2c67627508ef5325f262fddd4aacf4b340f8434
+Product revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+Odin --version 66b44458cbb5723b1b4d075e1521e749c4b9f126
+Harness packet SHA256 f651e88ed4ff804ad214dec1f568e8e4d687680977ba4e3261b58e51e0f7fa21
+75dffc82859c42ada99e7c1bda8cbff51fcbd7f2d1f333344e3386f664281df2  ../../build08.txt
+83fc01b7fc354b0944f2974e4646ec8c809ea7f621184396b4cf230357330d4d  ../../formSnapshot.sha256
+b964e58d058bd245e5c50c14df008d61d06e13d1ef2b6742b4a63f8739bcf8a1  ../../receive.py
+88 source files and REVISION compared to both packet manifests. Generated build and runtime outputs excluded.
+Old revision 66b44458cbb5723b1b4d075e1521e749c4b9f126 new revision c2c67627508ef5325f262fddd4aacf4b340f8434
+Differences 4
+REVISION 98f83aec3f809ab778977ce8f87cf7b14603e5af534eac4aabc7e649f438358c 6cedbe387f87f1241d4775b737a322574d053e2a28a21cf980669ee390acd4d8
+checks/native_ordinary.py 739c1c73efd06c1ead75651657c4a3530871554578025ff2f52a45b6c6a4b40d 9970f12dd5897bf299fa5326dd5f9c69a7e4fbab55d6a6869e08c73cbcf283a9
+checks/servo_api.py e01d38b118729d329f858c54fe93ffb49fde8b48e4e57516d3d4d9af12a249cf e4b621a9772c8aea23acb5f925604272de0b62c686500fba2cbd257cd0907b90
+checks/test_native_window.py daaab1edea9792227f8c1c78ad91b70e63f70c1416baba43bfa6e8e5ee7b29dc d0c75a45585b29de99c924e036da705717338e99992da1e9a1191b610ebc2125
+Retained full-media artifacts, unchanged from build08
+017f6199cbb7261dde1d4982ec23945f5cf7f0ae9ee6f89dc63597e7661a414a  Odin.app/Contents/MacOS/Odin
+3fe4ca94f8451558942acdebac17d9b929061089b40c9b7a9b5c6ec7e1575e7b  Odin.app/Contents/Frameworks/libodin_engine.dylib
+15053c7f0ac7004f9699c3db0682f1445a60f630611cb62488854950e2747f60  Odin.app/Contents/Frameworks/libodin_recovery.dylib
+--prepared:/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/out/66b44458cbb5723b1b4d075e1521e749c4b9f126/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib
+--validated:/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/out/66b44458cbb5723b1b4d075e1521e749c4b9f126/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib
+--prepared:/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/out/66b44458cbb5723b1b4d075e1521e749c4b9f126/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib
+--validated:/Users/eaj/.t3/projects/odin/native-test/snapshots/66b44458cbb5723b1b4d075e1521e749c4b9f126/out/66b44458cbb5723b1b4d075e1521e749c4b9f126/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib
+Odin.app: valid on disk
+Odin.app: satisfies its Designated Requirement
+Darwin arm64
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+Python 3.12.11
+1.14.1
+python3.12 -m checks.native_ordinary --odin "$FULL" --revision "$APPREV" --out out/ordinary09
+python3.12 -m checks.adapter --library "$(dirname "$FULL")/../Frameworks/libodin_engine.dylib" --revision "$APPREV" --suite fixtures --case forms --out out/abi09
+The bare 1.14.1 above is the unconfigured pkg-config lookup without the private search path. No build was run with that lookup.
+Private media SDK gstreamer-1.0 1.28.10
+Private media SDK gstreamer-webrtc-1.0 1.28.10
+Engine load command and private ABI runtime
+	@rpath/libgstreamer-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+b9235b8d6b4b684749c5d06c90b417f74524eb6f0babab7d63c663fc8ca8b067  lib/libgstreamer-1.0.0.dylib
+DYLD_LIBRARY_PATH=$ODIN_MEDIA_PREFIX/lib
+GST_PLUGIN_SYSTEM_PATH_1_0=$ODIN_MEDIA_PREFIX/lib/gstreamer-1.0
+GST_PLUGIN_SCANNER_1_0=$ODIN_MEDIA_PREFIX/libexec/gstreamer-1.0/gst-plugin-scanner
+GST_PLUGIN_PATH_1_0=""

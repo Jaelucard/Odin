@@ -1,0 +1,13 @@
+Harness 3cd58b1e40220c22658ecc2c28ca020d6c1df6e7 app 66b44458cbb5723b1b4d075e1521e749c4b9f126
+6186318fda0075b1d03dcb3e66c0d13c7dbd82583575404e29b32e15cf8d7876 out/dropfull10/checks.jsonl
+dropfull10 rejected dropped restore, t19 documents [1, 2] protected draft [(1, 'preserve'), (1, 'preserve')]
+bc77d6127b4da274f12914afdbeff273be64fc1038c2d17e65e6b169d61975da out/dropmin10/checks.jsonl
+dropmin10 rejected dropped restore, t19 documents [1, 2] protected draft [(1, 'preserve'), (1, 'preserve')]
+0bb82f8f8e71d8f7033e6ab67b41b2b8e72862c732005f5acfda30e0c1cf9992 out/dropwork10/workflow.jsonl
+Visit Later t19 kept on failed reopen, removed only on successful Retry. Protected draft before quit [(1, 'unsaved'), (1, 'unsaved'), (1, 'unsaved'), (1, 'unsaved')]
+t24 same address [(1, 'Loaded'), (2, 'Failed'), (3, 'Failed'), (4, 'Loaded')] deferred t20 inactive until selection. Three clean quits.
+5725ea3eba06a2fa8ac440ded8cb1e9ba54a0913aa146622b8e92cb57be398ed out/dropabi10/adapter.jsonl
+Direct open and restore both rejected Could not load the requested page: client error (SendRequest) and each recovered at the same URL.
+Separate status-code control ['HTTP 503'] [[200, 'Recovered']] script error isolation [[1, 0]]
+GLD_TEXTURE_INDEX_2D 6 GStreamer-CRITICAL 0 gst_bus_set_flushing 0
+All four checks passed once.

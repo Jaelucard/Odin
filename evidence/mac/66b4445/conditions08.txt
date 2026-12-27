@@ -1,0 +1,183 @@
+typecheck-media
+Sun Dec 27 20:39:18 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11795.50M  free = 1516.50M  (encrypted)
+System-wide memory free percentage: 54%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  691M    1%   /System/Volumes/Data
+media-full
+Sun Dec 27 20:39:32 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11787.50M  free = 1524.50M  (encrypted)
+System-wide memory free percentage: 52%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  693M    1%   /System/Volumes/Data
+Sun Dec 27 20:40:10 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11787.50M  free = 1524.50M  (encrypted)
+System-wide memory free percentage: 51%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  690M    1%   /System/Volumes/Data
+ordinary08
+Sun Dec 27 20:40:36 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11787.50M  free = 1524.50M  (encrypted)
+System-wide memory free percentage: 52%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  689M    1%   /System/Volumes/Data
+disk08
+Sun Dec 27 20:40:53 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11771.50M  free = 1540.50M  (encrypted)
+System-wide memory free percentage: 50%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+recovery08
+Sun Dec 27 20:40:59 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11771.50M  free = 1540.50M  (encrypted)
+System-wide memory free percentage: 52%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+work08
+Sun Dec 27 20:41:14 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11771.50M  free = 1540.50M  (encrypted)
+System-wide memory free percentage: 53%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+off08-1
+Sun Dec 27 20:43:06 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11763.50M  free = 1548.50M  (encrypted)
+System-wide memory free percentage: 54%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+off08-8
+Sun Dec 27 20:43:23 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11763.50M  free = 1548.50M  (encrypted)
+System-wide memory free percentage: 53%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+off08-24
+Sun Dec 27 20:43:40 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11763.50M  free = 1548.50M  (encrypted)
+System-wide memory free percentage: 49%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:43:48 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11763.50M  free = 1548.50M  (encrypted)
+System-wide memory free percentage: 45%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+minon08-24
+Sun Dec 27 20:44:03 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 46%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:44:10 UTC 2026
+kern.memorystatus_vm_pressure_level: 2
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 45%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:44:15 UTC 2026
+kern.memorystatus_vm_pressure_level: 2
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 33%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:44:23 UTC 2026
+kern.memorystatus_vm_pressure_level: 2
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 45%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:44:25 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 46%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+on08-24
+Sun Dec 27 20:44:29 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 47%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:44:36 UTC 2026
+kern.memorystatus_vm_pressure_level: 2
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 41%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:44:41 UTC 2026
+kern.memorystatus_vm_pressure_level: 2
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 41%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:44:53 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 48%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  689M    1%   /System/Volumes/Data
+Sun Dec 27 20:44:57 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 49%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+on08-38
+Sun Dec 27 20:44:58 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 49%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:45:03 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 35%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:45:09 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 40%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:45:19 UTC 2026
+kern.memorystatus_vm_pressure_level: 2
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 34%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:45:27 UTC 2026
+kern.memorystatus_vm_pressure_level: 2
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 34%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+Sun Dec 27 20:45:32 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 48%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  689M    1%   /System/Volumes/Data
+full08
+Sun Dec 27 20:45:35 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 49%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  689M    1%   /System/Volumes/Data
+min08
+Sun Dec 27 20:45:47 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 50%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+rec08
+Sun Dec 27 20:46:07 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 51%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+minrec08
+Sun Dec 27 20:46:13 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11747.50M  free = 1564.50M  (encrypted)
+System-wide memory free percentage: 51%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+public08
+Sun Dec 27 20:46:19 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11707.50M  free = 1604.50M  (encrypted)
+System-wide memory free percentage: 52%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data
+probe08
+Sun Dec 27 20:47:01 UTC 2026
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 13312.00M  used = 11699.50M  free = 1612.50M  (encrypted)
+System-wide memory free percentage: 51%
+/dev/disk3s5   926Gi   824Gi    66Gi    93%    6.2M  688M    1%   /System/Volumes/Data

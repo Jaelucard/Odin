@@ -1,0 +1,12 @@
+Driver c2c67627508ef5325f262fddd4aacf4b340f8434 with retained app and engine 66b44458cbb5723b1b4d075e1521e749c4b9f126
+6a00e07204f880776542d568bb85803c0af3b7b1875eac6e886936562b4d806c ordinary09.jsonl
+AppKit GET /page/t02?view=map complete restartable False counts through restart and review [1, 1, 1]
+AppKit POST /page/t22 complete restartable False counts through restart and review [1, 1, 1]
+Review in the same fresh tab, original t04 Failed and unmounted, only new request {'GET /page/t22': 1}
+57641f61e7f34e74a6aeccdb696c0b10fc5cf4f82afa7caf3d51b9449d708abc abi09.jsonl
+ABI GET /page/t02?view=map restartable False counts {'GET /page/t03': 1, 'GET /page/t02?view=map': 1}
+ABI POST /page/t22 restartable False counts {'GET /page/t03': 1, 'GET /page/t02?view=map': 1, 'GET /page/t04': 1, 'POST /page/t22': 1}
+ordinary09-c2c6762-01.stderr 328 bytes, GL texture warning 2 GStreamer critical 0
+abi09-c2c6762-01.stderr 0 bytes, GL texture warning 0 GStreamer critical 0
+forms.log 164 bytes, GL texture warning 1 GStreamer critical 0
+Both checks passed once. No timed tests.

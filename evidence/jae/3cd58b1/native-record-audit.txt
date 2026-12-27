@@ -1,0 +1,123 @@
+Read-only checks on Jae of returned Mac evidence.
+reports08.zip 8aa8989f78e0cfebc6987ee1da2e4b2fd8eeb9641c492a08ddb79b65e3d2374e 36 files match
+reports09.zip 634ab6ba91c1dbda9509219d23e50124f3224de0348265bb2d83ae9a3eed8b07 11 files match
+reports10.zip f4c5716a2557c9fdd0efc63632ee29eaa697f926a691db4bde827387fc1347b3 17 files match
+Product 66b44458cbb5723b1b4d075e1521e749c4b9f126 Odin 017f6199cbb7261dde1d4982ec23945f5cf7f0ae9ee6f89dc63597e7661a414a engine 3fe4ca94f8451558942acdebac17d9b929061089b40c9b7a9b5c6ec7e1575e7b recovery 15053c7f0ac7004f9699c3db0682f1445a60f630611cb62488854950e2747f60
+Harness revision c2c67627508ef5325f262fddd4aacf4b340f8434 retained app hashes match
+Harness revision 3cd58b1e40220c22658ecc2c28ca020d6c1df6e7 retained app hashes match
+minon08-24.json minimal-on 72 successes, no deactivated return
+off08-1.json minimal-off 3 successes, no deactivated return
+off08-24.json minimal-off 72 successes, no deactivated return
+off08-8.json minimal-off 24 successes, no deactivated return
+on08-24.json full-on 72 successes, no deactivated return
+on08-38.json full-on 114 successes, no deactivated return
+min08.jsonl six clean cases, hidden progress [('t06', 1), ('t08', 8192), ('t07', 3804)]
+full08.jsonl six clean cases, hidden progress [('t06', 1), ('t08', 8192), ('t07', 3809)]
+rec08.jsonl Odin select failed: HTTP 503 t19 restored in document 2, t01 draft in original document
+minrec08.jsonl Odin select failed: HTTP 503 t19 restored in document 2, t01 draft in original document
+dropfull10.jsonl Odin select failed: Could not load the requested page: client error (SendRequest) t19 restored in document 2, t01 draft in original document
+dropmin10.jsonl Odin select failed: Could not load the requested page: client error (SendRequest) t19 restored in document 2, t01 draft in original document
+work08.jsonl t19 link retained until retry, t24 generations 1-4, only t21/t24 started
+dropwork10.jsonl t19 link retained until retry, t24 generations 1-4, only t21/t24 started
+Matched split08.png 5a380d0aef3899c70ff4be333456a82b72595ddc9014e681925995cc6d5dd92c
+ordinary08.jsonl one GET form, one POST, only one new GET on Return
+ordinary09.jsonl one GET form, one POST, only one new GET on Return
+Native public via retained library 7/8. MDN HTTP 200, DOM matched, one exception.
+disk08.txt 9 passes with controlled rendering
+recovery08.txt 42 passes with controlled rendering
+Separate Jae Chrome headless 213 observations, Balanced before/after
+No timed pairs or memory conclusions in this audit.
+
+Reproduce with Python 3.12 from the repository root using the following standard input.
+from pathlib import Path
+import re, hashlib, json, subprocess, zipfile
+from collections import Counter
+mac=Path('evidence/mac')
+app='66b44458cbb5723b1b4d075e1521e749c4b9f126'
+a,b,c=(mac/s for s in ['66b4445','c2c6762','3cd58b1'])
+def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def rows(path):
+    r=[json.loads(l) for l in path.read_text().splitlines()]
+    assert all(x['revision']==app and x.get('step')!='failure' for x in r)
+    return r
+def step(r,k):return next(x['value'] for x in r if x['step']==k)
+def page(v,i):return next(x for x in v['pages'] if x['id']==i)
+for p,expected in [(a/'reports08.zip','8aa8989f78e0cfebc6987ee1da2e4b2fd8eeb9641c492a08ddb79b65e3d2374e'),
+                   (b/'reports09.zip','634ab6ba91c1dbda9509219d23e50124f3224de0348265bb2d83ae9a3eed8b07'),
+                   (c/'reports10.zip','f4c5716a2557c9fdd0efc63632ee29eaa697f926a691db4bde827387fc1347b3')]:
+    assert sha(p)==expected
+    with zipfile.ZipFile(p) as z:
+        assert z.testzip() is None and all(z.read(n)==(p.parent/n).read_bytes() for n in z.namelist())
+        print(p.name,expected,len(z.namelist()),'files match')
+build=(a/'build08.txt').read_text()
+assert all(sha(a/n) in build for n in ('compile08.log','typecheck08.log'))
+assert 'VERIFIED '+app+' 88 files' in build and 'Odin.app: valid on disk' in build
+exe,lib,recovery=re.findall(r'(?m)^([a-f0-9]{64})  Odin.app/Contents/(?:MacOS|Frameworks)/',build)
+print('Product',app,'Odin',exe,'engine',lib,'recovery',recovery)
+for p in (b/'identity09.txt',c/'identity10.txt'):
+    txt=p.read_text()
+    assert all(item in txt for item in (sha(a/'build08.txt'),app,exe,lib,recovery,'Odin.app: valid on disk'))
+    print(txt.splitlines()[0],'retained app hashes match')
+cases=sorted(a.glob('*.json'))
+total=0
+for p in cases:
+    data=json.loads(p.read_text())
+    assert data['binary_sha256']==exe and data['info']['build']==app and data['status']=='functional-success'
+    n=int(p.stem.split('-')[-1])
+    assert Counter(row['cycle'] for row in data['results'])==Counter({0:n,1:n,2:n})
+    assert all(row['build']==app and row['outcome']=='success' and not any(row[k] for k in
+        ['deactivated','state_failure','protected_failure']) for row in data['results'])
+    total+=len(data['results'])
+    print(p.name,data['variant'],len(data['results']),'successes, no deactivated return')
+assert (len(cases),total)==(6,357)
+for p in (a/'min08.jsonl',a/'full08.jsonl'):
+    r=rows(p)
+    assert {x['case'] for x in r if x['step']=='quit' and x['value']}=={'input','history','recovery','t06','t07','t08'}
+    hidden=[x['value'] for x in r if x['step']=='continued-hidden']
+    assert len(hidden)==3 and all(v['hidden'] and v['hiddenProgress']>0 for v in hidden)
+    print(p.name,'six clean cases, hidden progress',[(v['id'],v['hiddenProgress']) for v in hidden])
+for p in (a/'rec08.jsonl',a/'minrec08.jsonl',c/'dropfull10.jsonl',c/'dropmin10.jsonl'):
+    r=rows(p)
+    assert step(r,'pressure')['chosen']=='t19' and step(r,'pressure')['tabs']['t19']['load']=='unloaded'
+    assert [x['value']['document'] for x in r if x['step']=='ready' and x['value']['id']=='t19']==[1,2]
+    assert [(x['value']['document'],x['value']['draft']) for x in r if x['step']=='input']==[(1,'preserve')]*2
+    err=step(r,'rejected-restore')
+    assert ('SendRequest' if p.parent==c else 'HTTP 503') in err and step(r,'quit')
+    print(p.name,err,'t19 restored in document 2, t01 draft in original document')
+for p,fault in [(a/'work08.jsonl','503'),(c/'dropwork10.jsonl','disconnect')]:
+    r=rows(p)
+    assert step(r,'passed') and sum(x['step']=='quit' and x['value'] for x in r)==3
+    v=[page(step(r,k),'t24') for k in ['before-restart','restart-'+fault,'restart-retry-'+fault,'resumed']]
+    assert len({q['url'] for q in v})==1
+    assert [(q['generation'],q['load']) for q in v]==[(1,'Loaded'),(2,'Failed'),(3,'Failed'),(4,'Loaded')]
+    assert {x['id'] for x in step(r,'resumed-views')}=={'t21','t24'}
+    assert [any(x['url'].endswith('/t19') for x in step(r,k)['links']) for k in
+            ('archived','unconfirmed-content','confirmed-content')]==[True,True,False]
+    print(p.name,'t19 link retained until retry, t24 generations 1-4, only t21/t24 started')
+assert step(rows(a/'work08.jsonl'),'workspace-frame')['sha256']==sha(a/'split08.png')
+print('Matched split08.png',sha(a/'split08.png'))
+for p in (a/'ordinary08.jsonl',b/'ordinary09.jsonl'):
+    r=rows(p)
+    counts=[step(r,k) for k in ['requests-before','requests-after-restart','requests-after']]
+    assert step(r,'passed') and all(x['POST /page/t22']==x['GET /page/t02?view=map']==1 for x in counts)
+    assert counts[2]=={**counts[1],'GET /page/t22':1} and 'GET /page/t22' not in counts[1]
+    review=step(r,'review-opened')
+    new=step(r,'review-prepared')['current']
+    assert new==review['current'] and page(review,new)['load']=='Loaded' and not page(review,'t04')['mounted']
+    print(p.name,'one GET form, one POST, only one new GET on Return')
+public=rows(a/'public08.jsonl')
+assert len(public)==8 and [x['case'] for x in public if x['outcome']!='passed']==['mdn']
+v=next(x['steps'][0]['value'] for x in public if x['case']=='mdn')
+assert v['http']==200 and v['exceptions']==1 and all(v['observed'].values())
+assert all(x['library_sha256']==lib for x in public+rows(b/'abi09.jsonl')+rows(c/'dropabi10.jsonl'))
+print('Native public via retained library 7/8. MDN HTTP 200, DOM matched, one exception.')
+for p in (a/'disk08.txt',a/'recovery08.txt'):
+    count=len(re.findall(r'(?m)^PASS ',p.read_text()))
+    assert count==(9 if 'disk' in p.name else 42)
+    print(p.name,count,'passes with controlled rendering')
+checks=json.loads(Path('evidence/jae/b993f43/chrome-functional.json').read_bytes())['sessions']
+assert [s['tabs'] for s in checks]==[1,8,24,38]
+assert all(s['completed_by_phase']==[s['tabs']]*3 and s['before']==s['after'] and
+    s['before']['memory_saver']=={'state':2,'aggressiveness':1} for s in checks)
+print('Separate Jae Chrome headless 213 observations, Balanced before/after')
+print('No timed pairs or memory conclusions in this audit.')

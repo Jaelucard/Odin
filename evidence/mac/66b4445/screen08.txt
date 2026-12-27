@@ -1,0 +1,2 @@
+defer trials, macOS screen locked
+{'source': 'AC', 'modes': {'lowpowermode': '0'}}

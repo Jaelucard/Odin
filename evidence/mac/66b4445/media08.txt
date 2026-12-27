@@ -1,0 +1,22 @@
+ordinary08 2 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+work08 3 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+disk08 0 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+recovery08 0 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+full08 6 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+min08 6 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+rec08 1 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+minrec08 1 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+off08-1 1 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+off08-8 1 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+off08-24 1 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+minon08-24 1 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+on08-24 1 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+on08-38 1 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+public08 0 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+probe08 0 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+screen08 0 GLD_TEXTURE_INDEX_2D 0 GStreamer-CRITICAL 0 gst_bus_set_flushing 0 GStreamer-WARNING
+All visible diagnostics {'GLD_TEXTURE_INDEX_2D': 25, 'GStreamer-CRITICAL': 0, 'gst_bus_set_flushing': 0, 'GStreamer-WARNING': 0}
+Public adapter captures but does not return remote child stderr. Counts use recorded logs only.
+Memory pressure samples {'1': 26, '2': 7}
+disk08 9 PASS
+recovery08 42 PASS

@@ -1,0 +1,32 @@
+Offline functional replay on Jae. No live browser, timing or memory collection.
+Revision 3cd58b1e40220c22658ecc2c28ca020d6c1df6e7 Python 3.12.13 Workload 1 Freeze 132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797
+
+Raw SHA-256 2ad3580ca64dce2989cc8d8fe1ee4556c6479010ac9380f6b0353f925b3c5bd9
+$ python -m bench verify-smoke evidence/mac/66b4445/off08-1.json --tabs 1 --variant minimal-off --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 1, "build": "66b44458cbb5723b1b4d075e1521e749c4b9f126", "attempts": 3, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 7ba4c2b807c26f109d20ed3f70938fd874eaf6b67fe140a062c2e52e6f3af0d1
+$ python -m bench verify-smoke evidence/mac/66b4445/off08-8.json --tabs 8 --variant minimal-off --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 8, "build": "66b44458cbb5723b1b4d075e1521e749c4b9f126", "attempts": 24, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 85bac6b1311baa4b8c60a8a5c8e307e77acf3c853fb8bac5c49b51f33c4c8caf
+$ python -m bench verify-smoke evidence/mac/66b4445/off08-24.json --tabs 24 --variant minimal-off --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 24, "build": "66b44458cbb5723b1b4d075e1521e749c4b9f126", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 a71e55f5a5087094475c9766311b7e30a39063b9e0e0c5ebbf40684a927cde1e
+$ python -m bench verify-smoke evidence/mac/66b4445/minon08-24.json --tabs 24 --variant minimal-on --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+{"kind": "functional-replay", "variant": "minimal-on", "tabs": 24, "build": "66b44458cbb5723b1b4d075e1521e749c4b9f126", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 3df0bd6eb1287ca5ae7ce4157366d04cf7d92130a4f827ce09a1380eb103c77e
+$ python -m bench verify-smoke evidence/mac/66b4445/on08-24.json --tabs 24 --variant full-on --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+{"kind": "functional-replay", "variant": "full-on", "tabs": 24, "build": "66b44458cbb5723b1b4d075e1521e749c4b9f126", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 12a4ff7ad87bdd7bc26ca17ab62aeb7fa1a38cf80f4dbf26ac06eadf9571b295
+$ python -m bench verify-smoke evidence/mac/66b4445/on08-38.json --tabs 38 --variant full-on --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+{"kind": "functional-replay", "variant": "full-on", "tabs": 38, "build": "66b44458cbb5723b1b4d075e1521e749c4b9f126", "attempts": 114, "deactivated_returns": []}
+exit 0 expected 0
