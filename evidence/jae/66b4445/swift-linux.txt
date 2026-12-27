@@ -1,0 +1,77 @@
+Source 66b44458cbb5723b1b4d075e1521e749c4b9f126
+Jae Docker swift:6.2.3-noble offline
+AppKit sources parsed, no native GUI in this run
+engine/tests/routing.sh, ui/tests/run.sh, checks/recovery.sh, checks/product.sh
+PASS distinct keys, rejected profile, focused input, bounds, JS errors
+PASS hide, unload, failed restore, independent rejection, retry, stale confirmation
+PASS navigation supersession, JS cancellation, unavailable traversal retains input
+PASS overlapping Reload and Back, superseded history command
+PASS refused history reports the actual document and title after open and redirect
+PASS reject input to superseded documents and reconcile retained edits on refused traversal
+PASS retired key, close before completion, close inside event callback
+Swift version 6.2.3 (swift-6.2.3-RELEASE)
+Target: x86_64-unknown-linux-gnu
+PASS benchmark identity, stale events, navigation generations, unload and restore
+PASS 24 tabs, groups, shared pins, split focus, narrow fallback, unlink and close
+PASS 38 tabs, groups, shared pins, split focus, narrow fallback, unlink and close
+PASS split layout across 279 widths and four divider positions
+PASS archive ordering, failed writes, ambiguous recovery, saved metadata and file integrity
+PASS profile boundaries, private simulation, explicit web search and three-day cleanup
+PASS address routing and explicit search encoding
+PASS interrupted recovery, address replacement and same-key retry
+PASS existing saved-page drafts, explicit fresh-key retry and post-load renderer failure
+PASS simulated engine, guarded unload, failure injection and repeatable recovery
+PASS ManagedEngine integration with simulated document evidence and controlled recovery port
+PASS 3320 checks
+PASS reject spoofed fixture origin
+PASS direct release cannot bypass save
+PASS keep override accepted
+PASS visible, Keep loaded and draft all protected
+PASS stop on normal pressure
+PASS recovery is durable BEFORE WebView release
+PASS hidden safe dormant selected
+PASS unload requires engine acknowledgement
+PASS offline retry retains record
+PASS same URL without content retains record
+PASS stale completion discarded
+PASS confirmed retry consumes record
+PASS recovery is durable BEFORE WebView release
+PASS second hidden page released
+PASS mismatched restore never reaches renderer
+PASS old close ignored after refused restore
+PASS close after refused restore retires the original engine generation
+PASS failed filesystem save leaves the live page untouched
+PASS unverified identity blocked
+PASS retired tab identity cannot be reused
+PASS baseline starts with policy off
+PASS refused unsafe mode --bench
+PASS refused unsafe mode --bench
+PASS refused unsafe mode --window
+PASS refused unsafe mode --bench
+PASS refused unsafe mode --policy
+PASS refused unsafe mode --unclassified-pages
+PASS refused unsafe mode --bench
+PASS isolated fixture workflow
+PASS reject accidental profile reuse
+PASS permit explicit restart of matching test profile
+PASS refuse to change recognition on restart
+PASS ordinary pages use isolated workflow storage
+PASS ordinary pages never inherit fixture trust
+PASS allow restart in the original unclassified session
+PASS reject unrelated workflow origin
+PASS reject unrelated workflow origin
+PASS reject unrelated workflow origin
+PASS restart reserves only the selected GET and Keep running GET
+PASS restart durably advances generation
+PASS never replay a submitted form
+PASS deferred shell starts only on explicit selection
+PASS Visit Later requires a synchronized record for the current page and generation
+PASS possible edits prevent automatic reopening of an otherwise repeatable GET
+PASS rehydrate selection and Keep running, keep deferred pages asleep, refuse form replay
+PASS deferred page reserves and starts one restoration on selection
+PASS verified reopen in a fresh tab consumes only its temporary library record
+PASS explicitly submitting a saved address opens a fresh GET and preserves the placeholder
+PASS preserve original GET through redirect, offline quit and interruption after retry dispatch
+PASS edited pending and failed restores retain only their original address
+PASS inactive split peer reserves a generation without changing the durable selection
+exit 0

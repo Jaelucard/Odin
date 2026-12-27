@@ -1,0 +1,1440 @@
+{
+  "kind": "functional-only",
+  "host": "Windows",
+  "python": "3.12.13",
+  "transport": "P2 disposable headless CDP",
+  "sessions": [
+    {
+      "tabs": 1,
+      "freeze_sha256": "132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797",
+      "before": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "after": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "completed_by_phase": [
+        1,
+        1,
+        1
+      ],
+      "checks": 8,
+      "final": {
+        "reads": [
+          {
+            "id": "t01",
+            "state": {
+              "id": "t01",
+              "kind": "draft",
+              "document": 1,
+              "origin": "http://127.0.0.1:54693",
+              "path": "/page/t01",
+              "hidden": false,
+              "status": "Editing",
+              "fault": "",
+              "draft": "Atlas plan",
+              "preview": ""
+            },
+            "deactivated": false
+          }
+        ],
+        "before": [
+          {
+            "id": "t01",
+            "url": "http://127.0.0.1:54693/page/t01",
+            "target_id": "81F0CE44334A9CD1D90419F9DD6B79CB"
+          }
+        ],
+        "after": [
+          {
+            "id": "t01",
+            "url": "http://127.0.0.1:54693/page/t01",
+            "target_id": "81F0CE44334A9CD1D90419F9DD6B79CB"
+          }
+        ]
+      },
+      "last_verified": {
+        "t01": {
+          "id": "t01",
+          "kind": "draft",
+          "document": 1,
+          "origin": "http://127.0.0.1:54693",
+          "path": "/page/t01",
+          "hidden": false,
+          "status": "Editing",
+          "fault": "",
+          "draft": "Atlas plan",
+          "preview": ""
+        }
+      }
+    },
+    {
+      "tabs": 8,
+      "freeze_sha256": "132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797",
+      "before": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "after": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "completed_by_phase": [
+        8,
+        8,
+        8
+      ],
+      "checks": 53,
+      "final": {
+        "reads": [
+          {
+            "id": "t01",
+            "state": {
+              "id": "t01",
+              "kind": "draft",
+              "document": 1,
+              "origin": "http://127.0.0.1:53303",
+              "path": "/page/t01",
+              "hidden": true,
+              "status": "Editing",
+              "fault": "",
+              "draft": "Atlas plan",
+              "preview": ""
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t03",
+            "state": {
+              "id": "t03",
+              "kind": "journal",
+              "document": 1,
+              "origin": "http://127.0.0.1:53303",
+              "path": "/page/t03",
+              "hidden": true,
+              "status": "Ready",
+              "fault": "",
+              "y": 960,
+              "mark": "",
+              "sections": 90
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t05",
+            "state": {
+              "id": "t05",
+              "kind": "retry",
+              "document": 1,
+              "origin": "http://127.0.0.1:53303",
+              "path": "/page/t05",
+              "hidden": false,
+              "status": "Loaded",
+              "fault": "",
+              "code": 200,
+              "result": "Gate 4"
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t06",
+            "state": {
+              "id": "t06",
+              "kind": "timer",
+              "document": 1,
+              "origin": "http://127.0.0.1:53303",
+              "path": "/page/t06",
+              "hidden": true,
+              "status": "Running",
+              "fault": "",
+              "progress": 9,
+              "hiddenProgress": 9
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t07",
+            "state": {
+              "id": "t07",
+              "kind": "media",
+              "document": 1,
+              "origin": "http://127.0.0.1:53303",
+              "path": "/page/t07",
+              "hidden": true,
+              "status": "Playing",
+              "fault": "",
+              "progress": 72431,
+              "hiddenProgress": 72431,
+              "muted": false,
+              "mediaPath": "/silence.wav",
+              "playing": true
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t08",
+            "state": {
+              "id": "t08",
+              "kind": "transfer",
+              "document": 1,
+              "origin": "http://127.0.0.1:53303",
+              "path": "/page/t08",
+              "hidden": true,
+              "status": "Receiving",
+              "fault": "",
+              "progress": 40960,
+              "hiddenProgress": 40960
+            },
+            "deactivated": false
+          }
+        ],
+        "before": [
+          {
+            "id": "t07",
+            "url": "http://127.0.0.1:53303/page/t07",
+            "target_id": "A418720BD69FFF3D55CF0117B57AC339"
+          },
+          {
+            "id": "t03",
+            "url": "http://127.0.0.1:53303/page/t03",
+            "target_id": "0C02B2631B340E350491CF686C65DC4A"
+          },
+          {
+            "id": "t02",
+            "url": "http://127.0.0.1:53303/page/t02",
+            "target_id": "78F856C7C50DE60BEEE2FC38D9F4E177"
+          },
+          {
+            "id": "t01",
+            "url": "http://127.0.0.1:53303/page/t01",
+            "target_id": "713DFC503FA5EE136F54A967D317C86A"
+          },
+          {
+            "id": "t05",
+            "url": "http://127.0.0.1:53303/page/t05",
+            "target_id": "F22972A7F70D44DC87B3232537953EF6"
+          },
+          {
+            "id": "t04",
+            "url": "http://127.0.0.1:53303/page/t04",
+            "target_id": "1D86722688776B9231DFE759C0E31847"
+          },
+          {
+            "id": "t06",
+            "url": "http://127.0.0.1:53303/page/t06",
+            "target_id": "40D404A67CC86EF9C07E51E7A13EE32A"
+          },
+          {
+            "id": "t08",
+            "url": "http://127.0.0.1:53303/page/t08",
+            "target_id": "97D8E8445BF2578548C319E748712DE4"
+          }
+        ],
+        "after": [
+          {
+            "id": "t07",
+            "url": "http://127.0.0.1:53303/page/t07",
+            "target_id": "A418720BD69FFF3D55CF0117B57AC339"
+          },
+          {
+            "id": "t03",
+            "url": "http://127.0.0.1:53303/page/t03",
+            "target_id": "0C02B2631B340E350491CF686C65DC4A"
+          },
+          {
+            "id": "t02",
+            "url": "http://127.0.0.1:53303/page/t02",
+            "target_id": "78F856C7C50DE60BEEE2FC38D9F4E177"
+          },
+          {
+            "id": "t01",
+            "url": "http://127.0.0.1:53303/page/t01",
+            "target_id": "713DFC503FA5EE136F54A967D317C86A"
+          },
+          {
+            "id": "t05",
+            "url": "http://127.0.0.1:53303/page/t05",
+            "target_id": "F22972A7F70D44DC87B3232537953EF6"
+          },
+          {
+            "id": "t04",
+            "url": "http://127.0.0.1:53303/page/t04",
+            "target_id": "1D86722688776B9231DFE759C0E31847"
+          },
+          {
+            "id": "t06",
+            "url": "http://127.0.0.1:53303/page/t06",
+            "target_id": "40D404A67CC86EF9C07E51E7A13EE32A"
+          },
+          {
+            "id": "t08",
+            "url": "http://127.0.0.1:53303/page/t08",
+            "target_id": "97D8E8445BF2578548C319E748712DE4"
+          }
+        ]
+      },
+      "last_verified": {
+        "t01": {
+          "id": "t01",
+          "kind": "draft",
+          "document": 1,
+          "origin": "http://127.0.0.1:53303",
+          "path": "/page/t01",
+          "hidden": false,
+          "status": "Editing",
+          "fault": "",
+          "draft": "Atlas plan",
+          "preview": ""
+        },
+        "t03": {
+          "id": "t03",
+          "kind": "journal",
+          "document": 1,
+          "origin": "http://127.0.0.1:53303",
+          "path": "/page/t03",
+          "hidden": false,
+          "status": "Ready",
+          "fault": "",
+          "y": 960,
+          "mark": "",
+          "sections": 90
+        },
+        "t05": {
+          "id": "t05",
+          "kind": "retry",
+          "document": 1,
+          "origin": "http://127.0.0.1:53303",
+          "path": "/page/t05",
+          "hidden": false,
+          "status": "Loaded",
+          "fault": "",
+          "code": 200,
+          "result": "Gate 4"
+        },
+        "t06": {
+          "id": "t06",
+          "kind": "timer",
+          "document": 1,
+          "origin": "http://127.0.0.1:53303",
+          "path": "/page/t06",
+          "hidden": true,
+          "status": "Running",
+          "fault": "",
+          "progress": 7,
+          "hiddenProgress": 7
+        },
+        "t07": {
+          "id": "t07",
+          "kind": "media",
+          "document": 1,
+          "origin": "http://127.0.0.1:53303",
+          "path": "/page/t07",
+          "hidden": true,
+          "status": "Playing",
+          "fault": "",
+          "progress": 57591,
+          "hiddenProgress": 57591,
+          "muted": false,
+          "mediaPath": "/silence.wav",
+          "playing": true
+        },
+        "t08": {
+          "id": "t08",
+          "kind": "transfer",
+          "document": 1,
+          "origin": "http://127.0.0.1:53303",
+          "path": "/page/t08",
+          "hidden": true,
+          "status": "Receiving",
+          "fault": "",
+          "progress": 32768,
+          "hiddenProgress": 32768
+        }
+      }
+    },
+    {
+      "tabs": 24,
+      "freeze_sha256": "132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797",
+      "before": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "after": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "completed_by_phase": [
+        24,
+        24,
+        24
+      ],
+      "checks": 173,
+      "final": {
+        "reads": [
+          {
+            "id": "t01",
+            "state": {
+              "id": "t01",
+              "kind": "draft",
+              "document": 1,
+              "origin": "http://127.0.0.1:60653",
+              "path": "/page/t01",
+              "hidden": true,
+              "status": "Editing",
+              "fault": "",
+              "draft": "Atlas plan",
+              "preview": ""
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t03",
+            "state": {
+              "id": "t03",
+              "kind": "journal",
+              "document": 1,
+              "origin": "http://127.0.0.1:60653",
+              "path": "/page/t03",
+              "hidden": true,
+              "status": "Ready",
+              "fault": "",
+              "y": 960,
+              "mark": "",
+              "sections": 90
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t06",
+            "state": {
+              "id": "t06",
+              "kind": "timer",
+              "document": 1,
+              "origin": "http://127.0.0.1:60653",
+              "path": "/page/t06",
+              "hidden": true,
+              "status": "Running",
+              "fault": "",
+              "progress": 11,
+              "hiddenProgress": 11
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t07",
+            "state": {
+              "id": "t07",
+              "kind": "media",
+              "document": 1,
+              "origin": "http://127.0.0.1:60653",
+              "path": "/page/t07",
+              "hidden": true,
+              "status": "Playing",
+              "fault": "",
+              "progress": 90746,
+              "hiddenProgress": 90746,
+              "muted": false,
+              "mediaPath": "/silence.wav",
+              "playing": true
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t08",
+            "state": {
+              "id": "t08",
+              "kind": "transfer",
+              "document": 1,
+              "origin": "http://127.0.0.1:60653",
+              "path": "/page/t08",
+              "hidden": true,
+              "status": "Receiving",
+              "fault": "",
+              "progress": 49152,
+              "hiddenProgress": 49152
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t24",
+            "state": {
+              "id": "t24",
+              "kind": "map",
+              "document": 1,
+              "origin": "http://127.0.0.1:60653",
+              "path": "/page/t24",
+              "hidden": false,
+              "status": "Direct",
+              "fault": "",
+              "points": "5,40 95,40"
+            },
+            "deactivated": false
+          }
+        ],
+        "before": [
+          {
+            "id": "t14",
+            "url": "http://127.0.0.1:60653/page/t14",
+            "target_id": "0DA31E64F7E615A72B061F13C0AB7892"
+          },
+          {
+            "id": "t20",
+            "url": "http://127.0.0.1:60653/page/t20",
+            "target_id": "308A5E8E72CAA8F3AA035F4779A78B75"
+          },
+          {
+            "id": "t21",
+            "url": "http://127.0.0.1:60653/page/t21",
+            "target_id": "F81F9A2C7CAA602D155B7B02989BE276"
+          },
+          {
+            "id": "t22",
+            "url": "http://127.0.0.1:60653/page/t22",
+            "target_id": "767AD0B3E63979B2F587419F03D00D0D"
+          },
+          {
+            "id": "t23",
+            "url": "http://127.0.0.1:60653/page/t23",
+            "target_id": "F2EC03FAF87B458D94DB093FBA46517A"
+          },
+          {
+            "id": "t24",
+            "url": "http://127.0.0.1:60653/page/t24",
+            "target_id": "CEB28ACE604DB1170939EEA83FD65D01"
+          },
+          {
+            "id": "t06",
+            "url": "http://127.0.0.1:60653/page/t06",
+            "target_id": "CFAE4DDE2A23AFEDEB624503069CB6BE"
+          },
+          {
+            "id": "t12",
+            "url": "http://127.0.0.1:60653/page/t12",
+            "target_id": "0C9DBD21E1727CE0EA77BBA364F3A1A9"
+          },
+          {
+            "id": "t10",
+            "url": "http://127.0.0.1:60653/page/t10",
+            "target_id": "2A34CBC370C3A2889D9B10A05FB001F3"
+          },
+          {
+            "id": "t19",
+            "url": "http://127.0.0.1:60653/page/t19",
+            "target_id": "9F348C025D5662BC6A6D4553DDA19CFB"
+          },
+          {
+            "id": "t07",
+            "url": "http://127.0.0.1:60653/page/t07",
+            "target_id": "70B29E6D25E9BCDA9D443DA0821B8725"
+          },
+          {
+            "id": "t03",
+            "url": "http://127.0.0.1:60653/page/t03",
+            "target_id": "2E7656017B22483893863C3C0876AC46"
+          },
+          {
+            "id": "t02",
+            "url": "http://127.0.0.1:60653/page/t02",
+            "target_id": "FF5AF2A08BEE2498A6A143E1504DC911"
+          },
+          {
+            "id": "t01",
+            "url": "http://127.0.0.1:60653/page/t01",
+            "target_id": "32F99920016099FF85EBDACD29DE37A7"
+          },
+          {
+            "id": "t05",
+            "url": "http://127.0.0.1:60653/page/t05",
+            "target_id": "F851AD27E0A05E3848FD4B1F0E15D8CD"
+          },
+          {
+            "id": "t04",
+            "url": "http://127.0.0.1:60653/page/t04",
+            "target_id": "E1A3898923EDD73BC2203034A9F2AB14"
+          },
+          {
+            "id": "t15",
+            "url": "http://127.0.0.1:60653/page/t15",
+            "target_id": "E0D3650FC479B03B384805AA982FE94E"
+          },
+          {
+            "id": "t09",
+            "url": "http://127.0.0.1:60653/page/t09",
+            "target_id": "24A46AAD2C3EFDCDB2D008A8AE6FA39D"
+          },
+          {
+            "id": "t11",
+            "url": "http://127.0.0.1:60653/page/t11",
+            "target_id": "4BBDAE254F1C586138ACD73AFEB7E41D"
+          },
+          {
+            "id": "t16",
+            "url": "http://127.0.0.1:60653/page/t16",
+            "target_id": "4F744106D34E1185B8F7EBBF8FF06E84"
+          },
+          {
+            "id": "t17",
+            "url": "http://127.0.0.1:60653/page/t17",
+            "target_id": "B5A00F2A936561E10A74D8D08EB774CD"
+          },
+          {
+            "id": "t08",
+            "url": "http://127.0.0.1:60653/page/t08",
+            "target_id": "8063721F1F5903482AD16189BD6E0029"
+          },
+          {
+            "id": "t18",
+            "url": "http://127.0.0.1:60653/page/t18",
+            "target_id": "C7D1EDD15EE374D0C909C78C6E36CB85"
+          },
+          {
+            "id": "t13",
+            "url": "http://127.0.0.1:60653/page/t13",
+            "target_id": "84CE3AD5824FDC0F03A6C168A22E5CB1"
+          }
+        ],
+        "after": [
+          {
+            "id": "t14",
+            "url": "http://127.0.0.1:60653/page/t14",
+            "target_id": "0DA31E64F7E615A72B061F13C0AB7892"
+          },
+          {
+            "id": "t20",
+            "url": "http://127.0.0.1:60653/page/t20",
+            "target_id": "308A5E8E72CAA8F3AA035F4779A78B75"
+          },
+          {
+            "id": "t21",
+            "url": "http://127.0.0.1:60653/page/t21",
+            "target_id": "F81F9A2C7CAA602D155B7B02989BE276"
+          },
+          {
+            "id": "t22",
+            "url": "http://127.0.0.1:60653/page/t22",
+            "target_id": "767AD0B3E63979B2F587419F03D00D0D"
+          },
+          {
+            "id": "t23",
+            "url": "http://127.0.0.1:60653/page/t23",
+            "target_id": "F2EC03FAF87B458D94DB093FBA46517A"
+          },
+          {
+            "id": "t24",
+            "url": "http://127.0.0.1:60653/page/t24",
+            "target_id": "CEB28ACE604DB1170939EEA83FD65D01"
+          },
+          {
+            "id": "t06",
+            "url": "http://127.0.0.1:60653/page/t06",
+            "target_id": "CFAE4DDE2A23AFEDEB624503069CB6BE"
+          },
+          {
+            "id": "t12",
+            "url": "http://127.0.0.1:60653/page/t12",
+            "target_id": "0C9DBD21E1727CE0EA77BBA364F3A1A9"
+          },
+          {
+            "id": "t10",
+            "url": "http://127.0.0.1:60653/page/t10",
+            "target_id": "2A34CBC370C3A2889D9B10A05FB001F3"
+          },
+          {
+            "id": "t19",
+            "url": "http://127.0.0.1:60653/page/t19",
+            "target_id": "9F348C025D5662BC6A6D4553DDA19CFB"
+          },
+          {
+            "id": "t07",
+            "url": "http://127.0.0.1:60653/page/t07",
+            "target_id": "70B29E6D25E9BCDA9D443DA0821B8725"
+          },
+          {
+            "id": "t03",
+            "url": "http://127.0.0.1:60653/page/t03",
+            "target_id": "2E7656017B22483893863C3C0876AC46"
+          },
+          {
+            "id": "t02",
+            "url": "http://127.0.0.1:60653/page/t02",
+            "target_id": "FF5AF2A08BEE2498A6A143E1504DC911"
+          },
+          {
+            "id": "t01",
+            "url": "http://127.0.0.1:60653/page/t01",
+            "target_id": "32F99920016099FF85EBDACD29DE37A7"
+          },
+          {
+            "id": "t05",
+            "url": "http://127.0.0.1:60653/page/t05",
+            "target_id": "F851AD27E0A05E3848FD4B1F0E15D8CD"
+          },
+          {
+            "id": "t04",
+            "url": "http://127.0.0.1:60653/page/t04",
+            "target_id": "E1A3898923EDD73BC2203034A9F2AB14"
+          },
+          {
+            "id": "t15",
+            "url": "http://127.0.0.1:60653/page/t15",
+            "target_id": "E0D3650FC479B03B384805AA982FE94E"
+          },
+          {
+            "id": "t09",
+            "url": "http://127.0.0.1:60653/page/t09",
+            "target_id": "24A46AAD2C3EFDCDB2D008A8AE6FA39D"
+          },
+          {
+            "id": "t11",
+            "url": "http://127.0.0.1:60653/page/t11",
+            "target_id": "4BBDAE254F1C586138ACD73AFEB7E41D"
+          },
+          {
+            "id": "t16",
+            "url": "http://127.0.0.1:60653/page/t16",
+            "target_id": "4F744106D34E1185B8F7EBBF8FF06E84"
+          },
+          {
+            "id": "t17",
+            "url": "http://127.0.0.1:60653/page/t17",
+            "target_id": "B5A00F2A936561E10A74D8D08EB774CD"
+          },
+          {
+            "id": "t08",
+            "url": "http://127.0.0.1:60653/page/t08",
+            "target_id": "8063721F1F5903482AD16189BD6E0029"
+          },
+          {
+            "id": "t18",
+            "url": "http://127.0.0.1:60653/page/t18",
+            "target_id": "C7D1EDD15EE374D0C909C78C6E36CB85"
+          },
+          {
+            "id": "t13",
+            "url": "http://127.0.0.1:60653/page/t13",
+            "target_id": "84CE3AD5824FDC0F03A6C168A22E5CB1"
+          }
+        ]
+      },
+      "last_verified": {
+        "t01": {
+          "id": "t01",
+          "kind": "draft",
+          "document": 1,
+          "origin": "http://127.0.0.1:60653",
+          "path": "/page/t01",
+          "hidden": false,
+          "status": "Editing",
+          "fault": "",
+          "draft": "Atlas plan",
+          "preview": ""
+        },
+        "t03": {
+          "id": "t03",
+          "kind": "journal",
+          "document": 1,
+          "origin": "http://127.0.0.1:60653",
+          "path": "/page/t03",
+          "hidden": false,
+          "status": "Ready",
+          "fault": "",
+          "y": 960,
+          "mark": "",
+          "sections": 90
+        },
+        "t06": {
+          "id": "t06",
+          "kind": "timer",
+          "document": 1,
+          "origin": "http://127.0.0.1:60653",
+          "path": "/page/t06",
+          "hidden": true,
+          "status": "Running",
+          "fault": "",
+          "progress": 9,
+          "hiddenProgress": 9
+        },
+        "t07": {
+          "id": "t07",
+          "kind": "media",
+          "document": 1,
+          "origin": "http://127.0.0.1:60653",
+          "path": "/page/t07",
+          "hidden": true,
+          "status": "Playing",
+          "fault": "",
+          "progress": 69008,
+          "hiddenProgress": 69008,
+          "muted": false,
+          "mediaPath": "/silence.wav",
+          "playing": true
+        },
+        "t08": {
+          "id": "t08",
+          "kind": "transfer",
+          "document": 1,
+          "origin": "http://127.0.0.1:60653",
+          "path": "/page/t08",
+          "hidden": true,
+          "status": "Receiving",
+          "fault": "",
+          "progress": 40960,
+          "hiddenProgress": 40960
+        },
+        "t24": {
+          "id": "t24",
+          "kind": "map",
+          "document": 1,
+          "origin": "http://127.0.0.1:60653",
+          "path": "/page/t24",
+          "hidden": false,
+          "status": "Direct",
+          "fault": "",
+          "points": "5,40 95,40"
+        }
+      }
+    },
+    {
+      "tabs": 38,
+      "freeze_sha256": "132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797",
+      "before": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "after": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "completed_by_phase": [
+        38,
+        38,
+        38
+      ],
+      "checks": 279,
+      "final": {
+        "reads": [
+          {
+            "id": "t01",
+            "state": {
+              "id": "t01",
+              "kind": "draft",
+              "document": 1,
+              "origin": "http://127.0.0.1:49943",
+              "path": "/page/t01",
+              "hidden": true,
+              "status": "Editing",
+              "fault": "",
+              "draft": "Atlas plan",
+              "preview": ""
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t03",
+            "state": {
+              "id": "t03",
+              "kind": "journal",
+              "document": 1,
+              "origin": "http://127.0.0.1:49943",
+              "path": "/page/t03",
+              "hidden": true,
+              "status": "Ready",
+              "fault": "",
+              "y": 960,
+              "mark": "",
+              "sections": 90
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t06",
+            "state": {
+              "id": "t06",
+              "kind": "timer",
+              "document": 1,
+              "origin": "http://127.0.0.1:49943",
+              "path": "/page/t06",
+              "hidden": true,
+              "status": "Running",
+              "fault": "",
+              "progress": 13,
+              "hiddenProgress": 13
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t07",
+            "state": {
+              "id": "t07",
+              "kind": "media",
+              "document": 1,
+              "origin": "http://127.0.0.1:49943",
+              "path": "/page/t07",
+              "hidden": true,
+              "status": "Playing",
+              "fault": "",
+              "progress": 103210,
+              "hiddenProgress": 103210,
+              "muted": false,
+              "mediaPath": "/silence.wav",
+              "playing": true
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t08",
+            "state": {
+              "id": "t08",
+              "kind": "transfer",
+              "document": 1,
+              "origin": "http://127.0.0.1:49943",
+              "path": "/page/t08",
+              "hidden": true,
+              "status": "Receiving",
+              "fault": "",
+              "progress": 53248,
+              "hiddenProgress": 53248
+            },
+            "deactivated": false
+          },
+          {
+            "id": "t38",
+            "state": {
+              "id": "t38",
+              "kind": "sort",
+              "document": 1,
+              "origin": "http://127.0.0.1:49943",
+              "path": "/page/t38",
+              "hidden": false,
+              "status": "Ready",
+              "fault": "",
+              "items": "Wolf,Elk,Fox,Bear",
+              "query": ""
+            },
+            "deactivated": false
+          }
+        ],
+        "before": [
+          {
+            "id": "t15",
+            "url": "http://127.0.0.1:49943/page/t15",
+            "target_id": "137EEB5DAAB22C6E5C75ACD2E9BDD6C7"
+          },
+          {
+            "id": "t06",
+            "url": "http://127.0.0.1:49943/page/t06",
+            "target_id": "1642C31679C599587E42CEE490DD71D1"
+          },
+          {
+            "id": "t22",
+            "url": "http://127.0.0.1:49943/page/t22",
+            "target_id": "EC291608263315CFBAC138B36C57D12F"
+          },
+          {
+            "id": "t34",
+            "url": "http://127.0.0.1:49943/page/t34",
+            "target_id": "E7E6F90AE245A5EF216CE2A23E8DCE22"
+          },
+          {
+            "id": "t02",
+            "url": "http://127.0.0.1:49943/page/t02",
+            "target_id": "993D51A6060400E3130EE8824DB7339B"
+          },
+          {
+            "id": "t12",
+            "url": "http://127.0.0.1:49943/page/t12",
+            "target_id": "3D2C369A830B8F5054E258929E5FF86F"
+          },
+          {
+            "id": "t10",
+            "url": "http://127.0.0.1:49943/page/t10",
+            "target_id": "1F6B45F115B474F8746436B0B0CF5150"
+          },
+          {
+            "id": "t19",
+            "url": "http://127.0.0.1:49943/page/t19",
+            "target_id": "08AA6B3100CF704455A65D9D70881CF1"
+          },
+          {
+            "id": "t23",
+            "url": "http://127.0.0.1:49943/page/t23",
+            "target_id": "ADBAB21C4376FCABE87E369C8749A560"
+          },
+          {
+            "id": "t24",
+            "url": "http://127.0.0.1:49943/page/t24",
+            "target_id": "A81FC724E54E93379F3F6136F99BCC75"
+          },
+          {
+            "id": "t38",
+            "url": "http://127.0.0.1:49943/page/t38",
+            "target_id": "123985729AF2CA5EA02F7CE5F8241D3B"
+          },
+          {
+            "id": "t01",
+            "url": "http://127.0.0.1:49943/page/t01",
+            "target_id": "4FDB9168A35781D59B1920CD67C57EF5"
+          },
+          {
+            "id": "t32",
+            "url": "http://127.0.0.1:49943/page/t32",
+            "target_id": "BD41C4E88E5600F089A82757BF1962E4"
+          },
+          {
+            "id": "t11",
+            "url": "http://127.0.0.1:49943/page/t11",
+            "target_id": "0EF981CDA0611CA35E4788EE025D82C5"
+          },
+          {
+            "id": "t20",
+            "url": "http://127.0.0.1:49943/page/t20",
+            "target_id": "935BA6FC180AC59CE28E5CA36C87AA58"
+          },
+          {
+            "id": "t13",
+            "url": "http://127.0.0.1:49943/page/t13",
+            "target_id": "698BE88402EBD10821269ED3966AB2F6"
+          },
+          {
+            "id": "t08",
+            "url": "http://127.0.0.1:49943/page/t08",
+            "target_id": "6E89C3244B9BA540D8C70FCCE1A9033C"
+          },
+          {
+            "id": "t29",
+            "url": "http://127.0.0.1:49943/page/t29",
+            "target_id": "60DD754E31A73691764111B536DC317B"
+          },
+          {
+            "id": "t36",
+            "url": "http://127.0.0.1:49943/page/t36",
+            "target_id": "E93C72072D381618A0E326E6486DAAB7"
+          },
+          {
+            "id": "t18",
+            "url": "http://127.0.0.1:49943/page/t18",
+            "target_id": "253F79D5E2AC41B5915582D4C6A3A0E2"
+          },
+          {
+            "id": "t04",
+            "url": "http://127.0.0.1:49943/page/t04",
+            "target_id": "D3300C1B05AF06E27AC8A4D1D207E38F"
+          },
+          {
+            "id": "t25",
+            "url": "http://127.0.0.1:49943/page/t25",
+            "target_id": "4E9C6C2161AB26009F0CCB01BC58F7F6"
+          },
+          {
+            "id": "t26",
+            "url": "http://127.0.0.1:49943/page/t26",
+            "target_id": "2DF5D9A3F9544D458EA09AB04BB08FA2"
+          },
+          {
+            "id": "t27",
+            "url": "http://127.0.0.1:49943/page/t27",
+            "target_id": "52CFD14A65D7F4BD90E935DBA4941991"
+          },
+          {
+            "id": "t37",
+            "url": "http://127.0.0.1:49943/page/t37",
+            "target_id": "E3308DE21C81B1A6A1478DF0640C0933"
+          },
+          {
+            "id": "t07",
+            "url": "http://127.0.0.1:49943/page/t07",
+            "target_id": "0980C595B8127C01FD444998CD8E8EF6"
+          },
+          {
+            "id": "t28",
+            "url": "http://127.0.0.1:49943/page/t28",
+            "target_id": "6075EE61F60C752AA38366B23EA39B0D"
+          },
+          {
+            "id": "t03",
+            "url": "http://127.0.0.1:49943/page/t03",
+            "target_id": "6E61EDB760AB946E6F7FB0E98161A36B"
+          },
+          {
+            "id": "t31",
+            "url": "http://127.0.0.1:49943/page/t31",
+            "target_id": "7F2F37C0A30FDEBF889DE76ED15CC603"
+          },
+          {
+            "id": "t17",
+            "url": "http://127.0.0.1:49943/page/t17",
+            "target_id": "0EC13CE1392146911EDC99CA4EEBDB17"
+          },
+          {
+            "id": "t05",
+            "url": "http://127.0.0.1:49943/page/t05",
+            "target_id": "B36856BEF2C74064D88B1A590CD05262"
+          },
+          {
+            "id": "t16",
+            "url": "http://127.0.0.1:49943/page/t16",
+            "target_id": "B0EC379CB5A31843BA08E5018C1C3227"
+          },
+          {
+            "id": "t09",
+            "url": "http://127.0.0.1:49943/page/t09",
+            "target_id": "3460B01E3F42057E53D6767518EFDB98"
+          },
+          {
+            "id": "t30",
+            "url": "http://127.0.0.1:49943/page/t30",
+            "target_id": "6C0D2AD105E55C3DE658D78C18E96E4E"
+          },
+          {
+            "id": "t33",
+            "url": "http://127.0.0.1:49943/page/t33",
+            "target_id": "350D6DB6EFA3904B8589942A1B021B5B"
+          },
+          {
+            "id": "t35",
+            "url": "http://127.0.0.1:49943/page/t35",
+            "target_id": "D36688783E4264B2A6C9442805AE403F"
+          },
+          {
+            "id": "t21",
+            "url": "http://127.0.0.1:49943/page/t21",
+            "target_id": "CD31F5CF4D5538C88A105FDBCE2EFC0B"
+          },
+          {
+            "id": "t14",
+            "url": "http://127.0.0.1:49943/page/t14",
+            "target_id": "FE2F2F4C4F36E86548C24E19CFF7637F"
+          }
+        ],
+        "after": [
+          {
+            "id": "t15",
+            "url": "http://127.0.0.1:49943/page/t15",
+            "target_id": "137EEB5DAAB22C6E5C75ACD2E9BDD6C7"
+          },
+          {
+            "id": "t06",
+            "url": "http://127.0.0.1:49943/page/t06",
+            "target_id": "1642C31679C599587E42CEE490DD71D1"
+          },
+          {
+            "id": "t22",
+            "url": "http://127.0.0.1:49943/page/t22",
+            "target_id": "EC291608263315CFBAC138B36C57D12F"
+          },
+          {
+            "id": "t34",
+            "url": "http://127.0.0.1:49943/page/t34",
+            "target_id": "E7E6F90AE245A5EF216CE2A23E8DCE22"
+          },
+          {
+            "id": "t02",
+            "url": "http://127.0.0.1:49943/page/t02",
+            "target_id": "993D51A6060400E3130EE8824DB7339B"
+          },
+          {
+            "id": "t12",
+            "url": "http://127.0.0.1:49943/page/t12",
+            "target_id": "3D2C369A830B8F5054E258929E5FF86F"
+          },
+          {
+            "id": "t10",
+            "url": "http://127.0.0.1:49943/page/t10",
+            "target_id": "1F6B45F115B474F8746436B0B0CF5150"
+          },
+          {
+            "id": "t19",
+            "url": "http://127.0.0.1:49943/page/t19",
+            "target_id": "08AA6B3100CF704455A65D9D70881CF1"
+          },
+          {
+            "id": "t23",
+            "url": "http://127.0.0.1:49943/page/t23",
+            "target_id": "ADBAB21C4376FCABE87E369C8749A560"
+          },
+          {
+            "id": "t24",
+            "url": "http://127.0.0.1:49943/page/t24",
+            "target_id": "A81FC724E54E93379F3F6136F99BCC75"
+          },
+          {
+            "id": "t38",
+            "url": "http://127.0.0.1:49943/page/t38",
+            "target_id": "123985729AF2CA5EA02F7CE5F8241D3B"
+          },
+          {
+            "id": "t01",
+            "url": "http://127.0.0.1:49943/page/t01",
+            "target_id": "4FDB9168A35781D59B1920CD67C57EF5"
+          },
+          {
+            "id": "t32",
+            "url": "http://127.0.0.1:49943/page/t32",
+            "target_id": "BD41C4E88E5600F089A82757BF1962E4"
+          },
+          {
+            "id": "t11",
+            "url": "http://127.0.0.1:49943/page/t11",
+            "target_id": "0EF981CDA0611CA35E4788EE025D82C5"
+          },
+          {
+            "id": "t20",
+            "url": "http://127.0.0.1:49943/page/t20",
+            "target_id": "935BA6FC180AC59CE28E5CA36C87AA58"
+          },
+          {
+            "id": "t13",
+            "url": "http://127.0.0.1:49943/page/t13",
+            "target_id": "698BE88402EBD10821269ED3966AB2F6"
+          },
+          {
+            "id": "t08",
+            "url": "http://127.0.0.1:49943/page/t08",
+            "target_id": "6E89C3244B9BA540D8C70FCCE1A9033C"
+          },
+          {
+            "id": "t29",
+            "url": "http://127.0.0.1:49943/page/t29",
+            "target_id": "60DD754E31A73691764111B536DC317B"
+          },
+          {
+            "id": "t36",
+            "url": "http://127.0.0.1:49943/page/t36",
+            "target_id": "E93C72072D381618A0E326E6486DAAB7"
+          },
+          {
+            "id": "t18",
+            "url": "http://127.0.0.1:49943/page/t18",
+            "target_id": "253F79D5E2AC41B5915582D4C6A3A0E2"
+          },
+          {
+            "id": "t04",
+            "url": "http://127.0.0.1:49943/page/t04",
+            "target_id": "D3300C1B05AF06E27AC8A4D1D207E38F"
+          },
+          {
+            "id": "t25",
+            "url": "http://127.0.0.1:49943/page/t25",
+            "target_id": "4E9C6C2161AB26009F0CCB01BC58F7F6"
+          },
+          {
+            "id": "t26",
+            "url": "http://127.0.0.1:49943/page/t26",
+            "target_id": "2DF5D9A3F9544D458EA09AB04BB08FA2"
+          },
+          {
+            "id": "t27",
+            "url": "http://127.0.0.1:49943/page/t27",
+            "target_id": "52CFD14A65D7F4BD90E935DBA4941991"
+          },
+          {
+            "id": "t37",
+            "url": "http://127.0.0.1:49943/page/t37",
+            "target_id": "E3308DE21C81B1A6A1478DF0640C0933"
+          },
+          {
+            "id": "t07",
+            "url": "http://127.0.0.1:49943/page/t07",
+            "target_id": "0980C595B8127C01FD444998CD8E8EF6"
+          },
+          {
+            "id": "t28",
+            "url": "http://127.0.0.1:49943/page/t28",
+            "target_id": "6075EE61F60C752AA38366B23EA39B0D"
+          },
+          {
+            "id": "t03",
+            "url": "http://127.0.0.1:49943/page/t03",
+            "target_id": "6E61EDB760AB946E6F7FB0E98161A36B"
+          },
+          {
+            "id": "t31",
+            "url": "http://127.0.0.1:49943/page/t31",
+            "target_id": "7F2F37C0A30FDEBF889DE76ED15CC603"
+          },
+          {
+            "id": "t17",
+            "url": "http://127.0.0.1:49943/page/t17",
+            "target_id": "0EC13CE1392146911EDC99CA4EEBDB17"
+          },
+          {
+            "id": "t05",
+            "url": "http://127.0.0.1:49943/page/t05",
+            "target_id": "B36856BEF2C74064D88B1A590CD05262"
+          },
+          {
+            "id": "t16",
+            "url": "http://127.0.0.1:49943/page/t16",
+            "target_id": "B0EC379CB5A31843BA08E5018C1C3227"
+          },
+          {
+            "id": "t09",
+            "url": "http://127.0.0.1:49943/page/t09",
+            "target_id": "3460B01E3F42057E53D6767518EFDB98"
+          },
+          {
+            "id": "t30",
+            "url": "http://127.0.0.1:49943/page/t30",
+            "target_id": "6C0D2AD105E55C3DE658D78C18E96E4E"
+          },
+          {
+            "id": "t33",
+            "url": "http://127.0.0.1:49943/page/t33",
+            "target_id": "350D6DB6EFA3904B8589942A1B021B5B"
+          },
+          {
+            "id": "t35",
+            "url": "http://127.0.0.1:49943/page/t35",
+            "target_id": "D36688783E4264B2A6C9442805AE403F"
+          },
+          {
+            "id": "t21",
+            "url": "http://127.0.0.1:49943/page/t21",
+            "target_id": "CD31F5CF4D5538C88A105FDBCE2EFC0B"
+          },
+          {
+            "id": "t14",
+            "url": "http://127.0.0.1:49943/page/t14",
+            "target_id": "FE2F2F4C4F36E86548C24E19CFF7637F"
+          }
+        ]
+      },
+      "last_verified": {
+        "t01": {
+          "id": "t01",
+          "kind": "draft",
+          "document": 1,
+          "origin": "http://127.0.0.1:49943",
+          "path": "/page/t01",
+          "hidden": false,
+          "status": "Editing",
+          "fault": "",
+          "draft": "Atlas plan",
+          "preview": ""
+        },
+        "t03": {
+          "id": "t03",
+          "kind": "journal",
+          "document": 1,
+          "origin": "http://127.0.0.1:49943",
+          "path": "/page/t03",
+          "hidden": false,
+          "status": "Ready",
+          "fault": "",
+          "y": 960,
+          "mark": "",
+          "sections": 90
+        },
+        "t06": {
+          "id": "t06",
+          "kind": "timer",
+          "document": 1,
+          "origin": "http://127.0.0.1:49943",
+          "path": "/page/t06",
+          "hidden": true,
+          "status": "Running",
+          "fault": "",
+          "progress": 10,
+          "hiddenProgress": 10
+        },
+        "t07": {
+          "id": "t07",
+          "kind": "media",
+          "document": 1,
+          "origin": "http://127.0.0.1:49943",
+          "path": "/page/t07",
+          "hidden": true,
+          "status": "Playing",
+          "fault": "",
+          "progress": 82023,
+          "hiddenProgress": 82023,
+          "muted": false,
+          "mediaPath": "/silence.wav",
+          "playing": true
+        },
+        "t08": {
+          "id": "t08",
+          "kind": "transfer",
+          "document": 1,
+          "origin": "http://127.0.0.1:49943",
+          "path": "/page/t08",
+          "hidden": true,
+          "status": "Receiving",
+          "fault": "",
+          "progress": 40960,
+          "hiddenProgress": 40960
+        },
+        "t38": {
+          "id": "t38",
+          "kind": "sort",
+          "document": 1,
+          "origin": "http://127.0.0.1:49943",
+          "path": "/page/t38",
+          "hidden": false,
+          "status": "Ready",
+          "fault": "",
+          "items": "Wolf,Elk,Fox,Bear",
+          "query": ""
+        }
+      }
+    }
+  ]
+}

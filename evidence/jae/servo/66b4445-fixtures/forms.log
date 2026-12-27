@@ -1,0 +1,19 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/src/checks/adapter.py", line 88, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/src/checks/adapter.py", line 47, in main
+    single(library, args.single, remote)
+  File "/src/checks/adapter.py", line 26, in single
+    exercise(runtime, name, record)
+  File "/src/checks/servo_api.py", line 192, in exercise
+    result = runtime.evaluate(view, "JSON.stringify([location.href,document.readyState])")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/src/checks/servo_api.py", line 119, in evaluate
+    return self.wait(page, self.seq, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/src/checks/servo_api.py", line 96, in wait
+    raise RuntimeError((event.detail or b"page failed").decode())
+RuntimeError: Document changed during JavaScript evaluation

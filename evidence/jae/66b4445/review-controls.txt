@@ -1,0 +1,80 @@
+Read-only regression comparison on Jae. No live applications or measurements.
+Functional uses copies of an unchanged 24-tab Mac trace. Simulated uses five paired trials,
+the frozen action observations from Windows, synthetic clocks and process data.
+Python source 5ee011acefb55fd82ef92f896d532a3e06830889
+Mac observations evidence/mac/16be0dc/on06-24.json 66d59e04307a0e80264e019f5d155b92b7fc33cfea799ce98f2d57cbdc96facc
+Workload 132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797
+functional unmodified => accepted
+functional t01 draft before review => accepted
+functional t03 scroll before mark => accepted
+functional t09 restored without new document => accepted
+functional elapsed_ms in functional => accepted
+functional scheduled_ms in functional => accepted
+functional final timestamp in functional => accepted
+simulated unmodified => accepted
+simulated t01 draft before review => accepted
+simulated t03 scroll before mark => accepted
+simulated t09 restored without new document => accepted
+simulated functional kind on timed trial => accepted
+
+Python source 66b44458cbb5723b1b4d075e1521e749c4b9f126
+Mac observations evidence/mac/16be0dc/on06-24.json 66d59e04307a0e80264e019f5d155b92b7fc33cfea799ce98f2d57cbdc96facc
+Workload 132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797
+functional unmodified => accepted
+functional t01 draft before review => rejected t01 read: protected draft changed before first action
+functional t03 scroll before mark => rejected t03 read: protected y changed before first action
+functional t09 restored without new document => rejected t09 read: claimed deactivation without a fresh document
+functional elapsed_ms in functional => rejected mixed evidence in functional run
+functional scheduled_ms in functional => rejected mixed evidence in functional run
+functional final timestamp in functional => rejected mixed evidence in functional run
+simulated unmodified => accepted
+simulated t01 draft before review => rejected 10 trials, trial-01.json t01 read: protected draft changed before first action
+simulated t03 scroll before mark => rejected 10 trials, trial-01.json t03 read: protected y changed before first action
+simulated t09 restored without new document => rejected 5 trials, trial-02.json t09 read: claimed deactivation without a fresh document
+simulated functional kind on timed trial => rejected 5 trials, trial-02.json unexpected trial kind or mixed evidence
+
+Reproduce with python -B - from the indicated checkout and the following standard input.
+import json, subprocess, io, runpy, hashlib
+from pathlib import Path
+from contextlib import redirect_stdout
+from copy import deepcopy
+from bench.validate import validate_smoke
+from bench.report import compare
+from bench.protocol import Workload
+p=Path("evidence/mac/16be0dc/on06-24.json")
+original=json.loads(p.read_bytes())
+print("Python source",subprocess.check_output(["git","rev-parse","HEAD"]).decode().strip())
+print("Mac observations",p.as_posix(),hashlib.sha256(p.read_bytes()).hexdigest())
+with redirect_stdout(io.StringIO()):
+    source=runpy.run_path("evidence/jae/reviews/BenchReview.py")
+w=source["w"]
+print("Workload",w.fingerprint)
+cases={
+    "unmodified":lambda d:None,
+    "t01 draft before review":lambda d:d["results"][24]["steps"][0]["state"].update(draft=""),
+    "t03 scroll before mark":lambda d:d["results"][26]["steps"][0]["state"].update(y=0),
+    "t09 restored without new document":lambda d:d["results"][32].update(deactivated=True),
+}
+for mode in ("functional","simulated"):
+    if mode=="functional":
+        extra={"elapsed_ms in functional":lambda d:d["results"][24]["steps"][1].update(elapsed_ms=5001),
+               "scheduled_ms in functional":lambda d:d["results"][24].update(scheduled_ms=0),
+               "final timestamp in functional":lambda d:d["final"].update(started_ns=10,finished_ns=1)}
+    else:
+        extra={"functional kind on timed trial":lambda d:d.update(kind="functional-only")}
+    for label,change in {**cases,**extra}.items():
+        if mode=="functional":
+            data=deepcopy(original)
+            change(data)
+            try:validate_smoke(data,w,"full-on",original["info"]["build"])
+            except ValueError as error:outcome="rejected "+str(error)
+            else:outcome="accepted"
+        else:
+            trials=deepcopy(source["samples"])
+            assert len(trials)==10
+            for trial in trials:
+                if trial["variant"]=="full-on":change(trial)
+            result=compare(source["run"],w,trials)
+            outcome="accepted" if result["status"]=="pass" else "rejected "+str(len(result["errors"]))+" trials, "+result["errors"][0]
+        print(mode,label,"=>",outcome)
+print()
