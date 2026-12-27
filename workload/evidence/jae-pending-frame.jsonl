@@ -1,0 +1,3 @@
+{"case":"pending","chrome":"Chrome/159.0.8154.60","observed":{"document":"interactive","heading":"Interactive","expanded":"false","visible":false},"load_event":false}
+{"case":"toggle","chrome":"Chrome/159.0.8154.60","observed":{"document":"interactive","heading":"Interactive","expanded":"true","visible":true},"load_event":false}
+{"case":"released","chrome":"Chrome/159.0.8154.60","observed":{"document":"complete","heading":"Loaded","expanded":"true","visible":true},"load_event":true}
