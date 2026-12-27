@@ -1,0 +1,1 @@
+{"id":"accordion","chrome":"Chrome/159.0.8154.60","error":"navigation timeout","status":{"ready":"interactive","completeImages":true,"loadDispatched":false},"pending":{"Document":1},"failed":{},"finished":{"Document":1,"Stylesheet":4,"Image":7,"Other":1,"Script":7,"Font":5,"XHR":4},"observed":{"changed":true,"panel":true}}

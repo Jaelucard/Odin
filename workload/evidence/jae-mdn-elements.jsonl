@@ -1,0 +1,1 @@
+{"id":"mdn","chrome":"Chrome/159.0.8154.60","http":200,"atLoad":{"blocks":8,"matches":["CODE"],"parents":["H1","STRONG","P","PRE","A"],"shadow":[]},"afterSettle":{"blocks":0,"matches":["CODE"],"parents":["H1","STRONG","P","A"],"shadow":["MDN-CODE-EXAMPLE"]}}

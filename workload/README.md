@@ -1,10 +1,14 @@
 # Odin workload v1
 
+See the [compatibility matrix and baseline status](COMPATIBILITY.md) for measured
+outcomes, and the [minimal reproductions](REPRODUCTIONS.md) for manual and
+native test steps. The public set is separate and opt-in.
+
 Run from the repository root on Python 3.12 or newer. The driver, HTTP server and tests
 use the standard library. On Jae replace `python` with `uv run --no-project --python 3.12 python`.
 
 ```sh
-python -m unittest -v workload.test_workload
+python -m unittest -v workload.test_workload workload.test_public
 python -m workload.server
 ```
 

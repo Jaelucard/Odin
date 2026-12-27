@@ -1,0 +1,90 @@
+{
+  "compatibility_version": "3",
+  "timeout_ms": 20000,
+  "cases": [
+    {
+      "id": "example",
+      "url": "https://example.com/",
+      "manual": "Check the Example Domain document title, a visible SVG illustration and the HTTPS information link to IANA.",
+      "expression": "JSON.stringify((() => { const a = document.querySelector('a[href]'); const svg = document.querySelector('svg')?.getBoundingClientRect(); return {title: document.title === 'Example Domain', graphic: !!svg && svg.width > 0 && svg.height > 0, link: !!a && a.protocol === 'https:' && ['iana.org', 'www.iana.org'].includes(a.hostname)}; })())",
+      "expected": {
+        "title": true,
+        "graphic": true,
+        "link": true
+      }
+    },
+    {
+      "id": "python",
+      "url": "https://docs.python.org/3/tutorial/index.html",
+      "manual": "Find the Python tutorial heading and focus the link to the introduction without following it.",
+      "expression": "JSON.stringify((() => { const a = document.querySelector('a[href*=\"introduction.html\"]'); a?.focus(); return {heading: !!document.querySelector('h1')?.textContent.includes('Python Tutorial'), focused: !!a && document.activeElement === a}; })())",
+      "expected": {
+        "heading": true,
+        "focused": true
+      }
+    },
+    {
+      "id": "rfc",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "manual": "Find section 9.3.1, scroll it into view and check the GET heading.",
+      "expression": "JSON.stringify((() => { const s = document.getElementById('section-9.3.1'); s?.scrollIntoView(); return {get: !!s && s.textContent.includes('GET'), scrolled: !!s && scrollY > 0 && s.getBoundingClientRect().top < innerHeight}; })())",
+      "expected": {
+        "get": true,
+        "scrolled": true
+      }
+    },
+    {
+      "id": "wikipedia",
+      "url": "https://en.wikipedia.org/wiki/HTTP",
+      "manual": "Check the HTTP article heading, body paragraphs and linked citation targets.",
+      "expression": "JSON.stringify((() => { const a = document.querySelector('a[href^=\"#cite_note-\"]'); return {heading: !!document.querySelector('h1')?.textContent.includes('HTTP'), article: document.querySelectorAll('p').length > 10, citation: !!a && !!document.getElementById(decodeURIComponent(a.hash.slice(1)))}; })())",
+      "expected": {
+        "heading": true,
+        "article": true,
+        "citation": true
+      }
+    },
+    {
+      "id": "iana",
+      "url": "https://www.iana.org/assignments/http-status-codes",
+      "manual": "Read the status registry table and locate 200 OK and 503 Service Unavailable.",
+      "expression": "JSON.stringify((() => { const rows = Array.from(document.querySelectorAll('table tr'), r => Array.from(r.cells, c => c.textContent.trim())); return {success: rows.some(r => r[0] === '200' && r[1] === 'OK'), unavailable: rows.some(r => r[0] === '503' && r[1] === 'Service Unavailable')}; })())",
+      "expected": {
+        "success": true,
+        "unavailable": true
+      }
+    },
+    {
+      "id": "mdn",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details",
+      "manual": "Check the details element heading and code sample, then scroll to Examples.",
+      "expression": "JSON.stringify((() => { const e = document.getElementById('examples'); e?.scrollIntoView({behavior: 'instant', block: 'center'}); const rect = e?.getBoundingClientRect(); const roots = [document, ...Array.from(document.querySelectorAll('mdn-code-example'), n => n.shadowRoot).filter(Boolean)]; return {heading: !!document.querySelector('h1')?.textContent.toLowerCase().includes('details'), sample: roots.some(root => Array.from(root.querySelectorAll('pre')).some(n => n.textContent.includes('<details'))), examples: !!rect && scrollY > 0 && rect.top >= 0 && rect.bottom <= innerHeight}; })())",
+      "expected": {
+        "heading": true,
+        "sample": true,
+        "examples": true
+      }
+    },
+    {
+      "id": "accordion",
+      "url": "https://www.w3.org/WAI/ARIA/apg/patterns/accordion/examples/accordion/",
+      "manual": "Toggle the first example accordion header. Confirm aria-expanded and the controlled panel change together.",
+      "expression": "JSON.stringify((() => { const b = document.querySelector('button.accordion-trigger[aria-expanded]'); const p = b && document.getElementById(b.getAttribute('aria-controls')); const before = b?.getAttribute('aria-expanded'); b?.click(); const after = b?.getAttribute('aria-expanded'); return {changed: !!b && before !== after, panel: !!p && !p.hidden === (after === 'true')}; })())",
+      "expected": {
+        "changed": true,
+        "panel": true
+      }
+    },
+    {
+      "id": "tabs",
+      "url": "https://www.w3.org/WAI/ARIA/apg/patterns/tabs/examples/tabs-automatic/",
+      "manual": "Select a different example tab. Verify the old selection clears and the new panel is visible.",
+      "expression": "JSON.stringify((() => { const old = document.querySelector('[role=\"tab\"][aria-selected=\"true\"]'); const next = document.querySelector('[role=\"tab\"][aria-selected=\"false\"]'); next?.focus(); next?.click(); const p = next && document.getElementById(next.getAttribute('aria-controls')); return {selected: next?.getAttribute('aria-selected') === 'true', cleared: old?.getAttribute('aria-selected') === 'false', shown: !!p && p.getClientRects().length > 0}; })())",
+      "expected": {
+        "selected": true,
+        "cleared": true,
+        "shown": true
+      }
+    }
+  ]
+}

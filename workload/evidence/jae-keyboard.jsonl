@@ -1,0 +1,9 @@
+{"chrome":"Chrome/159.0.8154.60","method":"raw","key":"Tab","events":["keydown","keyup"],"focus":"toggle","open":false,"errors":[]}
+{"chrome":"Chrome/159.0.8154.60","method":"raw","key":"Enter","events":["keydown","keyup"],"focus":"toggle","open":false,"errors":["open: expected True, observed False"]}
+{"chrome":"Chrome/159.0.8154.60","method":"raw","key":"Enter","events":["keydown","keyup"],"focus":"toggle","open":false,"errors":[]}
+{"chrome":"Chrome/159.0.8154.60","method":"complete","key":"Tab","events":["keydown","keyup"],"focus":"toggle","open":false,"errors":[]}
+{"chrome":"Chrome/159.0.8154.60","method":"complete","key":"Enter","events":["keydown","keypress","click","keyup"],"focus":"toggle","open":true,"errors":[]}
+{"chrome":"Chrome/159.0.8154.60","method":"complete","key":"Enter","events":["keydown","keypress","click","keyup"],"focus":"toggle","open":false,"errors":[]}
+{"chrome":"Chrome/159.0.8154.60","method":"space","key":"Tab","events":["keydown","keyup"],"focus":"toggle","open":false,"errors":[]}
+{"chrome":"Chrome/159.0.8154.60","method":"space","key":"Space","events":["keydown","keyup","click"],"focus":"toggle","open":true,"errors":[]}
+{"chrome":"Chrome/159.0.8154.60","method":"space","key":"Space","events":["toggle","keydown","keyup","click"],"focus":"toggle","open":false,"errors":[]}
