@@ -171,7 +171,7 @@ def require(condition, message):
 def exercise(runtime, case, record):
     tasks = {t["id"]: t for t in load_manifest()["tasks"]}
     if case == "forms":
-        from .native_ordinary import GET_TARGET, POST_TARGET, form_script, ordinary_site
+        from .native_ordinary import GET_TARGET, POST_TARGET, form_destination, form_script, ordinary_site
         with ordinary_site() as (origin, requests):
             for source, method, path in [("t03", "GET", GET_TARGET), ("t04", "POST", POST_TARGET)]:
                 view, address = runtime.open(origin + tasks[source]["page"])
@@ -189,7 +189,8 @@ def exercise(runtime, case, record):
                         if event.kind == 3:
                             raise RuntimeError((event.detail or b"navigation failed").decode())
                     if requests().get(method + " " + path) and runtime.lib.odin_ready(view):
-                        result = runtime.evaluate(view, "JSON.stringify([location.href,document.readyState])")
+                        result = form_destination(lambda script: runtime.evaluate(
+                            view, script, timeout=min(8, deadline - time.monotonic())))
                         if result == [target, "complete"]:
                             break
                     time.sleep(0.01)

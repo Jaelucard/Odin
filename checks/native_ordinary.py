@@ -80,6 +80,21 @@ def form_script(method):
     })(""" + spec + "))"
 
 
+def form_destination(evaluate):
+    """Read a form result once. A replaced document invalidates just this observation."""
+    try:
+        return evaluate("JSON.stringify([location.href,document.readyState])")
+    except RuntimeError as error:
+        # The ABI and AppKit use the same diagnostics. Only the control pipe
+        # adds a prefix. Never retry an input, a script error or a failed load.
+        if str(error).removeprefix("Odin eval failed: ") not in {
+                "Document changed during JavaScript evaluation",
+                "Document is not ready for JavaScript",
+                "No ready document for this request."}:
+            raise
+        return None
+
+
 def submit(win, source, method):
     target = GET_TARGET if method == "GET" else POST_TARGET
     win.open(source)
@@ -92,15 +107,8 @@ def submit(win, source, method):
              (method == "GET" or pages(w)[source]["title"] == "Submission received"))
     # The URL update can precede the engine's document verification. Only
     # retry the read. A second click would submit the form twice.
-    def destination():
-        try:
-            return win.js(source, "JSON.stringify([location.href,document.readyState])")
-        except RuntimeError as exc:
-            if not str(exc).endswith(("Document is not ready for JavaScript", "No ready document for this request.")):
-                raise
-            return None
-
-    actual = until(destination, lambda s: s == [win.origin + target, "complete"], "form destination")
+    actual = until(lambda: form_destination(lambda script: win.js(source, script)),
+                   lambda s: s == [win.origin + target, "complete"], "form destination")
     require(win.op("get-intent", id=source) is False, f"{method} form incorrectly restartable")
     win.op("keep", id=source, text="keep_running")
     win.record(method + "-result", {"document": actual, "restartable": False})

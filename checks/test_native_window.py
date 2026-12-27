@@ -2,14 +2,28 @@
 from http.client import HTTPConnection
 import threading
 import unittest
+from unittest.mock import Mock
 from urllib.parse import urlsplit
 
 from workload.server import serve
-from .native_ordinary import GET_TARGET, POST_TARGET, POST_VALUE, ordinary_site
+from .native_ordinary import GET_TARGET, POST_TARGET, POST_VALUE, form_destination, ordinary_site
 from .native_window import site
 
 
 class WindowFixture(unittest.TestCase):
+    def test_form_transition_can_repeat_only_the_read(self):
+        stale = "Document changed during JavaScript evaluation"
+        ready = ["/page/t22", "complete"]
+        for prefix in ("", "Odin eval failed: "):
+            evaluate = Mock(side_effect=[RuntimeError(prefix + stale), ready])
+            self.assertIsNone(form_destination(evaluate))
+            self.assertEqual(form_destination(evaluate), ready)
+            self.assertEqual([call.args for call in evaluate.call_args_list],
+                             [("JSON.stringify([location.href,document.readyState])",)] * 2)
+        for error in ("HTTP 503", "Page changed or closed.", "Servo JavaScript error: " + stale):
+            with self.assertRaises(RuntimeError):
+                form_destination(Mock(side_effect=RuntimeError(error)))
+
     def test_ordinary_form_receipts_and_counts_are_local_to_one_profile_run(self):
         with ordinary_site() as (origin, requests):
             self.assertEqual(self.get(origin, GET_TARGET)[0], 200)
