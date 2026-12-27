@@ -17,6 +17,9 @@ else
 fi
 set -- -warnings-as-errors
 if [ "$(uname -s)" = Darwin ]; then set -- ui/Controls.swift; fi
+if [ -f app/Session.swift ] && [ -f app/Launch.swift ] && [ -f app/Recovery.swift ]; then
+    set -- "$@" -D MANAGED_UI_CHECK app/Session.swift app/Launch.swift app/Recovery.swift
+fi
 "$compiler" -swift-version 5 "$@" "$values" ui/ProductSession.swift ui/Library.swift \
     ui/Navigation.swift ui/Switching.swift ui/SimulatedBrowserEngine.swift \
     ui/tests/main.swift -o "$scratch/model-tests"

@@ -66,11 +66,11 @@ extension NSView {
 
     @discardableResult
     func text(_ string: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat,
-              size: CGFloat = 13, color: NSColor = Ink.ink, weight: NSFont.Weight = .regular,
+              size: CGFloat = 13, color: NSColor? = nil, weight: NSFont.Weight = .regular,
               align: NSTextAlignment = .left, wrap: Bool = false) -> NSTextField {
         let label = wrap ? NSTextField(wrappingLabelWithString: string) : NSTextField(labelWithString: string)
         label.font = NSFont.systemFont(ofSize: size, weight: weight)
-        label.textColor = color
+        label.textColor = color ?? Ink.ink
         label.alignment = align
         label.lineBreakMode = wrap ? .byWordWrapping : .byTruncatingTail
         label.maximumNumberOfLines = wrap ? 0 : 1
@@ -81,18 +81,18 @@ extension NSView {
 
     @discardableResult
     func button(_ title: String, icon: String? = nil, help: String? = nil, x: CGFloat, y: CGFloat,
-                w: CGFloat, h: CGFloat = 28, color: NSColor = Ink.ink, fill: NSColor = .clear,
+                w: CGFloat, h: CGFloat = 28, color: NSColor? = nil, fill: NSColor = .clear,
                 border: NSColor? = nil, left: Bool = false, size: CGFloat = 12,
                 action: @escaping () -> Void) -> ProductButton {
         let result = ProductButton(frame: .zero)
-        result.configure(title, icon: icon, help: help ?? title, color: color, fill: fill,
+        result.configure(title, icon: icon, help: help ?? title, color: color ?? Ink.ink, fill: fill,
                          border: border, left: left, size: size, action: action)
         return place(result, x, y, w, h)
     }
 
     @discardableResult
     func icon(_ symbol: String, _ help: String, _ x: CGFloat, _ y: CGFloat,
-              color: NSColor = Ink.ink, fill: NSColor = .clear, action: @escaping () -> Void) -> ProductButton {
+              color: NSColor? = nil, fill: NSColor = .clear, action: @escaping () -> Void) -> ProductButton {
         button("", icon: symbol, help: help, x: x, y: y, w: 28, color: color, fill: fill, action: action)
     }
 
