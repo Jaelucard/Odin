@@ -48,10 +48,9 @@ def executable(path, app):
     return path.resolve()
 
 
-def probe():
-    """Exercise actual libproc calls against two known, disposable Python processes."""
-    native = Darwin({})
-    power = native.check()
+@contextmanager
+def probe_processes():
+    """Hold two known, disposable Python processes until both have been checked."""
     child = (
         "import subprocess, sys\n"
         "p = subprocess.Popen([sys.executable, '-I', '-c', 'import sys; sys.stdin.read()'],"
@@ -66,14 +65,22 @@ def probe():
         try:
             require(select.select([process.stdout], [], [], 5)[0], "probe helper failed to start")
             helper = int(process.stdout.readline())
-            snapshot = native.sample(Attribution(process.pid, "probe"))
-            require({r["pid"] for r in snapshot["processes"]} == {process.pid, helper},
-                    "native probe failed process attribution")
-            print(json.dumps({"kind": "collector-probe", "host": host(), "power": power,
-                              "sample": snapshot}, indent=2))
+            yield process.pid, helper
         finally:
             process.stdin.close()
             process.wait(timeout=10)
+
+
+def probe():
+    """Require trial conditions as well as valid process attribution."""
+    native = Darwin({})
+    power = native.check()
+    with probe_processes() as (root, helper):
+        snapshot = native.sample(Attribution(root, "probe"))
+        require({r["pid"] for r in snapshot["processes"]} == {root, helper},
+                "native probe failed process attribution")
+        print(json.dumps({"kind": "collector-probe", "host": host(), "power": power,
+                          "sample": snapshot}, indent=2))
 
 
 def smoke(args):

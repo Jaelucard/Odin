@@ -1,15 +1,91 @@
 import ctypes as c
 import errno
+import json
 import struct
+import sys
 import unittest
 from unittest.mock import Mock, patch
 
-from bench.native import Attribution, Darwin, Process, ShortBSD, UsageV0, quiet
+from bench.__main__ import probe_processes
+from bench.native import Attribution, Darwin, Process, Screen, ShortBSD, UsageV0, quiet
 from bench.trial import collect
 from .controls import Clock
 
 
 class Native(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "requires actual libproc and CoreGraphics")
+    def test_live_ledger_for_two_owned_python_processes(self):
+        # A one-point API test of two known PIDs. No browser, no trial eligibility
+        # claim. The separate 'bench probe' still requires all quiet conditions.
+        native = Darwin({})
+        display = native.screen.main_display()
+        self.assertGreater(display, 0)
+        self.assertIn(native.screen.asleep(display), (0, 1))
+        try:
+            native.screen.check()
+            screen = "awake"
+        except RuntimeError as exc:
+            self.assertIn(str(exc), {"defer trials, macOS screen locked",
+                                      "defer trials, no awake main display"})
+            screen = str(exc)
+        with probe_processes() as (root, helper):
+            table = native.processes()
+            self.assertEqual(table[helper].ppid, root)
+            pair = {pid: table[pid] for pid in (root, helper)}
+            point = Attribution(root, "probe").snapshot(pair, native.usage)
+            self.assertEqual({p["pid"] for p in point["processes"]}, {root, helper})
+            self.assertEqual(point["bytes"], sum(p["bytes"] for p in point["processes"]))
+            self.assertGreater(point["bytes"], 0)
+            print(json.dumps({"kind": "api-test-python-only", "screen": screen, **point}))
+
+    def test_block_locked_missing_and_sleeping_sessions(self):
+        screen = object.__new__(Screen)
+        screen.copy, screen.release = Mock(return_value=13), Mock()
+        screen.main_display, screen.asleep = Mock(return_value=1), Mock(return_value=0)
+        for locked in (False, None):
+            screen.flag = Mock(side_effect=[locked, True])
+            screen.check()
+        for flags, message in [([True], "locked"), ([False, None], "logged-in"),
+                               ([None, False], "logged-in"), ([False, True], "awake")]:
+            screen.flag = Mock(side_effect=flags)
+            screen.asleep.return_value = 1
+            with self.assertRaisesRegex(RuntimeError, message):
+                screen.check()
+        screen.copy.return_value = None
+        with self.assertRaisesRegex(RuntimeError, "no graphical"):
+            screen.check()
+        self.assertEqual(screen.release.call_count, 6)
+
+    def test_session_flag_type_and_missing_key(self):
+        screen = object.__new__(Screen)
+        screen.string, screen.lookup, screen.release = Mock(return_value=5), Mock(return_value=6), Mock()
+        screen.boolean_id, screen.number_id = 8, 9
+        screen.type_id = Mock(return_value=8)
+        screen.boolean = Mock(return_value=1)
+        self.assertIs(screen.flag(2, b"lock"), True)
+        screen.type_id.return_value = 9
+
+        def read(value, kind, out):
+            self.assertEqual((value, kind), (6, 3))
+            c.cast(out, c.POINTER(c.c_int32))[0] = 0
+            return 1
+
+        screen.number = read
+        self.assertIs(screen.flag(2, b"lock"), False)
+        screen.type_id.return_value = 10
+        with self.assertRaisesRegex(RuntimeError, "unknown"):
+            screen.flag(2, b"lock")
+        screen.lookup.return_value = None
+        self.assertIsNone(screen.flag(2, b"lock"))
+        self.assertEqual(screen.release.call_count, 4)
+
+    def test_session_loss_during_sampling_invalidates_point(self):
+        native = Mock(pressure=lambda: 1)
+        native.screen.check.side_effect = RuntimeError("locked")
+        with self.assertRaisesRegex(RuntimeError, "locked"):
+            Darwin.sample(native, Attribution(1, "odin"))
+        native.processes.assert_not_called()
+
     def test_read_current_user_process_table_and_bundle_helpers(self):
         native = object.__new__(Darwin)
         native.images = {"/Test/Odin": "odin"}

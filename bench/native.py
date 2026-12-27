@@ -118,10 +118,70 @@ def power() -> dict:
     return {"source": "AC" if "AC Power" in source else "battery", "modes": dict(modes)}
 
 
+class Screen:
+    """Read only session flags and the main display sleep flag. No window capture."""
+
+    def __init__(self):
+        base = "/System/Library/Frameworks/"
+        cg = c.CDLL(base + "CoreGraphics.framework/CoreGraphics")
+        cf = c.CDLL(base + "CoreFoundation.framework/CoreFoundation")
+        ptr = c.c_void_p
+
+        def bind(fn, result, *args):
+            fn.restype, fn.argtypes = result, args
+            return fn
+
+        self.copy = bind(cg.CGSessionCopyCurrentDictionary, ptr)
+        self.main_display = bind(cg.CGMainDisplayID, U32)
+        self.asleep = bind(cg.CGDisplayIsAsleep, U32, U32)
+        self.release = bind(cf.CFRelease, None, ptr)
+        self.string = bind(cf.CFStringCreateWithCString, ptr, ptr, c.c_char_p, U32)
+        self.lookup = bind(cf.CFDictionaryGetValue, ptr, ptr, ptr)
+        self.type_id = bind(cf.CFGetTypeID, c.c_ulong, ptr)
+        self.boolean_id = bind(cf.CFBooleanGetTypeID, c.c_ulong)()
+        self.boolean = bind(cf.CFBooleanGetValue, c.c_ubyte, ptr)
+        self.number_id = bind(cf.CFNumberGetTypeID, c.c_ulong)()
+        self.number = bind(cf.CFNumberGetValue, c.c_ubyte, ptr, c.c_long, ptr)
+
+    def flag(self, session, name):
+        key = self.string(None, name, 0x08000100)  # kCFStringEncodingUTF8
+        require(key, "cannot create session flag key")
+        try:
+            value = self.lookup(session, key)
+        finally:
+            self.release(key)
+        if not value:
+            return None
+        kind = self.type_id(value)
+        if kind == self.boolean_id:
+            return bool(self.boolean(value))
+        if kind == self.number_id:
+            result = c.c_int32()
+            if self.number(value, 3, c.byref(result)) and result.value in (0, 1):
+                return bool(result.value)  # kCFNumberSInt32Type
+        raise RuntimeError("defer trials, unknown session flag")
+
+    def check(self):
+        session = self.copy()
+        if not session:
+            raise RuntimeError("defer trials, no graphical session")
+        try:
+            if self.flag(session, b"CGSSessionScreenIsLocked"):
+                raise RuntimeError("defer trials, macOS screen locked")
+            if self.flag(session, b"kCGSessionLoginDoneKey") is not True:
+                raise RuntimeError("defer trials, no logged-in graphical session")
+            display = self.main_display()
+            if not display or self.asleep(display):
+                raise RuntimeError("defer trials, no awake main display")
+        finally:
+            self.release(session)
+
+
 class Darwin:
     def __init__(self, executables: dict[str, Path]):
         if sys.platform != "darwin":
             raise RuntimeError("native measurements require macOS")
+        self.screen = Screen()
         self.lib = c.CDLL("/usr/lib/libproc.dylib", use_errno=True)
         self.sysctl = c.CDLL(None, use_errno=True).sysctlbyname
         self.sysctl.argtypes = [c.c_char_p, c.c_void_p, c.POINTER(c.c_size_t), c.c_void_p, c.c_size_t]
@@ -184,10 +244,12 @@ class Darwin:
     def check(self):
         self.pressure()
         quiet(self.processes())
+        self.screen.check()
         return power()
 
     def sample(self, owner: Attribution):
         pressure = self.pressure()
+        self.screen.check()
         try:
             snapshot = owner.snapshot(self.processes(), self.usage)
         except OSError as exc:
