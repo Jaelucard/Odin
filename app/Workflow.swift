@@ -8,9 +8,12 @@ extension ProductWindowController {
         let key = id.map { PageKey(profile: "test", tab: $0) }
         switch operation {
         case "workspace":
+            let selectedButton = state.currentTab.flatMap { tab in
+                tabTargets[tab.id]?.subviews.first { $0.identifier?.rawValue == "odin.tab.\(tab.id.uuidString)" } as? ProductButton
+            }
             let pages = state.profilePages.filter { $0.screen == .web }.map { page -> [String: Any] in
                 let view = engine.surface(for: page.key)
-                return ["id": page.key.tab, "url": page.url, "load": page.load.rawValue,
+                return ["id": page.key.tab, "url": page.url, "title": page.title, "load": page.load.rawValue,
                         "keep": page.keep.rawValue, "generation": page.generation,
                         "possibleEdits": page.protections.contains(ProductPage.editWarning),
                         "visible": state.visible.contains(where: { $0 === page }),
@@ -18,6 +21,7 @@ extension ProductWindowController {
                         "failure": page.failure ?? ""]
             }
             return ["pages": pages, "current": state.current?.key.tab ?? "",
+                    "stripTitle": selectedButton?.attributedTitle.string.trimmingCharacters(in: .whitespaces) ?? "",
                     "links": state.entries.map { ["id": $0.id.uuidString, "url": $0.url] },
                     "split": state.currentTab?.split ?? false,
                     "address": address.stringValue, "editingAddress": address.currentEditor() != nil,

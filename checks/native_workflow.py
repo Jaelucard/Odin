@@ -62,6 +62,8 @@ def exercise(win, refuse):
     split = snapshot(win, "split", lambda w: w["split"] and w["current"] == "t01")
     require(all(p["mounted"] and p["visible"] for p in split["pages"]), "both panes must be visible")
     require([p["id"] for p in split["pages"] if p["focused"]] == ["t01"], "wrong pane has focus")
+    require(split["stripTitle"].startswith(pages(split)["t01"]["title"] + " + "),
+            "tab strip does not lead with the active right pane")
     win.value("t01", "draft", "unsaved")
     require(win.op("get-intent", id="t01") is False, "typed page still eligible for an ordinary restart")
     win.frame("t01", workspace=True)
@@ -70,8 +72,10 @@ def exercise(win, refuse):
     win.op("shortcut", id="t01", text="cancel")
     snapshot(win, "draft-refocused", lambda w: not w["editingAddress"] and pages(w)["t01"]["focused"])
     win.op("shortcut", id="t01", text="pane")
-    snapshot(win, "peer-focus", lambda w: w["current"] == "t04" and pages(w)["t04"]["focused"] and
-             w["address"] == win.origin + "/page/t04")
+    peer = snapshot(win, "peer-focus", lambda w: w["current"] == "t04" and pages(w)["t04"]["focused"] and
+                    w["address"] == win.origin + "/page/t04")
+    require(peer["stripTitle"].startswith(pages(peer)["t04"]["title"] + " + "),
+            "tab strip did not follow focus to the left pane")
     win.value("t04", "query", "a")
     win.op("resize", width=650, height=560)
     snapshot(win, "collapsed", lambda w: w["split"] and w["current"] == "t04" and

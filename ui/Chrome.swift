@@ -11,7 +11,7 @@ extension ProductWindowController {
         let space = state.workspace
         let tabs = space.tabs
         let count = state.suggestions.count
-        let tabState = tabs.map { "\($0.id):\($0.title):\($0.active.load):\($0.group ?? ""):\($0.pin):\($0.active.keep)" }
+        let tabState = tabs.map { "\($0.id):\($0.active.key.tab):\($0.title):\($0.active.load):\($0.group ?? ""):\($0.pin):\($0.active.keep)" }
         let projects = state.workspaces.map { "\($0.id):\($0.name):\($0.tabs.count)" }
         let signature = (tabState + projects + space.folded.sorted() + [
             "\(space.id):\(space.selected?.id.uuidString ?? ""):\(width):\(hasStrip):\(state.sidebar):\(count):\(prefs.minimumTabWidth)",
@@ -122,7 +122,9 @@ extension ProductWindowController {
             let holder = lane.panel(cursor, 5, tabWidth, 35, selected ? active : .clear, radius: 8)
             if selected { holder.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner] }
             let symbol = tab.split ? "rectangle.split.2x1" : (tab.pin == .none ? tab.active.symbol : "pin.fill")
-            let help = (selected ? "Selected. " : "") + tab.pages.map(\.details).joined(separator: "\n")
+            let help = (selected ? "Selected. " : "") + tab.pages.map { page in
+                (tab.split ? (page === tab.active ? "Active pane. " : "Other pane. ") : "") + page.details
+            }.joined(separator: "\n")
             let row = holder.button(" \(tab.title)", icon: symbol, help: help, x: 5, y: 3,
                                     w: tabWidth - 36, color: selected ? Ink.ink : Ink.muted, left: true) { [weak self] in
                 self?.select(tab.active.key)

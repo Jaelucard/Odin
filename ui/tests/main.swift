@@ -155,9 +155,12 @@ private func projectAndSplit() {
         let split = model.flushCommands()
         expect(split.map(\.key) == [b.key, a.key] && split.allSatisfy { $0.kind == .select }, "Both panes visible, active last")
         expect(space.tabs.count == count - 1 && model.currentTab!.pages.count == 2, "Pair is one linked tab")
+        expect(model.currentTab!.title == a.title + " + " + b.title, "Left pane leads the linked title while active")
         model.select(b.key)
         let switchCommands = model.flushCommands()
         expect(switchCommands.map(\.kind) == [.select] && switchCommands[0].key == b.key, "Focus peer without hiding the other")
+        expect(model.currentTab!.title == b.title + " + " + a.title && model.currentTab!.pages.first === a,
+               "Right pane leads the linked title without moving either page")
         expect(!model.savePage(a) && !model.savePage(b), "Unlink before saving one pane")
         space.selected!.ratio = 0.62
         model.compactSplit = true

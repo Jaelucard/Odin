@@ -99,7 +99,12 @@ final class ProductTab {
     var ratio: Double = 0.5
     init(_ page: ProductPage) { pages = [page]; active = page }
     var split: Bool { pages.count == 2 }
-    var title: String { pages.map(\.title).joined(separator: " + ") }
+    // Only the beginning fits in a narrow tab. Keep the command target first
+    // without swapping the panes or changing their divider.
+    var title: String {
+        guard let peer = pages.first(where: { $0 !== active }) else { return active.title }
+        return active.title + " + " + peer.title
+    }
     func contains(_ key: PageKey) -> Bool { pages.contains { $0.key == key } }
 }
 
