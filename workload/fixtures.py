@@ -125,6 +125,13 @@ label, audio, canvas, svg, textarea {{ display: block; margin: 1rem 0; max-width
 textarea {{ width: 90%; }} pre {{ white-space: pre-wrap; }}
 section {{ min-height: 10rem; border-top: 1px solid #dadede; }}
 .bar {{ position: sticky; top: 0; background: white; }}
+@media (max-width: 36rem) {{
+  /* The numeric mark must not add a line and move the reading position. */
+  .bar {{ display: grid; grid-template-columns: 1fr 1fr 5ch; align-items: center; gap: .35rem; }}
+  .bar button {{ margin: .35rem 0; padding: .35rem; font-size: .875rem; }}
+  .bar output {{ text-align: right; }}
+  input {{ box-sizing: border-box; max-width: 100%; }}
+}}
 </style>
 <link rel="icon" href="data:,">
 </head>

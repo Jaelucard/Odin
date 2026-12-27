@@ -16,9 +16,12 @@ increments that page's document number. The number resets on a fresh server.
 ## Frozen workload
 
 [manifest.json](manifest.json) is the executable task list. [freeze.json](freeze.json)
-pins its SHA-256 and the driver, server and page sources with LF line endings. Check
-the freeze before trials. Change the workload version and establish a new baseline
-if changing content, checks or scheduling. Avoid mixing results from different inputs.
+pins its SHA-256 and the driver, server and page sources with LF line endings.
+Use **workload 1, fixture revision 2** for trials. The SHA-256 of the entire freeze
+file is `132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797`.
+Record this digest as well as the workload version. Change the workload version
+and establish a new baseline if changing content, checks or scheduling. Keep
+layout-only repairs in separate fixture revisions. Never pool different inputs.
 
 | Session | Active | Background | Standby | Dormant | Purpose |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -118,3 +121,19 @@ original GET in the same target and checks that a fresh document arrived.
 This isolates reconstruction from automatic policy, Memory Saver, native restore
 and memory accounting. P4's timed runner must let each browser manage its own
 lifecycle. Only P4's native measurements can establish a baseline.
+
+## Layout regression
+
+```sh
+uv run --no-project --python 3.12 --with websockets==17.4 python -m workload.check_layout --output workload/.local/layout.jsonl --screenshots workload/.local/screens
+```
+
+The layout check loads all 38 pages at 320, 390 and 1280 CSS pixels. It also
+checks all journals at 360, 412, 480 and 640. At 390 px in fixture revision 1
+the sticky toolbar wrapped when a mark appeared and moved the document from 960
+to 986 px. Revision 2 reserves a column for the mark at narrow widths. See the
+[original failure](evidence/jae-narrow-before.jsonl) and [revision 2 observations](evidence/jae-layout.jsonl).
+The prior desktop results remain at local commit `6bb5945`. Exclude those results
+and the earlier [muted player failures](evidence/jae-muted-candidate.jsonl) from
+revision 2 comparisons. [Current Chrome observations](evidence/jae-chrome.jsonl)
+include the complete freeze digest.

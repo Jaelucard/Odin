@@ -20,6 +20,7 @@ class WorkloadTests(unittest.TestCase):
     def test_frozen_inputs(self):
         frozen = json.loads((ROOT / "freeze.json").read_text(encoding="utf-8"))
         self.assertEqual(frozen["workload_version"], self.data["workload_version"])
+        self.assertEqual(frozen["fixture_revision"], 2)
         self.assertEqual(set(frozen["sha256"]), {
             "driver.py", "fixtures.py", "manifest.json", "page.js", "server.py"
         })

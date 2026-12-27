@@ -1,13 +1,14 @@
 """Exercise v1 in disposable Chrome. Do not use these checks for performance claims."""
 
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 import platform
 from time import monotonic, sleep
 
 from .chrome import launch
-from .driver import MANIFEST_SHA256, check, expression, load_manifest, session
+from .driver import MANIFEST_SHA256, ROOT, check, expression, load_manifest, session
 from .server import serve
 
 
@@ -174,11 +175,18 @@ def main():
                         default=[1, 8, 24, 38], help="Supply no sizes to run only the controls")
     args = parser.parse_args()
     data = load_manifest()
+    freeze = (ROOT / "freeze.json").read_bytes().replace(b"\r\n", b"\n")
+    inputs = json.loads(freeze)
+    for filename, digest in inputs["sha256"].items():
+        content = (ROOT / filename).read_bytes().replace(b"\r\n", b"\n")
+        if sha256(content).hexdigest() != digest:
+            raise ValueError(f"fixture source changed: {filename}")
     args.output.parent.mkdir(exist_ok=True, parents=True)
     with args.output.open("x", encoding="utf-8", newline="\n") as stream:
         log = Evidence(stream)
         log.record("environment", host=platform.system(), python=platform.python_version(),
                    workload_version=data["workload_version"], manifest_sha256=MANIFEST_SHA256,
+                   fixture_revision=inputs["fixture_revision"], freeze_sha256=sha256(freeze).hexdigest(),
                    mode="untimed headless Chrome, new disposable profile per session")
         for size in args.sizes:
             functional(log, data, size)
