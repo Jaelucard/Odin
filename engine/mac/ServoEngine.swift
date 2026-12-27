@@ -68,6 +68,12 @@ final class ServoEngine: BrowserEngine {
 
     func surface(for key: PageKey) -> NSView? { pages[key]?.surface }
 
+    func restartable(_ key: PageKey, generation: UInt64, url: String) -> Bool {
+        guard let page = pages[key], page.phase == .ready, !stopped,
+              !url.utf8.contains(0), generations[key] == generation else { return false }
+        return odin_restartable(page.raw, url)
+    }
+
     // The host verifies the recovered content independently of Servo's load.
     // Keep the failed surface mounted until Retry has a replacement. The host
     // owns the saved record and emits the one user-facing failure event.

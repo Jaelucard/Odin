@@ -137,5 +137,33 @@ private enum Integration {
         for args in bad {
             assertTrue((try? LaunchOptions(args, hasProduct: true)) == nil, "refused unsafe mode \(args.first!)")
         }
+        disk.stop()
+        let restartRoot = root.appendingPathComponent("restart")
+        func metadata(_ id: String, _ keep: String, _ navigation: String = "get") -> PolicyTab {
+            var tab = PolicyTab(key: PageKey(profile: "test", tab: id), generation: 1,
+                                url: origin + "/page/" + id)
+            tab.keep = keep
+            tab.navigation = navigation
+            return tab
+        }
+        let safe = metadata("t19", "automatic")
+        let later = metadata("t21", "keepLoaded")
+        let running = metadata("t06", "keepRunning")
+        let form = metadata("t01", "keepRunning", "form")
+        let writer = try DiskRecovery(root: restartRoot, enabled: false)
+        try writer.checkpoint([safe, later, running, form], selected: safe.key)
+        writer.stop()
+        let reader = try DiskRecovery(root: restartRoot, enabled: false)
+        defer { reader.stop() }
+        let first = try reader.restart()
+        assertTrue(first.session.pages.count == 4 && first.session.selected == safe.key &&
+                   first.starts.map(\.key) == [safe.key, running.key],
+                   "restart reserves only the selected GET and Keep running GET")
+        assertTrue(first.starts.allSatisfy { $0.generation == 2 && $0.kind == .restore },
+                   "restart durably advances generation")
+        assertTrue((try? reader.activate(form.key)) == nil, "never replay a submitted form")
+        let activated = try reader.activate(later.key)
+        assertTrue(activated.key == later.key && activated.generation == 2 && activated.url == later.url,
+                   "deferred shell starts only on explicit selection")
     }
 }

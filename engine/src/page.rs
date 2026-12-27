@@ -13,7 +13,7 @@ use servo::{
 };
 use url::Url;
 
-use crate::navigation::{Navigation, Verdict};
+use crate::navigation::{GetIntent, Navigation, Verdict};
 use crate::{guard, string, text, OdinEngine, Wake};
 
 // A Servo-generated network or certificate error is itself a complete HTML
@@ -96,6 +96,7 @@ struct Delegate {
     queue: RefCell<VecDeque<Message>>,
     dirty: Cell<bool>,
     unsafe_history: Cell<bool>,
+    get_intent: RefCell<GetIntent>,
     broken: Cell<bool>,
     loading: Cell<bool>,
 }
@@ -109,6 +110,7 @@ impl Delegate {
             queue: RefCell::default(),
             dirty: Cell::new(true),
             unsafe_history: Cell::new(false),
+            get_intent: RefCell::default(),
             broken: Cell::new(false),
             loading: Cell::new(true),
         }
@@ -212,6 +214,11 @@ impl WebViewDelegate for Delegate {
 
     fn load_web_resource(&self, _: WebView, load: WebResourceLoad) {
         let request = load.request();
+        if request.is_for_main_frame {
+            self.get_intent
+                .borrow_mut()
+                .request(request.method.as_str(), request.url.as_str());
+        }
         if request.is_for_main_frame && request.method.as_str() != "GET" {
             // Servo may have to fetch an evicted history entry. Avoid replaying
             // any ambiguous submission, including redirects after POST.
@@ -307,6 +314,7 @@ unsafe extern "C" fn odin_open(
             generation,
             restore.then(|| url.to_string()),
         )));
+        delegate.get_intent.borrow_mut().address(url.as_str());
         let view = WebViewBuilder::new(&engine.servo, context)
             .url(url)
             .hidpi_scale_factor(Scale::new(scale))
@@ -357,9 +365,11 @@ unsafe extern "C" fn odin_navigate(
             return Err("Cannot safely replay this tab's history after a submission".into());
         }
         let mut nav = Navigation::new(generation, None);
+        delegate.get_intent.take();
         match action {
             1 => {
                 let url = parse_url(text(target)?)?;
+                delegate.get_intent.borrow_mut().address(url.as_str());
                 // A fragment-only navigation may have no new load status.
                 if let Some(mut old) = view.url() {
                     if old.fragment() != url.fragment() {
@@ -441,6 +451,18 @@ unsafe extern "C" fn odin_animating(page: *const OdinPage) -> bool {
 #[no_mangle]
 unsafe extern "C" fn odin_ready(page: *const OdinPage) -> bool {
     guard(|| Ok((&*page).delegate.ready()))
+}
+
+#[no_mangle]
+unsafe extern "C" fn odin_restartable(page: *const OdinPage, url: *const c_char) -> bool {
+    guard(|| {
+        let delegate = &(*page).delegate;
+        let expected = text(url)?;
+        Ok(delegate.ready()
+            && !delegate.unsafe_history.get()
+            && delegate.navigation.borrow().committed.as_deref() == Some(expected)
+            && delegate.get_intent.borrow().matches(expected))
+    })
 }
 
 #[no_mangle]

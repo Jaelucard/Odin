@@ -71,6 +71,7 @@ bool odin_resize(OdinPage *p, uint32_t w, uint32_t h, float scale) { return true
 bool odin_animating(OdinPage *p) { return false; }
 bool odin_ready(OdinPage *p) { return !p->loading; }
 bool odin_can_unload(OdinPage *p) { return !p->visible; }
+bool odin_restartable(OdinPage *p, const char *url) { return !p->loading && !strcmp(p->url, url); }
 
 bool odin_poll(OdinPage *p, OdinEvent *out) {
     if (p->read == p->write) return false;

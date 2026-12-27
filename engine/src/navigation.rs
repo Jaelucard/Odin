@@ -2,6 +2,51 @@
 //! Neither signal alone confirms a navigation. A probe checks the active document
 //! after both arrive, with a ticket invalidated by any subsequent document change.
 
+/// Session restart only. A GET alone is insufficient since forms can use GET.
+/// Match the single main request to a URL explicitly opened by the host.
+#[derive(Default)]
+pub struct GetIntent {
+    requested: Option<String>,
+    observed: Option<String>,
+}
+
+impl GetIntent {
+    pub fn address(&mut self, url: &str) {
+        self.requested = Some(url.to_owned());
+        self.observed = None;
+    }
+
+    pub fn request(&mut self, method: &str, url: &str) {
+        self.observed = self
+            .requested
+            .take()
+            .filter(|u| method == "GET" && u == url);
+    }
+
+    pub fn matches(&self, url: &str) -> bool {
+        self.observed.as_deref() == Some(url)
+    }
+}
+
+#[test]
+fn restart_requires_one_observed_get_from_the_address_field() {
+    let url = "https://example.invalid/notes";
+    let mut intent = GetIntent::default();
+    intent.address(url);
+    assert!(!intent.matches(url));
+    intent.request("GET", url);
+    assert!(intent.matches(url));
+    assert!(!intent.matches("https://example.invalid/other"));
+    intent.request("GET", url); // A subsequent form or script, even at the same address.
+    assert!(!intent.matches(url));
+    intent.address(url);
+    intent.request("POST", url);
+    assert!(!intent.matches(url));
+    intent.address(url);
+    intent.request("GET", "https://example.invalid/redirect");
+    assert!(!intent.matches(url));
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ticket {
     generation: u64,

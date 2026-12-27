@@ -33,6 +33,7 @@ bool odin_resize(OdinPage *, uint32_t width, uint32_t height, float scale);
 bool odin_animating(OdinPage *);
 bool odin_ready(OdinPage *);
 bool odin_can_unload(OdinPage *);
+bool odin_restartable(OdinPage *, const char *url);
 
 #define ODIN_UPDATED 1
 #define ODIN_SUCCEEDED 2

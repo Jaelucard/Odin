@@ -12,6 +12,27 @@ struct PolicyTab: Codable {
     var navigation = "unknown"
     var lastInteractionMs: UInt64 = 0
     var keep: String?
+    var pinned = false
+}
+
+struct RestartPlan: Decodable {
+    struct Page: Decodable {
+        struct Record: Decodable {
+            let key: PageKey
+            let generation: UInt64
+            let url, title: String
+        }
+        let record: Record
+        let navigation: String
+        let keep: String?
+        let pinned: Bool
+    }
+    struct Session: Decodable {
+        let pages: [Page]
+        let selected: PageKey?
+    }
+    let session: Session
+    let starts: [PageCommand]
 }
 
 @MainActor
@@ -48,6 +69,22 @@ final class DiskRecovery: RecoveryPort {
     }
 
     func stop() { _ = try? Self.call(["op": "stop"]) }
+
+    func checkpoint(_ tabs: [PolicyTab], selected: PageKey?) throws {
+        var payload: [String: Any] = ["op": "checkpointTabs", "tabs": try encode(tabs)]
+        if let selected { payload["selected"] = try encode(selected) }
+        guard try Self.call(payload) as? Bool == true else { throw LaunchError("Session save failed") }
+    }
+
+    func restart() throws -> RestartPlan {
+        let reply = try Self.call(["op": "restart"])
+        return try JSONDecoder().decode(RestartPlan.self, from: JSONSerialization.data(withJSONObject: reply))
+    }
+
+    func activate(_ key: PageKey) throws -> PageCommand {
+        let reply = try Self.call(["op": "activate", "key": encode(key)])
+        return try JSONDecoder().decode(PageCommand.self, from: JSONSerialization.data(withJSONObject: reply))
+    }
 
     func pressure(_ level: String, tabs: [PolicyTab]) throws -> PageCommand? {
         let reply = try Self.call(["op": "pressure", "pressure": level, "tabs": encode(tabs)])

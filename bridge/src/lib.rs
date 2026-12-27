@@ -2,7 +2,7 @@
 //! pressure releases. Returning a command always happens after the disk commit.
 use odin_policy::{
     Error, Navigation, PageCommand, PageEvent, PageKey, Policy, Pressure, RecordKind, Recovery,
-    Scope, Session, Store, Tab,
+    Scope, Session, SessionPage, Store, Tab,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -25,15 +25,39 @@ thread_local! {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
-    Start { root: PathBuf, enabled: bool },
-    Pressure { pressure: Pressure, tabs: Vec<Tab> },
-    Archive { tab: Tab },
-    Restore { command: PageCommand },
-    Confirm { event: PageEvent, confirmed: bool },
-    Cancel { key: PageKey },
+    Start {
+        root: PathBuf,
+        enabled: bool,
+    },
+    Pressure {
+        pressure: Pressure,
+        tabs: Vec<Tab>,
+    },
+    Archive {
+        tab: Tab,
+    },
+    Restore {
+        command: PageCommand,
+    },
+    Confirm {
+        event: PageEvent,
+        confirmed: bool,
+    },
+    Cancel {
+        key: PageKey,
+    },
     Entries,
-    Checkpoint { session: Session },
+    Checkpoint {
+        session: Session,
+    },
+    CheckpointTabs {
+        tabs: Vec<Tab>,
+        selected: Option<PageKey>,
+    },
     Restart,
+    Activate {
+        key: PageKey,
+    },
     Stop,
 }
 
@@ -102,6 +126,19 @@ fn respond(slot: &mut Option<Runtime>, request: Request) -> Result<Value, Error>
             policy.rules = store.session().rules.clone();
             json!(true)
         }
+        Request::CheckpointTabs { tabs, selected } => {
+            let pages = tabs
+                .iter()
+                .map(SessionPage::from_tab)
+                .collect::<Result<_, _>>()?;
+            store.save_session(Session {
+                pages,
+                selected,
+                rules: store.session().rules.clone(),
+            })?;
+            json!(true)
+        }
+        Request::Activate { key } => json!(store.activate(&key)?),
         Request::Restart => {
             let starts = store.restart()?;
             json!({"starts": starts, "session": store.session()})
