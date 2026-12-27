@@ -15,10 +15,10 @@ import uuid
 
 from .drivers import launch
 from .native import Attribution, Darwin, host
-from .protocol import SUITES, Workload, digest, odin_components, order, require
+from .protocol import SUITES, Workload, digest, odin_components, order, require, strict_json
 from .report import markdown, replay
 from .trial import Session
-from .validate import validate_info, validate_run, validate_trial
+from .validate import validate_info, validate_run, validate_smoke, validate_trial
 
 CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
@@ -204,6 +204,12 @@ def parser():
     plan = commands.add_parser("plan", help="print the frozen schedule without launching browsers")
     run = commands.add_parser("run", help="collect a new native series in a new output folder")
     smoke = commands.add_parser("smoke", help="macOS functional checks only, no RAM/timing report")
+    verify = commands.add_parser("verify-smoke", help="replay a functional record offline on any host")
+    verify.add_argument("file", type=Path)
+    verify.add_argument("--tabs", type=int, choices=(1, 8, 24, 38), required=True)
+    verify.add_argument("--variant", choices=("chrome", "minimal-off", "minimal-on", "full-off", "full-on"),
+                        required=True)
+    verify.add_argument("--revision", help="full Git SHA of the Odin binary")
     report = commands.add_parser("report", help="validate and recompute from original trial files")
     report.add_argument("folder", type=Path)
     report.add_argument("--json", action="store_true")
@@ -226,6 +232,14 @@ def parser():
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
+        if args.command == "verify-smoke":
+            data = strict_json(args.file.read_bytes())
+            validate_smoke(data, Workload.load(args.tabs), args.variant, args.revision)
+            returns = [(r["id"], r["cycle"]) for r in data["results"] if r["deactivated"]]
+            print(json.dumps({"kind": "functional-replay", "variant": args.variant, "tabs": args.tabs,
+                              "build": data["info"]["build"], "attempts": len(data["results"]),
+                              "deactivated_returns": returns}))
+            return 0
         if args.command == "plan":
             w = Workload.load(SUITES[args.suite][0])
             print(json.dumps({"order": list(order(args.suite)), "controls": w.controls(),

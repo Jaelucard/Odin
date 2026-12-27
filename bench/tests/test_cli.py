@@ -114,6 +114,25 @@ class CommandFlow(unittest.TestCase):
         self.native.sample.assert_not_called()
         self.assertEqual(main(["report", str(self.out)]), 2)
 
+    def test_replay_smoke_checks_the_actual_observations_offline(self):
+        self.assertEqual(main(["smoke", "--browser", "odin", "--tabs", "24", *self.args]), 0)
+        path = self.out / "smoke.json"
+        verify = ["verify-smoke", str(path), "--tabs", "24", "--variant", "minimal-off", "--revision", REVISION]
+        self.assertEqual(main(verify), 0, self.stderr.getvalue())
+        self.assertEqual(main([*verify[:-1], "c" * 40]), 2)
+        data = json.loads(path.read_bytes())
+        for corrupt in (lambda x: x["results"].pop(),
+                        lambda x: x["results"][0]["steps"][0]["state"].update(id="wrong"),
+                        lambda x: x["final"]["after"].pop(),
+                        lambda x: x["final"]["reads"][0]["state"].update(document=99),
+                        lambda x: x.update(samples=[])):
+            broken = json.loads(json.dumps(data))
+            corrupt(broken)
+            path.write_text(json.dumps(broken), encoding="utf-8")
+            self.assertEqual(main(verify), 2)
+        self.assertEqual(self.events, ["minimal-off"])
+        self.native.sample.assert_not_called()
+
     def test_t01_disappears_at_50_seconds_after_its_last_action(self):
         lost = []
 

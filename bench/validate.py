@@ -100,8 +100,8 @@ def validate_samples(trial, w):
         previous = {p: row["start"] for p, row in by_pid.items()}
 
 
-def validate_result(result, task, cycle, offset, trial, w, previous):
-    """Replay one attempt in order. Pass only the most recent verified tab state forward."""
+def validate_actions(result, task, cycle, trial, w, previous):
+    """Replay one attempt in order, independent of any sampling or timing data."""
     tab = task["id"]
     selected = cycle > 0 and task["role"] != "background"
     require(result["id"] == tab and integer(result["cycle"]) and result["cycle"] == cycle
@@ -118,6 +118,35 @@ def validate_result(result, task, cycle, offset, trial, w, previous):
     check_deactivation(variant, task, deactivated, returning=selected,
                        optional=not selected and not chrome)
     document = None
+    actions = actions_for(task, cycle)
+    require(len(result["steps"]) == len(actions), f"{tab}: missing or extra action")
+    for action, step in zip(actions, result["steps"], strict=True):
+        require(step["op"] == (action["op"] if action else "read"), f"{tab}: wrong action")
+        require(isinstance(step["pending"], list), f"{tab}: missing poll history")
+        for observed in step["pending"]:
+            document = check_observation(variant, task, observed, document, returning=False)
+            pending = observed["state"]
+            mismatches = state_errors(w, task, cycle, action, pending, previous, trial["origin"])
+            require(mismatches and mismatches == observed["errors"] and
+                    can_poll(task, cycle, action, pending, previous, trial["origin"]),
+                    f"{tab}: unexpected polling")
+        state = step["state"]
+        document = check_observation(variant, task, step, document,
+                                     returning=selected and action is None)
+        if chrome and selected and action is None:
+            require(step["deactivated"] is deactivated, f"{tab}: inconsistent Chrome discard evidence")
+        errors = state_errors(w, task, cycle, action, state, previous, trial["origin"])
+        require(not errors and step["errors"] == [], f"{tab} {step['op']}: {', '.join(errors)}")
+        if action is not None or not cycle:
+            previous = state
+    return state
+
+
+def validate_result(result, task, cycle, offset, trial, w, previous):
+    """Timed replay always requires the complete schedule, samples and first action."""
+    state = validate_actions(result, task, cycle, trial, w, previous)
+    tab = task["id"]
+    selected = cycle > 0 and task["role"] != "background"
     total = result["timings_ms"]["total"]
     require(number(total) and total < task["timeout_ms"], f"{tab}: invalid total or timeout")
     if cycle:
@@ -130,40 +159,45 @@ def validate_result(result, task, cycle, offset, trial, w, previous):
     else:
         require(result["scheduled_ms"] is None and result["started_ms"] is None
                 and result["samples"] == [], f"{tab}: setup included in working interval")
-    actions = actions_for(task, cycle)
-    require(len(result["steps"]) == len(actions), f"{tab}: missing or extra action")
     last, resume = 0, None
-    for action, step in zip(actions, result["steps"], strict=True):
-        require(step["op"] == (action["op"] if action else "read"), f"{tab}: wrong action")
-        require(isinstance(step["pending"], list), f"{tab}: missing poll history")
+    for action, step in zip(actions_for(task, cycle), result["steps"], strict=True):
         for observed in step["pending"]:
-            document = check_observation(variant, task, observed, document, returning=False)
-            pending = observed["state"]
-            mismatches = state_errors(w, task, cycle, action, pending, previous, trial["origin"])
-            require(mismatches and mismatches == observed["errors"] and
-                    can_poll(task, cycle, action, pending, previous, trial["origin"]),
-                    f"{tab}: unexpected polling")
             require(number(observed["elapsed_ms"]) and last <= observed["elapsed_ms"] <= total,
                     f"{tab}: inconsistent poll timing")
             last = observed["elapsed_ms"]
         elapsed = step["elapsed_ms"]
         require(number(elapsed) and last <= elapsed <= total, f"{tab}: invalid action time")
-        state = step["state"]
-        document = check_observation(variant, task, step, document,
-                                     returning=selected and action is None)
-        if chrome and selected and action is None:
-            require(step["deactivated"] is deactivated, f"{tab}: inconsistent Chrome discard evidence")
-        errors = state_errors(w, task, cycle, action, state, previous, trial["origin"])
-        require(not errors and step["errors"] == [], f"{tab} {step['op']}: {', '.join(errors)}")
-        if action is not None or not cycle:
-            previous = state
-            if selected and resume is None:
-                resume = elapsed
+        if selected and action is not None and resume is None:
+            resume = elapsed
         last = elapsed
     observed = result["timings_ms"]["resume"]
     require((number(observed) if selected else observed is None) and observed == resume,
             f"{tab}: resume does not end at first successful action")
     return state
+
+
+def validate_smoke(data, w, variant, revision):
+    """A functional file can never certify the timing, ledger or Memory Saver gates."""
+    require(data["kind"] == "functional-only" and data["status"] == "functional-success"
+            and not data.get("error") and "samples" not in data, "incomplete or mixed smoke run")
+    require(data["variant"] == variant and data["workload_version"] == w.version,
+            "unexpected variant or workload")
+    require(re.fullmatch(r"[0-9a-f]{64}", data["binary_sha256"]), "invalid executable hash")
+    if variant != "chrome":
+        require(re.fullmatch(r"[0-9a-f]{40}", revision or ""), "provide the full Odin build revision")
+    validate_info(data["info"], variant, revision, timed=False)
+    require(re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}", data["origin"]), "nonlocal fixture")
+    require(data["focus"] == w.tasks[0]["id"], "wrong initial selection")
+    check_deactivation(variant, w.tasks[0], data["focus_deactivated"],
+                       returning=False, optional=variant == "chrome")
+    planned = [(0, t, None) for t in w.tasks] + list(w.schedule())
+    require(len(data["results"]) == len(planned), "missing or duplicate task attempts")
+    previous = {}
+    for result, (cycle, task, _) in zip(data["results"], planned, strict=True):
+        require("timings_ms" not in result and "samples" not in result, "mixed evidence")
+        tab = task["id"]
+        previous[tab] = validate_actions(result, task, cycle, data, w, previous.get(tab))
+    validate_final(data, w, previous, timed=False)
 
 
 def validate_trial(trial, expected, run, w):
