@@ -123,6 +123,12 @@ class CommandFlow(unittest.TestCase):
         data = json.loads(path.read_bytes())
         for corrupt in (lambda x: x["results"].pop(),
                         lambda x: x["results"][0]["steps"][0]["state"].update(id="wrong"),
+                        lambda x: x["results"][24].update(scheduled_ms=0),
+                        lambda x: x["results"][24].update(started_ms=0),
+                        lambda x: x["results"][0]["steps"][0].update(elapsed_ms=5001),
+                        lambda x: x.update(interval_end_ns=10),
+                        lambda x: x["final"].update(started_ns=10, finished_ns=1),
+                        lambda x: x["final"]["reads"][0].update(observed_ns=0),
                         lambda x: x["final"]["after"].pop(),
                         lambda x: x["final"]["reads"][0]["state"].update(document=99),
                         lambda x: x.update(samples=[])):

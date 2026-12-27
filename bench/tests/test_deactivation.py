@@ -20,6 +20,40 @@ def session(variant):
 
 
 class Collection(unittest.TestCase):
+    def test_false_restoration_fails_before_the_first_mutation(self):
+        for variant in ("full-on", "chrome"):
+            run = session(variant)
+            task = run.workload.tasks[8]
+            run.attempt(task)
+            run.driver.commands.clear()
+            if variant == "chrome":
+                evaluate = run.driver.evaluate
+                run.driver.evaluate = lambda *args: (evaluate(*args)[0], True)
+            else:
+                run.driver.reload = True
+            with self.assertRaisesRegex(RuntimeError, "fresh document"):
+                run.attempt(task, 1)
+            self.assertEqual(run.driver.commands, ["read"])
+
+    def test_protected_read_stops_before_an_action_can_hide_the_loss(self):
+        run = session("full-on")
+        task = run.workload.tasks[0]
+        run.attempt(task)
+        run.driver.commands.clear()
+        evaluate = run.driver.evaluate
+
+        def lose_state(*args):
+            state, flag = evaluate(*args)
+            if args[1] == "read":
+                state["status"] = "lost"
+            return state, flag
+
+        run.driver.evaluate = lose_state
+        with self.assertRaisesRegex(RuntimeError, "status"):
+            run.attempt(task, 1)
+        self.assertEqual(run.driver.commands, ["read"])
+        self.assertTrue(run.trial["results"][-1]["protected_failure"])
+
     def test_illegal_odin_select_stops_before_read_or_mutation(self):
         for variant, tab in (("minimal-off", 9), ("full-off", 19),
                              ("minimal-on", 4), ("full-on", 4)):

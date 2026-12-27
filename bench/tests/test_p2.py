@@ -11,7 +11,7 @@ import unittest
 
 from bench.protocol import FIXTURE_REVISION, FREEZE_SHA256, Workload, workload_digest
 from bench.final_state import FinalFailure, check_read, validate_final
-from bench.validate import validate_trial
+from bench.validate import validate_smoke, validate_trial
 from .controls import Driver, make_trial, metadata
 
 
@@ -95,10 +95,35 @@ class FrozenWorkload(unittest.TestCase):
                 self.assertEqual(len(trial["results"]), 3 * size)
                 self.assertEqual(len(trial["samples"]), 16 * size)
                 validate_trial(trial, run["order"][0], run, w)
+                # Loss on selection cannot be hidden by a later successful action.
+                for index, key, lost in ((0, "draft", ""), (2, "y", 0)):
+                    if index >= size:
+                        continue
+                    damaged = deepcopy(trial)
+                    damaged["results"][size + index]["steps"][0]["state"][key] = lost
+                    with self.assertRaisesRegex(ValueError, f"protected {key} changed"):
+                        validate_trial(damaged, run["order"][0], run, w)
                 # A success label over a lost draft must also fail the real P2 oracle.
                 trial["results"][size]["steps"][1]["state"]["draft"] = ""
                 with self.assertRaisesRegex(ValueError, "draft"):
                     validate_trial(trial, run["order"][0], run, w)
+
+    def test_mac_smoke_rejects_loss_before_actions_and_false_restores(self):
+        path = Path(__file__).parents[2] / "evidence/mac/a274a48/on07-24.json"
+        if not path.exists():
+            self.skipTest("Recorded Mac observations omitted from this test snapshot")
+        data = json.loads(path.read_bytes())
+        w, revision = Workload.load(24), data["info"]["build"]
+        validate_smoke(data, w, "full-on", revision)
+        for mutate, reason in (
+            (lambda d: d["results"][24]["steps"][0]["state"].update(draft=""), "protected draft changed"),
+            (lambda d: d["results"][50]["steps"][0]["state"].update(y=0), "protected y changed"),
+            (lambda d: d["results"][32].update(deactivated=True), "t09.*fresh document"),
+        ):
+            altered = deepcopy(data)
+            mutate(altered)
+            with self.assertRaisesRegex(ValueError, reason):
+                validate_smoke(altered, w, "full-on", revision)
 
     def test_actual_final_chrome_reads_and_protected_losses(self):
         path = Path(__file__).parents[1] / "evidence" / "jae-final-checks.json"

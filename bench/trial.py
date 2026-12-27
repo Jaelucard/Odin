@@ -5,7 +5,7 @@ import threading
 import time
 
 from .final_state import capture, validate_final
-from .protocol import SAMPLE_MS, TOLERANCE_MS, Workload, release_eligible, require, slot_samples
+from .protocol import SAMPLE_MS, TOLERANCE_MS, Workload, integer, release_eligible, require, slot_samples
 
 
 def milliseconds(seconds):
@@ -21,11 +21,24 @@ def actions_for(task, cycle):
     return [None, *task["actions"]]
 
 
-def state_errors(workload, task, cycle, action, state, previous, origin):
+def state_errors(workload, task, cycle, action, state, previous, origin, *, deactivated=False):
     errors = workload.driver.check(task, action, state, previous, origin=origin)
     if isinstance(state, dict):
         if state.get("hidden") is not (cycle > 0 and task["role"] == "background"):
             errors.append("wrong page visibility")
+        if cycle and action is None:
+            # Inspect the return before a click or scroll can repair lost state.
+            if task["protected"] and previous is not None:
+                for key in task["expected"]:
+                    if (key not in previous or type(state.get(key)) is not type(previous[key])
+                            or state.get(key) != previous[key]):
+                        errors.append(f"protected {key} changed before first action")
+            # The no-store server increments the per-page serial on every GET.
+            # A new document alone does not prove the browser discarded a tab.
+            if deactivated and not (previous and integer(previous.get("document"), 1)
+                                    and integer(state.get("document"), 1)
+                                    and state["document"] > previous["document"]):
+                errors.append("claimed deactivation without a fresh document")
     return errors
 
 
@@ -123,7 +136,8 @@ class Session:
                     if now() >= deadline:
                         raise TimeoutError("task deadline before page check")
                     state, discarded = self.driver.evaluate(task, script, deadline)
-                    errors = state_errors(self.workload, task, cycle, action, state, previous, self.origin)
+                    errors = state_errors(self.workload, task, cycle, action, state, previous, self.origin,
+                                          deactivated=result["deactivated"] or discarded)
                     observation = {"state": state, "elapsed_ms": milliseconds(now() - began),
                                    "errors": errors, "deactivated": discarded}
                     step.update(observation)

@@ -16,11 +16,14 @@ class Attempts(unittest.TestCase):
 
     def test_read_reload_poll_first_correct_action_only(self):
         self.task["actions"] = [{"op": "first", "poll": True}, {"op": "second"}]
+        self.session.attempt(self.task)
+        self.driver.commands.clear()
         self.driver.reload = True
         original = self.driver.evaluate
 
         def respond(task, script, deadline):
             state, discarded = original(task, script, deadline)
+            state["document"] = 2
             if script == "first":
                 state["status"] = "loading"
             if len(self.driver.commands) == 1:

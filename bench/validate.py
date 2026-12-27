@@ -126,7 +126,8 @@ def validate_actions(result, task, cycle, trial, w, previous):
         for observed in step["pending"]:
             document = check_observation(variant, task, observed, document, returning=False)
             pending = observed["state"]
-            mismatches = state_errors(w, task, cycle, action, pending, previous, trial["origin"])
+            mismatches = state_errors(w, task, cycle, action, pending, previous, trial["origin"],
+                                      deactivated=deactivated)
             require(mismatches and mismatches == observed["errors"] and
                     can_poll(task, cycle, action, pending, previous, trial["origin"]),
                     f"{tab}: unexpected polling")
@@ -135,7 +136,8 @@ def validate_actions(result, task, cycle, trial, w, previous):
                                      returning=selected and action is None)
         if chrome and selected and action is None:
             require(step["deactivated"] is deactivated, f"{tab}: inconsistent Chrome discard evidence")
-        errors = state_errors(w, task, cycle, action, state, previous, trial["origin"])
+        errors = state_errors(w, task, cycle, action, state, previous, trial["origin"],
+                              deactivated=deactivated)
         require(not errors and step["errors"] == [], f"{tab} {step['op']}: {', '.join(errors)}")
         if action is not None or not cycle:
             previous = state
@@ -179,7 +181,18 @@ def validate_result(result, task, cycle, offset, trial, w, previous):
 def validate_smoke(data, w, variant, revision):
     """A functional file can never certify the timing, ledger or Memory Saver gates."""
     require(data["kind"] == "functional-only" and data["status"] == "functional-success"
-            and not data.get("error") and "samples" not in data, "incomplete or mixed smoke run")
+            and not data.get("error"), "incomplete or mixed smoke run")
+    # Check all levels, including pending observations and the final inventory.
+    # The frozen page fields contain no timing or sampling keys.
+    stack = [data]
+    while stack:
+        value = stack.pop()
+        if isinstance(value, dict):
+            require(not any(key == "samples" or key.endswith(("_ms", "_ns")) for key in value),
+                    "mixed evidence in functional run")
+            stack.extend(value.values())
+        elif isinstance(value, list):
+            stack.extend(value)
     require(data["variant"] == variant and data["workload_version"] == w.version,
             "unexpected variant or workload")
     require(re.fullmatch(r"[0-9a-f]{64}", data["binary_sha256"]), "invalid executable hash")
@@ -194,13 +207,14 @@ def validate_smoke(data, w, variant, revision):
     require(len(data["results"]) == len(planned), "missing or duplicate task attempts")
     previous = {}
     for result, (cycle, task, _) in zip(data["results"], planned, strict=True):
-        require("timings_ms" not in result and "samples" not in result, "mixed evidence")
         tab = task["id"]
         previous[tab] = validate_actions(result, task, cycle, data, w, previous.get(tab))
     validate_final(data, w, previous, timed=False)
 
 
 def validate_trial(trial, expected, run, w):
+    # Only the series metadata has a kind in the native schema.
+    require("kind" not in trial, "unexpected trial kind or mixed evidence")
     require(all(trial[key] == value for key, value in expected.items())
             and trial["run_id"] == run["run_id"], "mixed series, pair or order")
     require(trial["status"] == "complete" and not trial.get("error"), "trial did not complete")
