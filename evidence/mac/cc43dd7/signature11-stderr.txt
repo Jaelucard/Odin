@@ -1,0 +1,2 @@
+Odin.app: valid on disk
+Odin.app: satisfies its Designated Requirement

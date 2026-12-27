@@ -1,0 +1,7 @@
+Odin --version exit=0
+codesign --verify --deep --strict exit=0
+tests11-cc43dd7-01 exit=0
+components11-cc43dd7-01 exit=0
+probe11-cc43dd7-01 exit=2
+visibility11 NOT RUN. Probe exited 2. The live two-process API test also reported that the Mac was locked.
+No timed trials or browser launches.

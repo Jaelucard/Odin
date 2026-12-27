@@ -1,0 +1,17 @@
+BUNDLE CHECK ONLY 017f6199cbb7261dde1d4982ec23945f5cf7f0ae9ee6f89dc63597e7661a414a {"libodin_engine.dylib": "3fe4ca94f8451558942acdebac17d9b929061089b40c9b7a9b5c6ec7e1575e7b", "libodin_recovery.dylib": "15053c7f0ac7004f9699c3db0682f1445a60f630611cb62488854950e2747f60", "manifest.json": "57976afc77d02953c9ff540ef9099273c40d7c7f90ea34c6a8536a7c6b186294"}
+OK actual bundle, synthetic baseline
+Rejected baseline manifest.json missing or mismatched Odin bundle components
+Rejected baseline libodin_engine.dylib missing libodin_engine.dylib hash
+OK legacy minimal off without recovery
+OK actual bundle, synthetic policy
+Rejected policy manifest.json missing or mismatched Odin bundle components
+Rejected policy libodin_engine.dylib missing libodin_engine.dylib hash
+Rejected policy libodin_recovery.dylib missing libodin_recovery.dylib hash
+OK actual bundle, synthetic ui
+Rejected ui manifest.json missing or mismatched Odin bundle components
+Rejected ui libodin_engine.dylib missing libodin_engine.dylib hash
+Rejected ui libodin_recovery.dylib missing libodin_recovery.dylib hash
+OK actual bundle, synthetic final
+Rejected final manifest.json missing or mismatched Odin bundle components
+Rejected final libodin_engine.dylib missing libodin_engine.dylib hash
+Rejected final libodin_recovery.dylib missing libodin_recovery.dylib hash

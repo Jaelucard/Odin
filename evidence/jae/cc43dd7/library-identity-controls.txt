@@ -1,0 +1,50 @@
+Jae synthetic preflight and five-pair replay, no actual browser or measurements.
+Base 4c456c028f3e3f72cfd4130ceeba96db4adec8c0 with the new unit tests and updated example hashes only.
+Command uv run --no-project --python 3.12 python -m unittest -v bench.tests.test_cli.CommandFlow.test_policy_suite_requires_recovery_library_before_any_launch bench.tests.test_report.PairedReports.test_cannot_score_a_series_with_consistently_missing_library_hashes
+
+test_policy_suite_requires_recovery_library_before_any_launch (bench.tests.test_cli.CommandFlow.test_policy_suite_requires_recovery_library_before_any_launch) ... FAIL
+test_cannot_score_a_series_with_consistently_missing_library_hashes (bench.tests.test_report.PairedReports.test_cannot_score_a_series_with_consistently_missing_library_hashes) ...
+  test_cannot_score_a_series_with_consistently_missing_library_hashes (bench.tests.test_report.PairedReports.test_cannot_score_a_series_with_consistently_missing_library_hashes) (library='libodin_engine.dylib') ... FAIL
+  test_cannot_score_a_series_with_consistently_missing_library_hashes (bench.tests.test_report.PairedReports.test_cannot_score_a_series_with_consistently_missing_library_hashes) (library='libodin_recovery.dylib') ... FAIL
+
+======================================================================
+FAIL: test_policy_suite_requires_recovery_library_before_any_launch (bench.tests.test_cli.CommandFlow.test_policy_suite_requires_recovery_library_before_any_launch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\lowja\.t3\projects\odin\bench\tests\test_cli.py", line 90, in test_policy_suite_requires_recovery_library_before_any_launch
+    self.assertEqual(main(self.run_args), 2)
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_cannot_score_a_series_with_consistently_missing_library_hashes (bench.tests.test_report.PairedReports.test_cannot_score_a_series_with_consistently_missing_library_hashes) (library='libodin_engine.dylib')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\lowja\.t3\projects\odin\bench\tests\test_report.py", line 44, in test_cannot_score_a_series_with_consistently_missing_library_hashes
+    with self.assertRaisesRegex(ValueError, library):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_cannot_score_a_series_with_consistently_missing_library_hashes (bench.tests.test_report.PairedReports.test_cannot_score_a_series_with_consistently_missing_library_hashes) (library='libodin_recovery.dylib')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\lowja\.t3\projects\odin\bench\tests\test_report.py", line 44, in test_cannot_score_a_series_with_consistently_missing_library_hashes
+    with self.assertRaisesRegex(ValueError, library):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.683s
+
+FAILED (failures=3)
+exit 1
+
+After the metadata checks at cc43dd7d918dcfca51b5a1f94a9cc6c8e5565581
+test_policy_suite_requires_recovery_library_before_any_launch (bench.tests.test_cli.CommandFlow.test_policy_suite_requires_recovery_library_before_any_launch) ... ok
+test_cannot_score_a_series_with_consistently_missing_library_hashes (bench.tests.test_report.PairedReports.test_cannot_score_a_series_with_consistently_missing_library_hashes) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.095s
+
+OK
+exit 0

@@ -1,0 +1,39 @@
+Jae Windows, decoded 93-source test packet cc43dd7d918dcfca51b5a1f94a9cc6c8e5565581
+uv run --no-project --python 3.12 python -B -m unittest -v bench.tests.test_native bench.tests.test_cli bench.tests.test_report
+test_absolute_sampling_and_overrun (bench.tests.test_native.Native.test_absolute_sampling_and_overrun) ... ok
+test_apple_layout_footprint_bytes_distinct_from_resident (bench.tests.test_native.Native.test_apple_layout_footprint_bytes_distinct_from_resident) ... ok
+test_block_locked_missing_and_sleeping_sessions (bench.tests.test_native.Native.test_block_locked_missing_and_sleeping_sessions) ... ok
+test_defer_without_stopping_competing_work (bench.tests.test_native.Native.test_defer_without_stopping_competing_work) ... ok
+test_enumerate_nested_and_detached_then_reused_pids (bench.tests.test_native.Native.test_enumerate_nested_and_detached_then_reused_pids) ... ok
+test_fail_on_wrong_group_missing_or_inaccessible_process (bench.tests.test_native.Native.test_fail_on_wrong_group_missing_or_inaccessible_process) ... ok
+test_live_ledger_for_two_owned_python_processes (bench.tests.test_native.Native.test_live_ledger_for_two_owned_python_processes) ... skipped 'requires actual libproc and CoreGraphics'
+test_one_whole_snapshot_retry_on_verified_exit (bench.tests.test_native.Native.test_one_whole_snapshot_retry_on_verified_exit) ... ok
+test_read_current_user_process_table_and_bundle_helpers (bench.tests.test_native.Native.test_read_current_user_process_table_and_bundle_helpers) ... ok
+test_session_flag_type_and_missing_key (bench.tests.test_native.Native.test_session_flag_type_and_missing_key) ... ok
+test_session_loss_during_sampling_invalidates_point (bench.tests.test_native.Native.test_session_loss_during_sampling_invalidates_point) ... ok
+test_collect_replay_and_refuse_to_overwrite (bench.tests.test_cli.CommandFlow.test_collect_replay_and_refuse_to_overwrite) ... ok
+test_guard_preserves_preflight_failure_and_never_launches (bench.tests.test_cli.CommandFlow.test_guard_preserves_preflight_failure_and_never_launches) ... ok
+test_policy_suite_requires_recovery_library_before_any_launch (bench.tests.test_cli.CommandFlow.test_policy_suite_requires_recovery_library_before_any_launch) ... ok
+test_protected_final_read_timeout_is_counted_and_stops_the_series (bench.tests.test_cli.CommandFlow.test_protected_final_read_timeout_is_counted_and_stops_the_series) ... ok
+test_replay_smoke_checks_the_actual_observations_offline (bench.tests.test_cli.CommandFlow.test_replay_smoke_checks_the_actual_observations_offline) ... ok
+test_smoke_is_functional_only (bench.tests.test_cli.CommandFlow.test_smoke_is_functional_only) ... ok
+test_stop_series_after_protected_loss (bench.tests.test_cli.CommandFlow.test_stop_series_after_protected_loss) ... ok
+test_t01_disappears_at_50_seconds_after_its_last_action (bench.tests.test_cli.CommandFlow.test_t01_disappears_at_50_seconds_after_its_last_action) ... ok
+test_alternating_pairs_and_ratio_of_medians (bench.tests.test_report.PairedReports.test_alternating_pairs_and_ratio_of_medians) ... ok
+test_cannot_score_a_series_with_consistently_missing_library_hashes (bench.tests.test_report.PairedReports.test_cannot_score_a_series_with_consistently_missing_library_hashes) ... ok
+test_deliberate_failures_cannot_pass_even_with_favorable_memory (bench.tests.test_report.PairedReports.test_deliberate_failures_cannot_pass_even_with_favorable_memory) ... ok
+test_miss_volatile_and_descriptive (bench.tests.test_report.PairedReports.test_miss_volatile_and_descriptive) ... ok
+test_not_pooled_samples_or_median_of_percentages (bench.tests.test_report.PairedReports.test_not_pooled_samples_or_median_of_percentages) ... ok
+test_raw_final_checks_are_mandatory_and_outside_the_sample_window (bench.tests.test_report.PairedReports.test_raw_final_checks_are_mandatory_and_outside_the_sample_window) ... ok
+test_reject_individual_result_and_raw_trace_corruption (bench.tests.test_report.PairedReports.test_reject_individual_result_and_raw_trace_corruption) ... ok
+test_reject_overlap_extra_missing_mixed_and_mistagged (bench.tests.test_report.PairedReports.test_reject_overlap_extra_missing_mixed_and_mistagged) ... ok
+test_replay_counts_missing_protected_tab_in_every_odin_trial (bench.tests.test_report.PairedReports.test_replay_counts_missing_protected_tab_in_every_odin_trial) ... ok
+test_replay_from_disk_uses_raw_files_not_stale_report (bench.tests.test_report.PairedReports.test_replay_from_disk_uses_raw_files_not_stale_report) ... ok
+test_subthreshold_standby_is_reported_but_is_not_a_gate (bench.tests.test_report.PairedReports.test_subthreshold_standby_is_reported_but_is_not_a_gate) ... ok
+
+----------------------------------------------------------------------
+Ran 30 tests in 4.365s
+
+OK (skipped=1)
+
+exit 0

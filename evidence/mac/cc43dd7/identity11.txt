@@ -1,0 +1,27 @@
+Collector cc43dd7d918dcfca51b5a1f94a9cc6c8e5565581
+Retained app 66b44458cbb5723b1b4d075e1521e749c4b9f126
+Collector packet SHA-256 848b9b2685a3c043614e1c804275658ac74c2fac442aba27ce89b5b1870db6d2
+Compared to 66b44458cbb5723b1b4d075e1521e749c4b9f126 excluding REVISION and generated files
+Added ['bench/tests/__init__.py', 'bench/tests/controls.py', 'bench/tests/test_cli.py', 'bench/tests/test_native.py', 'bench/tests/test_report.py'] Removed []
+Changed 6 bench/validate.py checks/native_ordinary.py checks/native_window.py checks/native_workflow.py checks/servo_api.py checks/test_native_window.py
+Compared to 3cd58b1e40220c22658ecc2c28ca020d6c1df6e7 excluding REVISION and generated files
+Added ['bench/tests/__init__.py', 'bench/tests/controls.py', 'bench/tests/test_cli.py', 'bench/tests/test_native.py', 'bench/tests/test_report.py'] Removed []
+Changed 1 bench/validate.py
+macOS and Python
+Darwin arm64
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+Python 3.12.11
+b964e58d058bd245e5c50c14df008d61d06e13d1ef2b6742b4a63f8739bcf8a1  ../../receive.py
+75dffc82859c42ada99e7c1bda8cbff51fcbd7f2d1f333344e3386f664281df2  ../../build08.txt
+566847683e4fff26a1098c5fda11d68480760b900a1ba2b235861e7f8a9dc2f1  ../../identitySnapshot.sha256
+017f6199cbb7261dde1d4982ec23945f5cf7f0ae9ee6f89dc63597e7661a414a  Odin.app/Contents/MacOS/Odin
+3fe4ca94f8451558942acdebac17d9b929061089b40c9b7a9b5c6ec7e1575e7b  Odin.app/Contents/Frameworks/libodin_engine.dylib
+15053c7f0ac7004f9699c3db0682f1445a60f630611cb62488854950e2747f60  Odin.app/Contents/Frameworks/libodin_recovery.dylib
+57976afc77d02953c9ff540ef9099273c40d7c7f90ea34c6a8536a7c6b186294  Odin.app/Contents/Resources/manifest.json
+66b44458cbb5723b1b4d075e1521e749c4b9f126
+Odin.app: valid on disk
+Odin.app: satisfies its Designated Requirement
+Odin --version exit=0
+codesign --verify --deep --strict exit=0

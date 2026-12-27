@@ -1,0 +1,119 @@
+Offline functional replay on Jae. No live browser, timing or memory collection.
+Revision cc43dd7d918dcfca51b5a1f94a9cc6c8e5565581 Python 3.12.13 Workload 1 Freeze 132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797
+
+Raw SHA-256 e09511b20cc53dc0caa38044b0cb47de80cbe949fb5bf751555ce8ae729993b9
+$ python -m bench verify-smoke evidence/mac/8056c92/off03-1.json --tabs 1 --variant minimal-off --revision 8056c92ae4d26d17de5e9288a94df3dc6b6ee511
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 1, "build": "8056c92ae4d26d17de5e9288a94df3dc6b6ee511", "attempts": 3, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 2d7ef28e8c3567563d6e0b11591824195c8c3c637b2f100342d8b8420f5136e9
+$ python -m bench verify-smoke evidence/mac/8056c92/off03-8.json --tabs 8 --variant minimal-off --revision 8056c92ae4d26d17de5e9288a94df3dc6b6ee511
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 8, "build": "8056c92ae4d26d17de5e9288a94df3dc6b6ee511", "attempts": 24, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 c687fa0a42f51d6fd09610dd87fecf0e931e4b21a58ea8645747a2a9600dd005
+$ python -m bench verify-smoke evidence/mac/8056c92/off03-24.json --tabs 24 --variant minimal-off --revision 8056c92ae4d26d17de5e9288a94df3dc6b6ee511
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 24, "build": "8056c92ae4d26d17de5e9288a94df3dc6b6ee511", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 68f1436cf2a65fd7598eea73b76e002d4c99abe28f25bebd7da482d63f91da13
+$ python -m bench verify-smoke evidence/mac/8056c92/on03-24.json --tabs 24 --variant full-on --revision 8056c92ae4d26d17de5e9288a94df3dc6b6ee511
+{"kind": "functional-replay", "variant": "full-on", "tabs": 24, "build": "8056c92ae4d26d17de5e9288a94df3dc6b6ee511", "attempts": 72, "deactivated_returns": [["t23", 1]]}
+exit 0 expected 0
+
+Raw SHA-256 e0831b66d58f8bca25141fbb4c83d6550e31319c689c4b1ceef67fa42a069569
+$ python -m bench verify-smoke evidence/mac/8056c92/full03-38.json --tabs 38 --variant full-on --revision 8056c92ae4d26d17de5e9288a94df3dc6b6ee511
+{"kind": "functional-replay", "variant": "full-on", "tabs": 38, "build": "8056c92ae4d26d17de5e9288a94df3dc6b6ee511", "attempts": 114, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 3090f69d7e8985b118fcc5f6de6b35a6b487b43dabacef6cbdf7c4145e117ea3
+$ python -m bench verify-smoke evidence/mac/8056c92/chrome03-1.json --tabs 1 --variant chrome
+{"kind": "functional-replay", "variant": "chrome", "tabs": 1, "build": "Chrome/159.0.8154.113", "attempts": 3, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 debab694f0e477cd9fb5fb352ef56815a804e28c884f183ebffa3116fa3bbff2
+$ python -m bench verify-smoke evidence/mac/8056c92/chrome03-8.json --tabs 8 --variant chrome
+Benchmark unavailable or invalid. incomplete or mixed smoke run
+exit 2 expected 2
+Original failure: t06 cycle 1: state_failure: no verified progress while hidden; hidden: expected True, observed False; wrong page visibility
+
+Raw SHA-256 2ebbb1b9dc18daab7edbe11c8b2d7bae1059033f4c9693f9f8fd9f7a2a930135
+$ python -m bench verify-smoke evidence/mac/8056c92/chrome03-24.json --tabs 24 --variant chrome
+Benchmark unavailable or invalid. incomplete or mixed smoke run
+exit 2 expected 2
+Original failure: t06 cycle 1: state_failure: no verified progress while hidden; hidden: expected True, observed False; wrong page visibility
+
+Raw SHA-256 3fd9c8dbe0b82eb5127fdb9cbb48a79194c681ee049882147d304516b849fa61
+$ python -m bench verify-smoke evidence/mac/2b205c4/off05-24.json --tabs 24 --variant minimal-off --revision 2b205c43130891b39af86c8fa6ce4d10db2f8ffe
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 24, "build": "2b205c43130891b39af86c8fa6ce4d10db2f8ffe", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 53f06419ce8f6414aa723a99f2813b56fcbc1118dc2833ca9f6e6722a6008dd8
+$ python -m bench verify-smoke evidence/mac/2b205c4/on05-24.json --tabs 24 --variant full-on --revision 2b205c43130891b39af86c8fa6ce4d10db2f8ffe
+{"kind": "functional-replay", "variant": "full-on", "tabs": 24, "build": "2b205c43130891b39af86c8fa6ce4d10db2f8ffe", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 cd55fec736be6c502326c91418d6d0ed1289340f3590d7beb4d1cf1c9e567518
+$ python -m bench verify-smoke evidence/mac/2b205c4/full05-38.json --tabs 38 --variant full-on --revision 2b205c43130891b39af86c8fa6ce4d10db2f8ffe
+{"kind": "functional-replay", "variant": "full-on", "tabs": 38, "build": "2b205c43130891b39af86c8fa6ce4d10db2f8ffe", "attempts": 114, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 66d59e04307a0e80264e019f5d155b92b7fc33cfea799ce98f2d57cbdc96facc
+$ python -m bench verify-smoke evidence/mac/16be0dc/on06-24.json --tabs 24 --variant full-on --revision 16be0dcefc1b464b537623483a501e2496d64f34
+{"kind": "functional-replay", "variant": "full-on", "tabs": 24, "build": "16be0dcefc1b464b537623483a501e2496d64f34", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 a2e4f0f25839b8f2aa16f40658e374f3bc67fb617ce2dbf053ae00aef6f125db
+$ python -m bench verify-smoke evidence/mac/a274a48/off07-1.json --tabs 1 --variant minimal-off --revision a274a48306dce2182116de99f8cd26dd207b89f4
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 1, "build": "a274a48306dce2182116de99f8cd26dd207b89f4", "attempts": 3, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 7b95e2c5f01517345bef5042c2a9029e33f9b050f6e07a849a15d64cf43f7eb3
+$ python -m bench verify-smoke evidence/mac/a274a48/off07-8.json --tabs 8 --variant minimal-off --revision a274a48306dce2182116de99f8cd26dd207b89f4
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 8, "build": "a274a48306dce2182116de99f8cd26dd207b89f4", "attempts": 24, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 552f82916f4a8b1086099dcd13d6eee61e30adee09be3df1db57e031bf92cd33
+$ python -m bench verify-smoke evidence/mac/a274a48/off07-24.json --tabs 24 --variant minimal-off --revision a274a48306dce2182116de99f8cd26dd207b89f4
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 24, "build": "a274a48306dce2182116de99f8cd26dd207b89f4", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 ecd447a16820e1d110c78427c917a2c10f876a380c89edf7d6b20dc8584bd735
+$ python -m bench verify-smoke evidence/mac/a274a48/on07-24.json --tabs 24 --variant full-on --revision a274a48306dce2182116de99f8cd26dd207b89f4
+{"kind": "functional-replay", "variant": "full-on", "tabs": 24, "build": "a274a48306dce2182116de99f8cd26dd207b89f4", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 080373b170739d9fc4df0683ae1affde19c9657bc9b023560585c0f51bcbd829
+$ python -m bench verify-smoke evidence/mac/a274a48/on07-38.json --tabs 38 --variant full-on --revision a274a48306dce2182116de99f8cd26dd207b89f4
+{"kind": "functional-replay", "variant": "full-on", "tabs": 38, "build": "a274a48306dce2182116de99f8cd26dd207b89f4", "attempts": 114, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 2ad3580ca64dce2989cc8d8fe1ee4556c6479010ac9380f6b0353f925b3c5bd9
+$ python -m bench verify-smoke evidence/mac/66b4445/off08-1.json --tabs 1 --variant minimal-off --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 1, "build": "66b44458cbb5723b1b4d075e1521e749c4b9f126", "attempts": 3, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 7ba4c2b807c26f109d20ed3f70938fd874eaf6b67fe140a062c2e52e6f3af0d1
+$ python -m bench verify-smoke evidence/mac/66b4445/off08-8.json --tabs 8 --variant minimal-off --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 8, "build": "66b44458cbb5723b1b4d075e1521e749c4b9f126", "attempts": 24, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 85bac6b1311baa4b8c60a8a5c8e307e77acf3c853fb8bac5c49b51f33c4c8caf
+$ python -m bench verify-smoke evidence/mac/66b4445/off08-24.json --tabs 24 --variant minimal-off --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+{"kind": "functional-replay", "variant": "minimal-off", "tabs": 24, "build": "66b44458cbb5723b1b4d075e1521e749c4b9f126", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 a71e55f5a5087094475c9766311b7e30a39063b9e0e0c5ebbf40684a927cde1e
+$ python -m bench verify-smoke evidence/mac/66b4445/minon08-24.json --tabs 24 --variant minimal-on --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+{"kind": "functional-replay", "variant": "minimal-on", "tabs": 24, "build": "66b44458cbb5723b1b4d075e1521e749c4b9f126", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 3df0bd6eb1287ca5ae7ce4157366d04cf7d92130a4f827ce09a1380eb103c77e
+$ python -m bench verify-smoke evidence/mac/66b4445/on08-24.json --tabs 24 --variant full-on --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+{"kind": "functional-replay", "variant": "full-on", "tabs": 24, "build": "66b44458cbb5723b1b4d075e1521e749c4b9f126", "attempts": 72, "deactivated_returns": []}
+exit 0 expected 0
+
+Raw SHA-256 12a4ff7ad87bdd7bc26ca17ab62aeb7fa1a38cf80f4dbf26ac06eadf9571b295
+$ python -m bench verify-smoke evidence/mac/66b4445/on08-38.json --tabs 38 --variant full-on --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+{"kind": "functional-replay", "variant": "full-on", "tabs": 38, "build": "66b44458cbb5723b1b4d075e1521e749c4b9f126", "attempts": 114, "deactivated_returns": []}
+exit 0 expected 0
