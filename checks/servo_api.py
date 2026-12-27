@@ -115,10 +115,18 @@ class Engine:
         self.must(self.lib.odin_evaluate(page, self.seq, code.encode()))
         return self.wait(page, self.seq, timeout)
 
-    def expect(self, page, valid, label):
+    def expect(self, page, valid, label, probe=expression()):
         end = time.monotonic() + 8
         while True:
-            value = self.evaluate(page)
+            try:
+                value = self.evaluate(page, probe)
+            except RuntimeError as error:
+                # A read issued just before pushState can become stale. Only
+                # retry a read-only observation, never the input or navigation.
+                if str(error) != "Document changed during JavaScript evaluation" or time.monotonic() >= end:
+                    raise
+                time.sleep(0.04)
+                continue
             if valid(value):
                 return value
             if time.monotonic() > end:
@@ -179,6 +187,11 @@ def exercise(runtime, case, record):
             record("typed", runtime.expect(a, lambda v: v["draft"] == "odin", "draft"))
             b, _ = load("t03")
             runtime.must(runtime.lib.odin_resize(b, 760, 520, 1))
+            def sized(size):
+                frame = runtime.frames.get(b, {})
+                return size == [760, 520] == [frame.get("width"), frame.get("height")] and frame["levels"] > 3
+            record("resized", runtime.expect(b, sized, "resize", "JSON.stringify([innerWidth,innerHeight])"))
+            runtime.must(runtime.lib.odin_pointer(b, 1, 180, 140, 0, 0, 0, 0))
             runtime.must(runtime.lib.odin_pointer(b, 5, 180, 140, 0, 0, 380, 0))
             record("wheel", runtime.expect(b, lambda v: v["y"] > 0, "scroll"))
             runtime.show(a)
@@ -208,6 +221,8 @@ def exercise(runtime, case, record):
         else:
             task = tasks[case]
             a, _ = load(case)
+            runtime.evaluate(a, "window.observedVisibility=[];document.addEventListener('visibilitychange',"
+                             "e=>observedVisibility.push([document.visibilityState,e.isTrusted]));JSON.stringify(true)")
             runtime.click(a, "#start")
             begun = runtime.expect(a, lambda v: not check(task, task["setup"][0], v, origin=origin), "start")
             record("started", begun)
@@ -215,6 +230,10 @@ def exercise(runtime, case, record):
             done = runtime.expect(a, lambda v: not check(task, task["actions"][0], v, begun, origin=origin),
                                   "progress while hidden")
             record("hidden", done)
+            runtime.show(a)
+            observed = runtime.expect(a, lambda v: v == [["hidden", True], ["visible", True]],
+                                      "trusted page visibility events", "JSON.stringify(observedVisibility)")
+            record("visibility-events", observed)
 
 
 def public_cases():

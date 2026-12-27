@@ -8,7 +8,7 @@ if [[ -f REVISION ]]; then
     rev=$(cat REVISION)
 else
     rev=$(git rev-parse HEAD)
-    [[ -z $(git status --porcelain --untracked-files=normal -- Cargo.toml Cargo.lock scripts shared app engine ui policy bridge workload) ]] ||
+    [[ -z $(git status --porcelain --untracked-files=normal -- Cargo.toml Cargo.lock scripts tools/servo_visibility.py shared app engine ui policy bridge workload) ]] ||
         { echo 'Commit the build inputs first to preserve revision identity' >&2; exit 2; }
 fi
 [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid revision' >&2; exit 2; }
@@ -59,7 +59,13 @@ if [[ $variant != simulation ]]; then
         xcrun swiftc "${flags[@]}" -typecheck "${sources[@]}"
         exit 0
     fi
-    cargo build --release --locked "${packages[@]}"
+    cache="${CARGO_HOME:-$HOME/.cargo}/registry/cache"
+    if ! compgen -G "$cache/*/servo-script-0.9.0.crate" >/dev/null; then
+        cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+    fi
+    override=$(python3 tools/servo_visibility.py --cache "$cache" --target "$CARGO_TARGET_DIR")
+    echo "Using private Servo visibility override $override"
+    cargo --config "$override" build --release --locked "${packages[@]}"
     for name in "${libs[@]}"; do
         file="lib$name.dylib"
         cp "$CARGO_TARGET_DIR/release/$file" "$frameworks/$file"

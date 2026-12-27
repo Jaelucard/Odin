@@ -154,6 +154,7 @@ class Window:
 
     def history(self):
         a = self.open("t02")
+        destination = self.tasks["t02"]["actions"][0]["expected"]
         self.click("t02", "#open")
         for op, expected in [(None, "Map"), ("back", "Index"), ("forward", "Map")]:
             if op:
@@ -161,11 +162,14 @@ class Window:
             state = until(lambda: self.read("t02"), lambda v: v["status"] == expected, "history")
             self.record(op or "link", state)
             require(state["document"] == a["document"], "same-page history replaced the document")
+            target = a if op == "back" else destination
+            require(all(state[key] == target[key] for key in ("path", "heading", "status")),
+                    "wrong same-page history entry")
         self.op("reload", id="t02")
         state = until(lambda: self.read("t02"), lambda v: v and v["document"] != a["document"],
                       "fresh GET on reload")
         self.record("reloaded", state)
-        require(state["status"] == "Map" and state["path"] == "/page/t02?view=map",
+        require(all(state[key] == destination[key] for key in ("path", "heading", "status")),
                 "reload landed on the wrong history entry")
 
     def recovery(self, enabled, refuse):
