@@ -1,0 +1,9 @@
+[package]
+name = "odin-servo-check"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+servo.workspace = true
+dpi = "0.1"
