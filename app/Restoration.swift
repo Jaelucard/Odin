@@ -86,7 +86,8 @@ final class LiveSession {
               command.generation > (dispatched[command.key] ?? 0) else {
             throw LaunchError("No repeatable session address")
         }
-        let expected = try starts[command.key] ?? disk.activate(command.key, generation: command.generation)
+        let expected = try starts[command.key] ?? disk.activate(
+            command.key, generation: command.generation, background: state.current?.key != command.key)
         guard expected.key == command.key, expected.kind == .restore,
               expected.generation == command.generation, expected.url == command.url else {
             throw LaunchError("The saved session changed")
@@ -103,8 +104,8 @@ final class LiveSession {
             let pending = original.flatMap { $0.url == page.restoreURL ? $0 : nil }
             let address = pending?.url ?? page.url
             guard ProductAddress.web(address) == address else { continue }
-            let replay = pending != nil ||
-                (page.load == .ready && page.protections.isEmpty && canReplay(page.key, page.generation, address))
+            let replay = page.protections.isEmpty && (pending != nil ||
+                (page.load == .ready && canReplay(page.key, page.generation, address)))
             var tab = PolicyTab(key: page.key, generation: page.generation,
                                 url: address, title: pending?.title ?? page.title)
             tab.navigation = replay ? "get" : "unknown"

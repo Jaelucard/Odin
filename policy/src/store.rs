@@ -404,7 +404,7 @@ impl Store {
     /// commands. Forms, unknown provenance and unsafe schemes remain placeholders.
     pub fn restart(&mut self) -> Result<Vec<PageCommand>, Error> {
         self.pending.clear();
-        self.start_session_pages(None)
+        self.start_session_pages(None, false)
     }
 
     /// A user selected a deferred session shell. Start just that page and
@@ -416,8 +416,19 @@ impl Store {
     /// Reserve a specific UI attempt before dispatch. A failed disk write can
     /// leave gaps in the UI sequence. Never reissue an older generation.
     pub fn activate_at(&mut self, key: &PageKey, generation: u64) -> Result<PageCommand, Error> {
+        self.reserve_at(key, generation, true)
+    }
+
+    /// An inactive split peer needs a durable generation of its own, without
+    /// taking the focused tab's place in the next restart plan.
+    pub fn reserve_at(
+        &mut self,
+        key: &PageKey,
+        generation: u64,
+        select: bool,
+    ) -> Result<PageCommand, Error> {
         self.check(key)?;
-        self.start_session_pages(Some((key, generation)))?
+        self.start_session_pages(Some((key, generation)), select)?
             .pop()
             .ok_or(Error::Missing)
     }
@@ -425,6 +436,7 @@ impl Store {
     fn start_session_pages(
         &mut self,
         activation: Option<(&PageKey, u64)>,
+        select: bool,
     ) -> Result<Vec<PageCommand>, Error> {
         let mut next = self.state.clone();
         let mut starts = vec![];
@@ -459,7 +471,9 @@ impl Store {
         }
         if !starts.is_empty() {
             if let Some((key, _)) = activation {
-                next.session.selected = Some(key.clone());
+                if select {
+                    next.session.selected = Some(key.clone());
+                }
                 self.cancel(key);
             }
             self.commit(next)?;

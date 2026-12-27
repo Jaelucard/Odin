@@ -10,6 +10,29 @@ fn session_for(id: usize) -> Session {
 }
 
 #[test]
+fn inactive_split_reservation_survives_an_interruption_without_stealing_selection() {
+    let scratch = Scratch::new();
+    let mut store = scratch.store();
+    let mut session = session_for(1);
+    session.pages.push(SessionPage::from_tab(&tab(2)).unwrap());
+    store.save_session(session).unwrap();
+    assert_eq!(store.restart().unwrap()[0].key, key(1));
+    assert_eq!(store.reserve_at(&key(2), 2, false).unwrap().generation, 2);
+    drop(store);
+    let mut store = scratch.store();
+    assert_eq!(store.session().selected, Some(key(1)));
+    let starts = store.restart().unwrap();
+    assert_eq!(starts.len(), 1);
+    assert_eq!(starts[0].key, key(1));
+    assert!(matches!(
+        store.reserve_at(&key(2), 2, false),
+        Err(Error::Stale)
+    ));
+    assert_eq!(store.activate(&key(2)).unwrap().generation, 3);
+    assert_eq!(store.session().selected, Some(key(2)));
+}
+
+#[test]
 fn each_session_retry_reserves_its_own_generation_before_dispatch() {
     let scratch = Scratch::new();
     let mut store = scratch.store();

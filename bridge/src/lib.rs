@@ -58,6 +58,8 @@ enum Request {
     Activate {
         key: PageKey,
         generation: Option<u64>,
+        #[serde(default)]
+        background: bool,
     },
     Stop,
 }
@@ -139,9 +141,14 @@ fn respond(slot: &mut Option<Runtime>, request: Request) -> Result<Value, Error>
             })?;
             json!(true)
         }
-        Request::Activate { key, generation } => json!(match generation {
-            Some(value) => store.activate_at(&key, value)?,
-            None => store.activate(&key)?,
+        Request::Activate {
+            key,
+            generation,
+            background,
+        } => json!(match (generation, background) {
+            (Some(value), _) => store.reserve_at(&key, value, !background)?,
+            (None, false) => store.activate(&key)?,
+            (None, true) => return Err(Error::InvalidRecord),
         }),
         Request::Restart => {
             let starts = store.restart()?;

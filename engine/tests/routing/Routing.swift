@@ -134,9 +134,14 @@ struct Routing {
 
         let during = PageKey(profile: "test", tab: "during")
         send(during, .open, 1, base + "initial")
+        send(during, .select, 1)
+        let visibleView = engine.surface(for: during) as! ServoSurface
         send(during, .back, 2)
+        engine.keyboard(visibleView, true, "x", "KeyX", 0, false)
         await flush()
         precondition(received.last?.outcome == .unsupported && received.last?.url == base + "initial")
+        let beforeRefusal = try await evaluate(during)
+        precondition(beforeRefusal == base + "initial|0|0|", "Input reached the superseded loading document")
         send(during, .navigate, 3, base + "redirect")
         send(during, .forward, 4)
         await flush()
@@ -145,6 +150,17 @@ struct Routing {
         let actual = try await evaluate(during)
         precondition(actual == base + "actual|0|0|")
         print("PASS refused history reports the actual document and title after open and redirect")
+        var latestEdits: (UInt64, Bool)?
+        engine.onEditChange = { key, generation, dirty in
+            if key == during { latestEdits = (generation, dirty) }
+        }
+        engine.keyboard(visibleView, true, "x", "KeyX", 0, false)
+        precondition(latestEdits?.0 == 4 && latestEdits?.1 == true)
+        send(during, .forward, 5)
+        precondition(latestEdits?.0 == 5 && latestEdits?.1 == true, "Refused history must carry forward the edits")
+        let textAfterRefusal = try await evaluate(during)
+        precondition(textAfterRefusal == base + "actual|0|0|x")
+        print("PASS reject input to superseded documents and reconcile retained edits on refused traversal")
 
         send(b, .close, 1)
         send(b, .open, 2, base + "new")

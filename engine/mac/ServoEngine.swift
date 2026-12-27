@@ -250,6 +250,7 @@ final class ServoEngine: BrowserEngine {
                 let preserved = page.phase == .ready && odin_ready(page.raw)
                 if preserved { page.command = command }
                 if preserved && command.kind != .navigate {
+                    onEditChange?(key, command.generation, odin_has_edits(page.raw))
                     onEvent?(PageEvent(command: command, outcome: .unsupported,
                                        url: page.displayedURL, title: page.displayedTitle, detail: error.message))
                 } else {
@@ -446,13 +447,16 @@ final class ServoEngine: BrowserEngine {
 
     func pointer(_ surface: ServoSurface, _ action: Int32, _ point: CGPoint, _ button: UInt16,
                  _ dx: CGFloat, _ dy: CGFloat, _ flags: UInt32) {
-        guard let page = page(for: surface), page.visible, !stopped else { return }
+        guard let page = page(for: surface), page.visible, !stopped,
+              page.deferredHistory == nil, page.command.generation == generations[surface.key] else { return }
         _ = odin_pointer(page.raw, action, Float(point.x), Float(point.y), button, Double(dx), Double(dy), flags)
     }
 
     func keyboard(_ surface: ServoSurface, _ down: Bool, _ value: String, _ code: String,
                   _ flags: UInt32, _ repeated: Bool) {
-        guard let page = page(for: surface), page.visible, selected == surface.key, !stopped else { return }
+        guard let page = page(for: surface), page.visible, selected == surface.key, !stopped,
+              page.deferredHistory == nil, page.command.generation == generations[surface.key],
+              page.phase == .ready, odin_ready(page.raw) else { return }
         _ = sendKey(page, down, value, code, flags, repeated)
     }
 

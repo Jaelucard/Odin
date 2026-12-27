@@ -95,6 +95,63 @@ private enum RestoredWindow {
         print("PASS verified reopen in a fresh tab consumes only its temporary library record")
         second.stop()
         try interruption(root.appendingPathComponent("interruption"), origin: origin)
+        try protectedRestart(root.appendingPathComponent("protected"), origin: origin)
+        try peerSelection(root.appendingPathComponent("peer"), origin: origin)
+    }
+
+    @MainActor static func protectedRestart(_ root: URL, origin: String) throws {
+        let key = PageKey(profile: "test", tab: "t24")
+        let original = origin + "/page/t24"
+        for failed in [false, true] {
+            let disk = try DiskRecovery(root: root.appendingPathComponent(String(failed)), enabled: false)
+            defer { disk.stop() }
+            var saved = PolicyTab(key: key, generation: 1, url: original)
+            saved.navigation = "get"
+            try disk.checkpoint([saved], selected: key)
+            let browser = ProductSession(simulated: false, libraryStore: nil)
+            let live = LiveSession(state: browser, disk: disk, origin: origin) { _, _, _ in true }
+            try live.resume()
+            let start = browser.flushCommands().first { $0.kind == .restore }!
+            try live.authorize(start)
+            _ = browser.receive(PageEvent(command: start, outcome: .updated, url: origin + "/page/redirect"))
+            precondition(browser.reflectEdits(key, generation: start.generation, editing: true))
+            if failed { _ = browser.receive(PageEvent(command: start, outcome: .failed, detail: "Offline")) }
+            try live.checkpoint()
+            let next = try disk.restart()
+            precondition(next.starts.isEmpty, "An edited pending or failed restore must not replay")
+            precondition(next.session.pages.first?.record.url == original)
+        }
+        print("PASS edited pending and failed restores retain only their original address")
+    }
+
+    @MainActor static func peerSelection(_ root: URL, origin: String) throws {
+        let disk = try DiskRecovery(root: root, enabled: false)
+        defer { disk.stop() }
+        let pages = ["t20", "t21"].map { id -> PolicyTab in
+            var tab = PolicyTab(key: PageKey(profile: "test", tab: id), generation: 1, url: origin + "/page/" + id)
+            tab.navigation = "get"
+            return tab
+        }
+        try disk.checkpoint(pages, selected: pages[0].key)
+        let browser = ProductSession(simulated: false, libraryStore: nil)
+        let live = LiveSession(state: browser, disk: disk, origin: origin) { _, _, _ in true }
+        try live.resume()
+        let start = browser.flushCommands().first { $0.kind == .restore }!
+        try live.authorize(start)
+        _ = browser.receive(PageEvent(command: start, outcome: .succeeded, url: start.url))
+        browser.split(with: pages[1].key)
+        let peer = browser.flushCommands().first { $0.kind == .restore }!
+        try live.authorize(peer)
+        precondition(browser.current?.key == start.key && peer.key == pages[1].key)
+        // Stop before any debounced checkpoint can repair an incorrect on-disk selection.
+        disk.stop()
+        let reopened = try DiskRecovery(root: root, enabled: false)
+        defer { reopened.stop() }
+        let next = try reopened.restart()
+        precondition(next.session.selected == start.key && next.starts.map(\.key) == [start.key],
+                     "An inactive split peer must not become the selected tab on disk")
+        precondition(next.session.pages.first { $0.record.key == peer.key }?.record.generation == peer.generation)
+        print("PASS inactive split peer reserves a generation without changing the durable selection")
     }
 
     @MainActor static func interruption(_ root: URL, origin: String) throws {
