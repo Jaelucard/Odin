@@ -133,7 +133,8 @@ private enum Integration {
         let basic = try LaunchOptions(["--minimal", "--url", target], hasProduct: true)
         assertTrue(!basic.automatic && basic.window == .minimal, "baseline starts with policy off")
         let bad = [["--bench", "--profile-dir", path.path], ["--bench", "--simulate"],
-                   ["--window", "other"], ["--bench", "--url", target], ["--policy", "maybe"]]
+                   ["--window", "other"], ["--bench", "--url", target], ["--policy", "maybe"],
+                   ["--unclassified-pages"], ["--bench", "--unclassified-pages"]]
         for args in bad {
             assertTrue((try? LaunchOptions(args, hasProduct: true)) == nil, "refused unsafe mode \(args.first!)")
         }
@@ -144,6 +145,15 @@ private enum Integration {
         assertTrue((try? LaunchOptions(exercise, hasProduct: true)) == nil, "reject accidental profile reuse")
         assertTrue((try? LaunchOptions(exercise + ["--resume-workflow"], hasProduct: true)) != nil,
                    "permit explicit restart of matching test profile")
+        assertTrue((try? LaunchOptions(exercise + ["--resume-workflow", "--unclassified-pages"], hasProduct: true)) == nil,
+                   "refuse to change recognition on restart")
+        let plain = ["--workflow-origin", origin, "--profile-dir", root.appendingPathComponent("ordinary").path]
+        let ordinary = try LaunchOptions(plain + ["--unclassified-pages"], hasProduct: true)
+        assertTrue(ordinary.unclassifiedPages && ordinary.mode == .workflow, "ordinary pages use isolated workflow storage")
+        assertTrue((try? LaunchOptions(plain + ["--resume-workflow"], hasProduct: true)) == nil,
+                   "ordinary pages never inherit fixture trust")
+        assertTrue((try? LaunchOptions(plain + ["--resume-workflow", "--unclassified-pages"], hasProduct: true)) != nil,
+                   "allow restart in the original unclassified session")
         for other in ["https://example.invalid", "http://127.0.0.1:9", origin + "/page/t19"] {
             assertTrue((try? LaunchOptions(["--workflow-origin", other, "--profile-dir", temporary.path,
                                              "--resume-workflow"], hasProduct: true)) == nil,

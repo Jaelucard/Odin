@@ -40,7 +40,7 @@ def main():
         cli.error("use the full source revision")
     library = args.library.resolve(strict=True)
     remote = args.suite == "public"
-    allowed = list(public_cases()) if remote else ["input", "history", "release", "diagnostics", "t06", "t08", "t07"]
+    allowed = list(public_cases()) if remote else ["input", "history", "forms", "release", "diagnostics", "t06", "t08", "t07"]
     if args.suite == "sessions":
         allowed = ["tabs1", "tabs8", "tabs24", "tabs38"]
     if args.single in allowed:

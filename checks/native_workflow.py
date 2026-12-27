@@ -16,11 +16,13 @@ from .native_window import Window, site, until
 
 
 @contextmanager
-def product(executable, revision, root, origin, resume, record):
+def product(executable, revision, root, origin, resume, record, *, unclassified=False):
     command = [str(executable.resolve()), "--workflow-origin", origin,
                "--profile-dir", str(root / "profile"), "--window", "full", "--policy", "off"]
     if resume:
         command.append("--resume-workflow")
+    if unclassified:
+        command.append("--unclassified-pages")
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
                           start_new_session=True, env={**os.environ, "TMPDIR": str(root)}) as process:
         try:

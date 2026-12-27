@@ -174,7 +174,7 @@ final class ControlPipe {
                       r.role == task.role, r.protection == task.protection, r.reload_safe == task.reload_safe
                 else { throw LaunchError("Unrecognized workload tab, origin or protection") }
                 port = server
-                session.register(task, key: key, url: address)
+                if !options.unclassifiedPages { session.register(task, key: key, url: address) }
                 waiting = (key, .open)
                 #if PRODUCT
                 if options.mode == .workflow, let shell = host as? ProductWindowController {

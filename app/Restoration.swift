@@ -128,7 +128,8 @@ final class LiveSession {
     private func save() {
         do { try checkpoint() }
         catch {
-            state.inform("Could not save the latest session. The previous snapshot was kept.")
+            // A directory sync may fail after the replacement is already visible.
+            state.inform("Could not confirm the session save. Recent changes may be lost on restart.")
             FileHandle.standardError.write(Data("Odin session: \(error.localizedDescription)\n".utf8))
         }
     }

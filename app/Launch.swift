@@ -15,6 +15,7 @@ struct LaunchOptions {
     let size: CGSize
     let profile: URL?
     let fixtureOrigin: String?
+    let unclassifiedPages: Bool
 
     init(_ args: [String], hasProduct: Bool) throws {
         var values: [String: String] = [:]
@@ -23,7 +24,7 @@ struct LaunchOptions {
         var iter = args.makeIterator()
         while let key = iter.next() {
             switch key {
-            case "--bench", "--simulate", "--ui-smoke", "--minimal", "--resume-workflow":
+            case "--bench", "--simulate", "--ui-smoke", "--minimal", "--resume-workflow", "--unclassified-pages":
                 guard flags.insert(key).inserted else { throw LaunchError("Repeated flag \(key)") }
             case "--window", "--profile-dir", "--policy", "--width", "--height", "--url", "--workflow-origin":
                 guard let value = iter.next(), !value.hasPrefix("--"), !value.isEmpty else {
@@ -41,6 +42,10 @@ struct LaunchOptions {
         let simulated = flags.contains("--simulate")
         let workflow = values["--workflow-origin"]
         let resume = flags.contains("--resume-workflow")
+        unclassifiedPages = flags.contains("--unclassified-pages")
+        guard !unclassifiedPages || workflow != nil else {
+            throw LaunchError("An isolated workflow is required for unclassified page tests")
+        }
         if let workflow {
             guard !simulated, !bench, let port = URLComponents(string: workflow)?.port,
                   (1...65535).contains(port), workflow == "http://127.0.0.1:\(port)" else {
@@ -86,7 +91,9 @@ struct LaunchOptions {
             }
             if let workflow {
                 let marker = url.appendingPathComponent("odin-fixture-v1")
-                let token = Data(("Odin synthetic session\n" + workflow + "\n").utf8)
+                // Never resume an ordinary-page test as a trusted fixture session.
+                let scope = unclassifiedPages ? "ordinary pages\n" : ""
+                let token = Data(("Odin synthetic session\n" + workflow + "\n" + scope).utf8)
                 if resume {
                     let metadata = try marker.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
                     guard metadata.isRegularFile == true, metadata.isSymbolicLink != true,

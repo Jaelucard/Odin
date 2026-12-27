@@ -170,6 +170,36 @@ def require(condition, message):
 
 def exercise(runtime, case, record):
     tasks = {t["id"]: t for t in load_manifest()["tasks"]}
+    if case == "forms":
+        from .native_ordinary import GET_TARGET, POST_TARGET, form_script, ordinary_site
+        with ordinary_site() as (origin, requests):
+            for source, method, path in [("t03", "GET", GET_TARGET), ("t04", "POST", POST_TARGET)]:
+                view, address = runtime.open(origin + tasks[source]["page"])
+                require(runtime.lib.odin_restartable(view, address.encode()), "initial GET lost")
+                require(runtime.evaluate(view, form_script(method)), "form missing")
+                runtime.click(view, "#ordinary-submit")
+                target = origin + path
+                deadline = time.monotonic() + 12
+                event = Event()
+                # Page-driven navigation has an updated event, no second
+                # terminal event for the already completed open command.
+                while time.monotonic() < deadline:
+                    runtime.tick()
+                    while runtime.lib.odin_poll(view, c.byref(event)):
+                        if event.kind == 3:
+                            raise RuntimeError((event.detail or b"navigation failed").decode())
+                    if requests().get(method + " " + path) and runtime.lib.odin_ready(view):
+                        result = runtime.evaluate(view, "JSON.stringify([location.href,document.readyState])")
+                        if result == [target, "complete"]:
+                            break
+                    time.sleep(0.01)
+                else:
+                    raise TimeoutError("form navigation " + method)
+                require(requests()[method + " " + path] == 1, "unexpected form request count")
+                require(not runtime.lib.odin_restartable(view, target.encode()), "submission is replayable")
+                record(method, {"destination": path, "restartable": False, "counts": requests()})
+                runtime.close(view)
+        return
     with serve() as origin:
         def load(tab, restore=False):
             url = origin + tasks[tab]["page"]

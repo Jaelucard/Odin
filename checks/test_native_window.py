@@ -5,10 +5,27 @@ import unittest
 from urllib.parse import urlsplit
 
 from workload.server import serve
+from .native_ordinary import GET_TARGET, POST_TARGET, POST_VALUE, ordinary_site
 from .native_window import site
 
 
 class WindowFixture(unittest.TestCase):
+    def test_ordinary_form_receipts_and_counts_are_local_to_one_profile_run(self):
+        with ordinary_site() as (origin, requests):
+            self.assertEqual(self.get(origin, GET_TARGET)[0], 200)
+            for body, expected in (("wrong", 400), ("note=" + POST_VALUE, 200)):
+                client = HTTPConnection(urlsplit(origin).netloc, timeout=5)
+                try:
+                    client.request("POST", POST_TARGET, body)
+                    reply = client.getresponse()
+                    self.assertEqual(reply.status, expected)
+                    self.assertNotIn(body.encode(), reply.read())
+                finally:
+                    client.close()
+            self.assertEqual(requests(), {"GET " + GET_TARGET: 1, "POST " + POST_TARGET: 2})
+        with ordinary_site() as (_, requests):
+            self.assertEqual(requests(), {})
+
     def test_restart_injection_is_independent_of_the_visit_later_fault(self):
         restart_fault = threading.Event()
         with site(restart_fault=restart_fault) as (origin, archive_fault):

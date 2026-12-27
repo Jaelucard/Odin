@@ -141,7 +141,7 @@ private final class Odin: NSObject, NSApplicationDelegate {
             shell.onKeepChange = { managed.keep($0, generation: $1, value: $2) }
             #if RECOVERY
             if options.mode != .benchmark {
-                if let origin = options.fixtureOrigin {
+                if let origin = options.fixtureOrigin, !options.unclassifiedPages {
                     guard let manifest = Bundle.main.url(forResource: "manifest", withExtension: "json")
                     else { throw LaunchError("Missing workflow manifest") }
                     let tasks = try JSONDecoder().decode(Workload.self, from: Data(contentsOf: manifest))
@@ -149,7 +149,7 @@ private final class Odin: NSObject, NSApplicationDelegate {
                 }
                 let persistence = LiveSession(state: shell.state, disk: disk, origin: options.fixtureOrigin) {
                     key, generation, url in
-                    if options.fixtureOrigin != nil {
+                    if options.fixtureOrigin != nil && !options.unclassifiedPages {
                         return managed.confirms(key, generation: generation, url: url)
                             && managed.tabs[key]?.navigation == "get"
                     }
