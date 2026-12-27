@@ -1,6 +1,12 @@
 import AppKit
 
 @MainActor
+private final class NativePressTarget: NSObject {
+    private(set) var count = 0
+    @objc func pressed(_ sender: NSButton) { count += 1 }
+}
+
+@MainActor
 extension ProductWindowController {
     func seedExamples() {
         guard state.simulated, !state.isPrivate, !state.benchmark, !simulationSeeded, let dashboard = state.current else { return }
@@ -115,8 +121,51 @@ extension ProductWindowController {
         menu.popUp(positioning: nil, at: NSPoint(x: 150, y: tabRow.bounds.height), in: tabRow)
     }
 
-    // Query only the mounted controls in this window. Exercise AppKit's own
-    // press action and check its effect independently of the reported label.
+    // A mounted stock pair provides a reference for this AppKit runtime. Its
+    // behaviour is diagnostic only. Product controls must meet the same checks
+    // on every runtime, including negative cases and exactly-once dispatch.
+    private func probeAccessibility(_ check: (String, Bool) -> Void) -> [String: Any] {
+        let panel = board.panel(10, 90, 360, 40, Ink.panel)
+        defer { panel.removeFromSuperview() }
+        let target = NativePressTarget()
+        let stock = NSButton(title: "Reference", target: target, action: #selector(NativePressTarget.pressed(_:)))
+        let field = NSTextField(string: "")
+        stock.setAccessibilityLabel("Reference")
+        field.setAccessibilityLabel("Reference field")
+        panel.place(stock, 4, 6, 108, 28)
+        panel.place(field, 116, 6, 126, 28)
+        func describe(_ view: NSView) -> [String: Any] {
+            ["role": view.accessibilityRole()?.rawValue ?? "missing", "element": view.isAccessibilityElement(),
+             "label": view.accessibilityLabel() ?? "", "mounted": view.window === window]
+        }
+        var reference = describe(stock)
+        reference["accepted"] = stock.accessibilityPerformPress()
+        reference["actions"] = target.count
+
+        var actions = 0
+        let probe: NSButton = panel.button("Press once", x: 246, y: 6, w: 110) { actions += 1 }
+        var observed = describe(probe)
+        func press(_ name: String, allowed: Bool) {
+            let before = actions
+            let accepted = probe.accessibilityPerformPress()
+            let delta = actions - before
+            observed[name] = ["accepted": accepted, "actions": delta] as [String: Any]
+            check("axPress-" + name, accepted == allowed && delta == (allowed ? 1 : 0))
+        }
+        probe.isEnabled = false
+        press("disabled", allowed: false)
+        probe.isEnabled = true
+        panel.isHidden = true
+        press("hidden", allowed: false)
+        panel.isHidden = false
+        press("enabled", allowed: true)
+        probe.removeFromSuperview()
+        press("detached", allowed: false)
+        return ["NSButton": reference, "NSTextField": describe(field), "ProductButton": observed]
+    }
+
+    // Query through NSView and press through NSButton, as an AppKit caller
+    // would. Observe the resulting state even when the selector returns false.
     private func checkAccessibility(_ check: (String, Bool) -> Void) -> [String: [String: Any]] {
         var evidence = [String: [String: Any]]()
         func button(_ identifier: String, in parent: NSView?) -> ProductButton? {
@@ -131,11 +180,19 @@ extension ProductWindowController {
                               "mounted": mounted, "element": element]
             check("ax-" + name, mounted && element && observed == role && label.hasPrefix(prefix))
         }
+        func activate(_ name: String, _ test: String, _ button: NSButton?, effect: () -> Bool) {
+            let accepted = button?.accessibilityPerformPress() == true
+            let changed = effect()
+            evidence[name, default: [:]]["accepted"] = accepted
+            evidence[name, default: [:]]["effect"] = changed
+            check(test, accepted && changed)
+        }
         let add = button("odin.newTab", in: tabRow)
         inspect("newTab", add, "New tab")
         let count = state.workspace.tabs.count
-        let added = add?.accessibilityPerformPress() == true
-        check("axNewTabActivation", added && state.current?.screen == .dashboard && state.workspace.tabs.count == count + 1)
+        activate("newTab", "axNewTabActivation", add) {
+            state.current?.screen == .dashboard && state.workspace.tabs.count == count + 1
+        }
         if let page = state.current, page.screen == .dashboard {
             let first = "https://nav.example/first"
             let second = "https://nav.example/second"
@@ -149,10 +206,11 @@ extension ProductWindowController {
                 let control = button("odin.navigation.\(kind.rawValue)", in: tools)
                 inspect(kind.rawValue, control, name)
                 let prior = page.generation
-                let pressed = control?.accessibilityPerformPress() == true
-                check("ax\(name)Activation", pressed && state.current === page && page.load == .ready &&
-                      page.generation == prior + 1 && page.completed?.kind == kind && page.url == url &&
-                      address.stringValue == url && simulation?.selected == page.key)
+                activate(kind.rawValue, "ax\(name)Activation", control) {
+                    state.current === page && page.load == .ready && page.generation == prior + 1 &&
+                    page.completed?.kind == kind && page.url == url && address.stringValue == url &&
+                    simulation?.selected == page.key
+                }
             }
         } else { check("axNavigationSetup", false) }
 
@@ -160,22 +218,25 @@ extension ProductWindowController {
         inspect("commandField", switcher?.input, "Search or type a command", role: .textField)
         let openLibrary = button("odin.command.\(ProductAction.library.rawValue)", in: switcher?.list)
         inspect("openLibrary", openLibrary, "Open library, Command")
-        let opened = openLibrary?.accessibilityPerformPress() == true
-        check("axCommandActivation", opened && switcher == nil && state.current?.screen == .library)
+        activate("openLibrary", "axCommandActivation", openLibrary) {
+            switcher == nil && state.current?.screen == .library
+        }
         if switcher != nil { dismissSwitcher(restore: true) }
 
         let later = button("odin.later", in: tabRow)
         inspect("visitLater", later, "Visit Later")
-        let shown = later?.accessibilityPerformPress() == true
-        check("axLaterActivation", shown && state.sidebar && !sidebar.isHidden && sidebarFilter.currentEditor() != nil)
+        activate("visitLater", "axLaterActivation", later) {
+            state.sidebar && !sidebar.isHidden && sidebarFilter.currentEditor() != nil
+        }
         inspect("laterField", sidebarFilter, "Search library", role: .textField)
         if let item = state.entries.first(where: { $0.url == "https://rail.example/bolzano" && !$0.permanent }) {
             let list = sidebar.subviews.compactMap { $0 as? ProductScroll }.last?.documentView
             let entry = button("odin.entry.\(item.id.uuidString)", in: list)
             inspect("savedPage", entry, "Bolzano departures, rail.example")
-            let reopened = entry?.accessibilityPerformPress() == true
-            check("axSavedPageActivation", reopened && !state.sidebar && state.current?.load == .ready &&
-                  state.current?.url == item.url && !state.entries.contains { $0.id == item.id })
+            activate("savedPage", "axSavedPageActivation", entry) {
+                !state.sidebar && state.current?.load == .ready && state.current?.url == item.url &&
+                !state.entries.contains { $0.id == item.id }
+            }
         } else { check("axSavedPageSetup", false) }
         if state.sidebar { perform(.toggleSidebar) }
         return evidence
@@ -383,6 +444,7 @@ extension ProductWindowController {
             check("profileScope", state.entries.isEmpty && state.history.isEmpty && hosts.values.allSatisfy { $0.surface == nil })
             switchTo(initial)
         } else { check("profileScope", false) }
+        let accessibilityProbe = probeAccessibility(check)
         let accessibility = checkAccessibility(check)
         func focused(_ tab: ProductTab?) -> Bool {
             guard let tab = tab else { return false }
@@ -420,7 +482,7 @@ extension ProductWindowController {
         let failed = checks.filter { !$0.value }.map(\.key).sorted()
         let result: [String: Any] = ["passed": failed.isEmpty, "checks": checks, "failed": failed, "simulation": true,
                                     "images": images, "captureErrors": captureErrors, "tabStrip": stripEvidence,
-                                    "accessibility": accessibility]
+                                    "accessibility": accessibility, "accessibilityProbe": accessibilityProbe]
         if let data = try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]) {
             FileHandle.standardOutput.write(Data("ODIN_UI_SMOKE ".utf8) + data + Data("\n".utf8))
         }

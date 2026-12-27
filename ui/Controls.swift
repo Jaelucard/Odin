@@ -181,6 +181,10 @@ final class ProductButton: NSButton, NSDraggingSource {
         ])
         contentTintColor = color
         toolTip = help
+        // The borderless control is the single named button, including when
+        // its visible content is an icon or a separately drawn row.
+        setAccessibilityRole(.button)
+        setAccessibilityElement(true)
         setAccessibilityLabel(help)
         idle = fill
         paint(fill, radius: 7, border: border)
@@ -190,6 +194,14 @@ final class ProductButton: NSButton, NSDraggingSource {
     }
 
     @objc private func pressed() { invoke?() }
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, !isHiddenOrHasHiddenAncestor, let window = window, window.isVisible,
+              window.attachedSheet == nil, let action = action, let target = target else { return false }
+        // A press can rebuild and detach this button synchronously. Send exactly
+        // once and return AppKit's dispatch result, even if the sender is replaced.
+        return sendAction(action, to: target)
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? { context?() ?? super.menu(for: event) }
     override func updateTrackingAreas() {
         if let existing = hover { removeTrackingArea(existing) }
@@ -251,7 +263,6 @@ final class ProductField: NSTextField, NSTextFieldDelegate {
         super.init(frame: .zero)
         delegate = self
         placeholderString = placeholder
-        setAccessibilityLabel(placeholder)
         font = .systemFont(ofSize: size)
         isBezeled = false
         isBordered = false
@@ -263,6 +274,9 @@ final class ProductField: NSTextField, NSTextFieldDelegate {
         lineBreakMode = .byTruncatingTail
         textColor = Ink.ink
         focusRingType = .exterior
+        setAccessibilityRole(.textField)
+        setAccessibilityElement(true)
+        setAccessibilityLabel(placeholder)
     }
     required init?(coder: NSCoder) { fatalError("Programmatic field") }
     func controlTextDidChange(_ obj: Notification) { change?(stringValue) }
