@@ -99,16 +99,22 @@ extension NSView {
     @discardableResult
     func scroll(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat,
                 document: NSView, horizontal: Bool = false) -> ProductScroll {
-        let scroller = ProductScroll()
+        let scroller = ProductScroll(frame: NSRect(x: x, y: y, width: max(0, w), height: max(0, h)))
         scroller.horizontal = horizontal
+        // This window draws under the title bar. Letting AppKit apply a second
+        // top inset here can leave only a sliver of the 40 pt tab lane visible.
+        scroller.automaticallyAdjustsContentInsets = false
+        scroller.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
         scroller.drawsBackground = false
         scroller.borderType = .noBorder
         scroller.scrollerStyle = .overlay
         scroller.hasVerticalScroller = !horizontal
         scroller.hasHorizontalScroller = false
         scroller.autohidesScrollers = true
+        place(scroller, x, y, w, h)
         scroller.documentView = document
-        return place(scroller, x, y, w, h)
+        scroller.layoutSubtreeIfNeeded()
+        return scroller
     }
 }
 
@@ -126,6 +132,13 @@ class ProductBoard: NSView {
 @MainActor
 final class ProductScroll: NSScrollView {
     var horizontal = false
+    func revealHorizontally(_ frame: NSRect) {
+        let visible = contentView.bounds
+        var x = visible.minX
+        if frame.maxX > visible.maxX { x = frame.maxX - visible.width }
+        if frame.minX < x { x = frame.minX }
+        go(x: x)
+    }
     func go(x: CGFloat = 0, y: CGFloat = 0) {
         guard let view = documentView else { return }
         let point = NSPoint(x: max(0, min(x, view.frame.width - contentSize.width)),

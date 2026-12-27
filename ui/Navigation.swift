@@ -57,12 +57,19 @@ extension ProductSession {
             return nil
         }
         if let target = target, target.key.profile != profile || locate(target.key)?.space !== workspace { return nil }
+        if let target = target, target.needsRestore, url == target.restoreURL {
+            retry(target)
+            return target
+        }
         if !force, let existing = workspace.pages.first(where: { $0.url == url && $0 !== target }) {
             select(existing.key)
             inform("Switched to the open tab.", action: .copy(url))
             return existing
         }
-        guard let page = target ?? newTab(.web, key: key) else { return nil }
+        // After a failed restore, the original key can have no engine view at all.
+        // Keep that key and its record retryable if the user visits another address.
+        let reusable = target?.needsRestore == true ? nil : target
+        guard let page = reusable ?? newTab(.web, key: key) else { return nil }
         page.savedID = nil
         navigate(page, kind: page.generation == 0 ? .open : .navigate, to: url)
         return page
@@ -78,6 +85,10 @@ extension ProductSession {
         guard page.key.profile == profile, locate(page.key)?.page === page,
               [.open, .navigate, .back, .forward, .reload, .restore].contains(kind) else { return }
         if let url = url, ProductAddress.web(url) == nil { inform("Invalid address."); return }
+        if page.needsRestore && kind != .restore {
+            inform("Restore this page before using its history.", action: .retry(page.key))
+            return
+        }
         if kind != .open && page.generation == 0 { return }
         guard page.generation < UInt64.max else { return }
         if kind == .reload && !page.protections.isEmpty {
@@ -178,6 +189,11 @@ extension ProductSession {
             page.hasSurface = true
             page.lastVisit = clock()
             page.visits += 1
+            switch notice?.action {
+            case .retry(let key) where key == page.key, .restore(let key) where key == page.key:
+                notice = nil
+            default: break
+            }
             if !isPrivate && !benchmark {
                 page.history.append(actual)
                 if page.history.count > 32 { page.history.removeFirst() }

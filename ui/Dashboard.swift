@@ -85,7 +85,7 @@ extension ProductWindowController {
                     let color = [Ink.amber, Ink.blue, Ink.coral][index]
                     let icon = ["mountain.2", "chevron.left.forwardslash.chevron.right", "diamond"][index]
                     card.pageRow(space.name, subtitle: state.name(of: space.profile), icon: icon, tint: color,
-                                 trailing: "\(space.tabs.count) tabs", x: left - 4, y: 156 + CGFloat(index) * 53, w: col + 5,
+                                 trailing: productTabCount(space.tabs.count), x: left - 4, y: 156 + CGFloat(index) * 53, w: col + 5,
                                  h: 51) { [weak self] in self?.switchTo(space) }
                 }
             } else {
