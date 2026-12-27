@@ -21,6 +21,7 @@ class CommandFlow(unittest.TestCase):
         self.out = Path(self.enterContext(tempfile.TemporaryDirectory())) / "series"
         self.events, self.clock, self.w = [], Clock(), workload()
         self.failure = False
+        self.driver_class = Driver
         self.browser = None
         self.stdout = self.enterContext(redirect_stdout(StringIO()))
         self.stderr = self.enterContext(redirect_stderr(StringIO()))
@@ -55,7 +56,8 @@ class CommandFlow(unittest.TestCase):
         self.assertIsNone(self.browser)
         self.events.append(variant)
         self.browser = variant
-        driver = Driver(self.clock)
+        driver = self.driver_class(self.clock)
+        driver.chrome = variant == "chrome"
         info = {"width": 1280, "height": 800}
         if variant == "chrome":
             info.update(window="chrome", policy="balanced", build="Chrome/fixture",
@@ -111,3 +113,64 @@ class CommandFlow(unittest.TestCase):
             self.assertNotIn(key, json.dumps(data))
         self.native.sample.assert_not_called()
         self.assertEqual(main(["report", str(self.out)]), 2)
+
+    def test_t01_disappears_at_50_seconds_after_its_last_action(self):
+        lost = []
+
+        class Lost(Driver):
+            def select(driver, task, deadline):
+                if not driver.chrome and task["id"] == "t02" and driver.selections.count("t02") == 1:
+                    del driver.urls["t01"]
+                    lost.append(driver.clock.monotonic())
+                return super().select(task, deadline)
+
+        self.driver_class = Lost
+        self.assertEqual(main(self.run_args), 1)
+        self.assertEqual(self.events, ["chrome", "full-on"])
+        trial = json.loads((self.out / "trial-02.json").read_bytes())
+        self.assertAlmostEqual(lost[0] - trial["interval_start_ns"] / 1e9, 50)
+        self.assertEqual(len(trial["samples"]), 384)
+        self.assertEqual(len(trial["results"]), 72)
+        self.assertEqual(len(trial["final"]["before"]), 23)
+        self.assertEqual(trial["final"]["failure"]["id"], "t01")
+        report = json.loads((self.out / "report.json").read_bytes())
+        self.assertEqual(report["trials"][1]["protected_failures"], 1)
+        self.assertNotIn("savings_pct", report)
+        self.assertEqual(main(["report", str(self.out)]), 1)
+
+        smoke = self.out.parent / "smoke"
+        self.assertEqual(main(["smoke", "--browser", "odin", "--tabs", "24",
+                               *self.args[:-1], str(smoke)]), 2)
+        data = json.loads((smoke / "smoke.json").read_bytes())
+        self.assertEqual(data["status"], "invalid")
+        self.assertEqual(data["final"]["failure"]["id"], "t01")
+
+    def test_protected_final_read_timeout_is_counted_and_stops_the_series(self):
+        class Late(Driver):
+            auditing = False
+
+            def inventory(driver, deadline):
+                driver.auditing = True
+                return super().inventory(deadline)
+
+            def select(driver, task, deadline):
+                self.assertFalse(driver.auditing, "a final check activated a tab")
+                return super().select(task, deadline)
+
+            def evaluate(driver, task, script, deadline):
+                if driver.auditing:
+                    self.assertEqual(script, "read")
+                    if task["id"] == "t03":
+                        driver.clock.sleep(task["timeout_ms"] / 1000)
+                return super().evaluate(task, script, deadline)
+
+        self.driver_class = Late
+        self.assertEqual(main(self.run_args), 1)
+        self.assertEqual(self.events, ["chrome"])
+        report = json.loads((self.out / "report.json").read_bytes())
+        self.assertNotIn("savings_pct", report)
+        trial = report["trials"][0]
+        self.assertEqual((trial["protected_failures"], trial["timeouts"]), (1, 1))
+        self.assertEqual(trial["standby"]["timeouts"], 0)
+        self.assertEqual(trial["failures"], [
+            {"cycle": "final", "id": "t03", "outcome": "timeout", "reason": "late final read"}])

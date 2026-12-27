@@ -57,7 +57,7 @@ def main():
             driver = Chrome(Transport(browser), True)
             info = driver.info(time.monotonic() + 15)
             validate_info(info, "chrome", "")
-            data = {"info": info, "results": []}
+            data = {"info": info, "variant": "chrome", "results": []}
             session = Session(w, driver, origin, data)
             session.prepare()
             session.work()
@@ -69,6 +69,9 @@ def main():
                 "completed_by_phase": [sum(r["cycle"] == i and r["outcome"] == "success"
                                            for r in data["results"]) for i in (0, 1, 2)],
                 "checks": sum(len(r["steps"]) for r in data["results"]),
+                "final": data["final"],
+                "last_verified": {row["id"]: session.previous[row["id"]]
+                                  for row in data["final"]["reads"]},
             })
             driver.quit(time.monotonic() + 5)
             print(f"Functional only | {info['build']} | Balanced before and after | "

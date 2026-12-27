@@ -3,6 +3,7 @@
 import math
 import re
 
+from .final_state import validate_final
 from .protocol import (
     HEIGHT, SAMPLE_MS, SAVER, SUITES, TOLERANCE_MS, WIDTH, canonical, integer,
     order, require, slot_samples,
@@ -38,7 +39,8 @@ def validate_run(run, w):
 def validate_info(info, variant, revision, timed=True):
     require(info["width"] == WIDTH and info["height"] == HEIGHT, "window dimensions changed")
     if variant == "chrome":
-        require(isinstance(info["build"], str) and info["build"].startswith("Chrome/"),
+        require(info["window"] == "chrome" and isinstance(info["build"], str)
+                and info["build"].startswith("Chrome/"),
                 "missing Chrome version")
         if timed:
             require(canonical(info["memory_saver"]) == canonical(SAVER)
@@ -195,3 +197,4 @@ def validate_trial(trial, expected, run, w):
         if cycle:
             require(result["started_ms"] + 0.000001 >= last_end, "overlapping actions")
             last_end = result["started_ms"] + result["timings_ms"]["total"]
+    validate_final(trial, w, previous, timed=True)
