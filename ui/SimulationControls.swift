@@ -1,0 +1,276 @@
+import AppKit
+
+@MainActor
+extension ProductWindowController {
+    func seedExamples() {
+        guard state.simulated, !state.isPrivate, !state.benchmark, !simulationSeeded, let dashboard = state.current else { return }
+        simulationSeeded = true
+        let initial = state.workspace
+        let examples = [("https://farfield.example/guides/dolomites", "Trails"),
+                        ("https://atlas.example/siusi?route=7", "Trails"),
+                        ("https://rail.example/tickets", "Tickets")]
+        for (url, name) in examples {
+            if let page = state.open(url), let tab = state.locate(page.key)?.tab { initial.put(tab, in: name) }
+        }
+        initial.folded.insert("Tickets")
+        if let first = initial.tabs.first, first.active === dashboard {
+            initial.tabs.removeFirst()
+            initial.tabs.append(first)
+        }
+        state.addWorkspace("Dev", profile: "work")
+        state.addWorkspace("Design", profile: "work")
+        state.switchWorkspace(initial)
+        state.select(dashboard.key)
+        guard state.entries.isEmpty else { return }
+        var examplesToSave: [SavedPage] = []
+        for (index, url) in ["https://rail.example/bolzano", "https://meteo.example/forecast",
+                             "https://farfield.example/huts", "https://atlas.example/conditions"].enumerated() {
+            var item = SavedPage(profile: "test", url: url, title: SimulatedBrowserEngine.title(url),
+                                 now: state.clock().addingTimeInterval(-Double(index * 300)),
+                                 bookmark: index == 3, permanent: index == 1)
+            item.file(folder: "Travel/Italy", tags: index == 0 ? "Transit" : "Alpine")
+            item.visits = 7 - index
+            examplesToSave.append(item)
+        }
+        _ = state.persist(examplesToSave)
+    }
+
+    func populateSimulation(_ count: Int) {
+        guard state.simulated, !state.isPrivate, !state.benchmark, let selected = state.current else { return }
+        let start = state.workspace.tabs.count
+        guard count > start else { return }
+        for index in (start + 1)...count {
+            let host = ["atlas", "meteo", "notes", "rail"][(index - 1) % 4]
+            guard let page = state.open("https://\(host).example/walk/\(index)", force: true),
+                  let tab = state.locate(page.key)?.tab else { continue }
+            if index <= 10 { state.workspace.put(tab, in: "Routes") }
+            else if index <= 16 { state.workspace.put(tab, in: "Research") }
+        }
+        state.select(selected.key)
+        refresh()
+    }
+
+    func canSimulateUnload(_ page: ProductPage) -> Bool {
+        simulation != nil && !state.isPrivate && !state.benchmark && page.key.profile == state.profile &&
+        page.load == .ready && page.keep == .automatic && page.protections.isEmpty &&
+        state.locate(page.key)?.tab.split == false && !state.visible.contains(where: { $0 === page })
+    }
+
+    func simulateUnload(_ page: ProductPage) {
+        guard canSimulateUnload(page), let simulation = simulation else { return }
+        simulation.send(PageCommand(kind: .unload, key: page.key, generation: page.generation))
+    }
+
+    private func childSimulation(isPrivate: Bool, count: Int? = nil, smoke: Bool = false) {
+        guard simulation != nil && !state.isPrivate && !state.benchmark else { return }
+        let id = UUID()
+        let child = ProductWindowController(engine: SimulatedBrowserEngine(), libraryStore: nil,
+                                            privateMode: isPrivate, benchmark: false)
+        child.smokeRequested = smoke
+        childrenWindows[id] = child
+        child.closed = { [weak self] in self?.childrenWindows[id] = nil }
+        if let count = count { child.populateSimulation(count) }
+        if let frame = window?.frame {
+            child.window?.setFrameTopLeftPoint(NSPoint(x: frame.minX + 28, y: frame.maxY - 28))
+        }
+        child.showWindow(nil)
+        child.window?.makeKeyAndOrderFront(nil)
+    }
+
+    func openPrivateSimulation() { childSimulation(isPrivate: true) }
+
+    func simulationMenu() {
+        guard let engine = simulation else { return }
+        let menu = NSMenu()
+        menu.choice("SIMULATION · No network traffic", enabled: false) {}
+        if !state.isPrivate && !state.benchmark {
+            menu.choice("Open 24-tab test window") { [weak self] in self?.childSimulation(isPrivate: false, count: 24) }
+            menu.choice("Open 38-tab test window") { [weak self] in self?.childSimulation(isPrivate: false, count: 38) }
+            menu.choice("Open private simulation") { [weak self] in self?.openPrivateSimulation() }
+            menu.divider()
+            menu.choice("Age three background pages by four days") { [weak self] in
+                guard let self = self else { return }
+                for page in self.state.workspace.pages.filter(self.canSimulateUnload).prefix(3) {
+                    page.lastVisit = self.state.clock().addingTimeInterval(-4 * 86400)
+                }
+                self.refresh()
+            }
+            let candidate = state.workspace.pages.first(where: canSimulateUnload)
+            menu.choice("Unload one eligible background page", enabled: candidate != nil) { [weak self] in
+                if let candidate = candidate { self?.simulateUnload(candidate) }
+            }
+            menu.choice("Fail next library write", checked: state.failNextWrite) { [weak self] in
+                self?.state.failNextWrite.toggle()
+            }
+            menu.choice("Run native smoke in a fresh window") { [weak self] in self?.childSimulation(isPrivate: false, smoke: true) }
+        }
+        let faults = menu.branch("Next navigation")
+        for fault in SimulatedBrowserEngine.Fault.allCases {
+            faults.choice(fault.rawValue, checked: engine.nextFault == fault) { [weak self] in
+                self?.simulation?.nextFault = fault
+                self?.state.inform("Next simulated navigation · \(fault.rawValue)")
+                self?.refresh()
+            }
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 150, y: tabRow.bounds.height), in: tabRow)
+    }
+
+    // Runs on an explicitly requested simulation window only. Leaves the window
+    // open for VoiceOver, focus-ring, rendering and manual interaction inspection.
+    @discardableResult
+    func runNativeSmoke() -> Bool {
+        guard let engine = simulation, let native = window as? ProductWindow, !state.benchmark, !state.isPrivate else { return false }
+        var checks = [String: Bool]()
+        var images = [String: String]()
+        var captureErrors = [String: String]()
+        func check(_ name: String, _ value: Bool) { checks[name] = value }
+        // Render only this synthetic content view. No desktop, user windows, screen
+        // recording API or accessibility permission is consulted.
+        func capture(_ name: String) {
+            guard CommandLine.arguments.contains("--ui-smoke"),
+                  let path = ProcessInfo.processInfo.environment["ODIN_EVIDENCE_DIR"], !path.isEmpty else { return }
+            let key = "png-" + name
+            check(key, false)
+            guard path.hasPrefix("/"), path != "/" else {
+                captureErrors[name] = "Use an absolute, dedicated evidence directory."
+                return
+            }
+            native.contentView?.layoutSubtreeIfNeeded()
+            board.displayIfNeeded()
+            guard let bitmap = board.bitmapImageRepForCachingDisplay(in: board.bounds) else {
+                captureErrors[name] = "The content view did not supply a bitmap."
+                return
+            }
+            board.cacheDisplay(in: board.bounds, to: bitmap)
+            guard let png = bitmap.representation(using: .png, properties: [:]) else {
+                captureErrors[name] = "PNG encoding failed."
+                return
+            }
+            do {
+                let directory = URL(fileURLWithPath: path, isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let file = directory.appendingPathComponent("odin-\(name).png")
+                try png.write(to: file, options: .withoutOverwriting)
+                images[name] = file.path
+                check(key, true)
+            } catch { captureErrors[name] = error.localizedDescription }
+        }
+        func key(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                               windowNumber: native.windowNumber, context: nil, characters: text,
+                                               charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { return false }
+            return native.performKeyEquivalent(with: event)
+        }
+        let originalSize = board.bounds.size
+        let initial = state.workspace
+        check("dashboard", state.current?.screen == .dashboard)
+        check("commandL", key("l", code: 37, flags: .command) && address.currentEditor() != nil)
+        capture("dashboard")
+        let priorCount = initial.tabs.count
+        let add = tabRow.subviews.first(where: { $0.identifier?.rawValue == "odin.newTab" }) as? ProductButton
+        add?.performClick(nil)
+        check("newTabButton", initial.tabs.count == priorCount + 1)
+        let aURL = "https://smoke.example/one?from=shell"
+        let bURL = "https://smoke.example/two?from=shell"
+        address.submit?(aURL)
+        let a = state.current
+        let demo = a.flatMap { hosts[$0.key]?.surface as? ProductDemoPage }
+        demo?.countButton.performClick(nil)
+        check("firstInput", demo?.counter == 1 && address.stringValue == aURL)
+        check("commandT", key("t", code: 17, flags: .command))
+        address.submit?(bURL)
+        let b = state.current
+        let otherDemo = b.flatMap { hosts[$0.key]?.surface as? ProductDemoPage }
+        check("secondInput", otherDemo?.counter == 0 && address.stringValue == bURL)
+        if let a = a, let b = b, a !== b {
+            select(a.key)
+            check("returnToFirst", hosts[a.key]?.surface === demo && demo?.counter == 1 && engine.selected == a.key)
+            state.split(with: b.key)
+            refresh(.page)
+            check("twoVisible", hosts.count == 2 && engine.pages[a.key]?.visible == true && engine.pages[b.key]?.visible == true)
+            perform(.switchPane)
+            check("focusedPeer", state.current === b && address.stringValue == bURL && engine.selected == b.key)
+            capture("split")
+            state.currentTab?.ratio = 0.59
+            native.setContentSize(NSSize(width: 760, height: 540))
+            state.sidebar = true
+            refresh()
+            check("overlay", deck.frame.minX == 0 && hosts.count == 2 && sidebar.frame.width == 320)
+            native.setContentSize(NSSize(width: 620, height: 500))
+            refresh()
+            check("narrow", hosts.count == 1 && hosts[b.key] != nil && state.currentTab?.split == true)
+            native.setContentSize(originalSize)
+            state.sidebar = false
+            refresh()
+            check("ratioRestored", hosts.count == 2 && state.currentTab?.ratio == 0.59)
+            perform(.unlink)
+            simulateUnload(a)
+            let count = engine.navigationCount
+            let lookups = engine.surfaceRequests
+            let commandO = key("o", code: 31, flags: [.command, .shift])
+            check("overview", commandO && switcher?.overview == true && engine.navigationCount == count &&
+                  engine.surfaceRequests == lookups && a.load == .unloaded)
+            dismissSwitcher(restore: true)
+            focusAddress()
+            let commandP = key("p", code: 35, flags: [.command, .shift])
+            check("palette", commandP && switcher?.overview == false && switcher?.input.currentEditor() != nil)
+            capture("palette")
+            dismissSwitcher(restore: true)
+            check("escapeFocus", address.currentEditor() != nil)
+            engine.nextFault = .offline
+            select(a.key)
+            check("restoreFailed", a.load == .failed && a.needsRestore)
+            capture("failed-restore")
+            perform(.reload)
+            check("restoreRetry", a.load == .ready && a.url == aURL)
+            state.failNextWrite = true
+            save(a)
+            check("writeFailure", state.locate(a.key) != nil && a.load == .ready)
+            save(a)
+            let saved = state.entries.first { $0.url == aURL }
+            check("archive", saved != nil && state.locate(a.key) == nil)
+            if let saved = saved {
+                engine.nextFault = .signIn
+                reopenEntry(saved.id)
+                check("unexpectedSignIn", state.entries.contains { $0.id == saved.id })
+                reopenEntry(saved.id)
+                check("confirmedReopen", !state.entries.contains { $0.id == saved.id } && state.current?.url == aURL)
+            }
+        } else { check("twoDistinctKeys", false) }
+        if let work = state.workspaces.first(where: { $0.profile == "work" }) {
+            switchTo(work)
+            check("profileScope", state.entries.isEmpty && state.history.isEmpty && hosts.values.allSatisfy { $0.surface == nil })
+            switchTo(initial)
+        } else { check("profileScope", false) }
+        for amount in [24, 38] {
+            populateSimulation(amount)
+            let order = initial.tabs.map(\.id)
+            state.strip.toggle()
+            refresh()
+            state.strip.toggle()
+            refresh()
+            check("strip\(amount)", initial.tabs.map(\.id) == order && order.count == amount)
+            native.setContentSize(NSSize(width: 620, height: 500))
+            refresh()
+            check("lane\(amount)", (tabLane?.documentView?.frame.width ?? 0) > (tabLane?.frame.width ?? 0))
+            if amount == 24 { capture("narrow-24") }
+            native.setContentSize(originalSize)
+            refresh()
+            if amount == 24 {
+                showSwitcher(overview: true)
+                capture("overview-24")
+                dismissSwitcher(restore: true)
+            }
+        }
+        let failed = checks.filter { !$0.value }.map(\.key).sorted()
+        let result: [String: Any] = ["passed": failed.isEmpty, "checks": checks, "failed": failed, "simulation": true,
+                                    "images": images, "captureErrors": captureErrors]
+        if let data = try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]) {
+            FileHandle.standardOutput.write(Data("ODIN_UI_SMOKE ".utf8) + data + Data("\n".utf8))
+        }
+        let summary = failed.isEmpty ? "\(checks.count) native simulation checks passed." : "Smoke failed · \(failed.joined(separator: ", "))"
+        state.inform(summary)
+        refresh(.page)
+        return failed.isEmpty
+    }
+}
