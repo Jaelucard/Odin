@@ -31,9 +31,14 @@ def validate_run(run, w):
             "wrong pair count or order")
     for app in ("chrome", "odin") if "chrome" in SUITES[run["suite"]] else ("odin",):
         require(re.fullmatch(r"[0-9a-f]{64}", run["binaries"][app]), f"missing {app} binary hash")
-    require(run["components"]["manifest.json"] == w.driver.MANIFEST_SHA256
-            and all(re.fullmatch(r"[0-9a-f]{64}", h) for h in run["components"].values()),
+    # Agreement across trials cannot detect a component missing from the entire series.
+    components = run["components"]
+    require(isinstance(components, dict) and components.get("manifest.json") == w.driver.MANIFEST_SHA256
+            and all(isinstance(h, str) and re.fullmatch(r"[0-9a-f]{64}", h) for h in components.values()),
             "missing or mismatched Odin bundle components")
+    require("libodin_engine.dylib" in components, "missing libodin_engine.dylib hash")
+    if any(slot["variant"].endswith("-on") for slot in run["order"]):
+        require("libodin_recovery.dylib" in components, "missing libodin_recovery.dylib hash")
 
 
 def validate_info(info, variant, revision, timed=True):

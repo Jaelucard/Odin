@@ -35,6 +35,21 @@ class PairedReports(unittest.TestCase):
         self.assertAlmostEqual(result["pairs"][2]["savings_pct"], 100 * (1 - 755 / 1020))
         self.assertIn("100/100", markdown(result))
 
+    def test_cannot_score_a_series_with_consistently_missing_library_hashes(self):
+        for library in ("libodin_engine.dylib", "libodin_recovery.dylib"):
+            with self.subTest(library=library):
+                run = deepcopy(self.run_data)
+                del run["components"][library]
+                damaged = [trial | {"components": run["components"].copy()} for trial in self.trials]
+                with self.assertRaisesRegex(ValueError, library):
+                    compare(run, self.w, damaged)
+
+        # A minimal, policy-off baseline can predate the separate recovery library.
+        run = metadata(self.w, "baseline")
+        del run["components"]["libodin_recovery.dylib"]
+        trials = series(self.w, run, [1000] * 2, [750] * 2)
+        self.assertEqual(compare(run, self.w, trials)["status"], "descriptive")
+
     def test_not_pooled_samples_or_median_of_percentages(self):
         # 191 very low observations per trial shift the pooled median toward
         # the first candidate. Each of the five trial medians remains unchanged.

@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from bench.__main__ import main
 from bench.trial import Session
 from .controls import (
-    Clock, Driver, HOST, ORIGIN, POWER, REVISION, sample, synthetic_sampling, workload,
+    Clock, Driver, HOST, ORIGIN, POWER, REVISION, metadata, sample, synthetic_sampling, workload,
 )
 
 
@@ -42,8 +42,8 @@ class CommandFlow(unittest.TestCase):
             monotonic=self.clock.monotonic, monotonic_ns=nanos)))
         self.enterContext(patch("bench.__main__.exclusive", nullcontext))
         self.enterContext(patch("bench.__main__.launch", self.launch))
-        self.enterContext(patch("bench.__main__.odin_components",
-                                return_value={"manifest.json": self.w.driver.MANIFEST_SHA256}))
+        self.components = metadata(self.w)["components"]
+        self.enterContext(patch("bench.__main__.odin_components", return_value=self.components))
         self.enterContext(patch("bench.__main__.Session",
                                 lambda *args: Session(*args, clock=self.clock)))
         self.enterContext(patch("bench.trial.sampling", synthetic_sampling))
@@ -84,6 +84,12 @@ class CommandFlow(unittest.TestCase):
         self.assertEqual(main(self.run_args), 2)
         self.assertEqual(len(self.events), 10)
         self.assertEqual(report, json.loads((self.out / "report.json").read_bytes()))
+
+    def test_policy_suite_requires_recovery_library_before_any_launch(self):
+        del self.components["libodin_recovery.dylib"]
+        self.assertEqual(main(self.run_args), 2)
+        self.assertIn("libodin_recovery.dylib", self.stderr.getvalue())
+        self.assertEqual(self.events, [])
 
     def test_guard_preserves_preflight_failure_and_never_launches(self):
         self.native.check.side_effect = RuntimeError("defer trials, pressure")

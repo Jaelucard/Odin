@@ -111,7 +111,8 @@ def metadata(w, suite="final"):
     return {"kind": "native", "schema": 1, "quiet_confirmed": True, "revision": REVISION,
             "run_id": "b" * 32, "suite": suite, "host": HOST.copy(), "controls": w.controls(),
             "order": list(order(suite)), "binaries": {"chrome": "3" * 64, "odin": "4" * 64},
-            "components": {"manifest.json": w.driver.MANIFEST_SHA256, "libodin_engine.dylib": "5" * 64}}
+            "components": {"manifest.json": w.driver.MANIFEST_SHA256,
+                           "libodin_engine.dylib": "5" * 64, "libodin_recovery.dylib": "6" * 64}}
 
 
 def sample(total):
