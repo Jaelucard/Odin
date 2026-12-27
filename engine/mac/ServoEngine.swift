@@ -67,6 +67,17 @@ final class ServoEngine: BrowserEngine {
 
     func surface(for key: PageKey) -> NSView? { pages[key]?.surface }
 
+    // The host verifies the recovered content independently of Servo's load.
+    // Keep the failed surface mounted until Retry has a replacement. The host
+    // owns the saved record and emits the one user-facing failure event.
+    func rejectRestore(_ command: PageCommand) {
+        guard command.kind == .restore, generations[command.key] == command.generation,
+              let page = pages[command.key], page.command.kind == .restore,
+              page.command.generation == command.generation, page.phase == .ready else { return }
+        page.phase = .failed
+        cancelEvaluations(for: command.key)
+    }
+
     func send(_ command: PageCommand) {
         let key = command.key
         guard key.profile == "test" else {
