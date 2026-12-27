@@ -1,0 +1,9 @@
+# Reference materials stay on Jae. Only the written specifications travel with the worktrees.
+*
+!.gitignore
+!Browser-design/
+!Browser-design/Browser-answers.md
+!Browser-design/Frontend-handoff.md
+!Odin-frontend-planning/
+!Odin-frontend-planning/Odin-frontend-plan.md
+!Odin-frontend-planning/Design-notes.md

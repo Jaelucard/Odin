@@ -1,0 +1,7 @@
+{
+  "tab": {"key":{"profile":"test","tab":"t1"},"generation":1,"url":"http://127.0.0.1:8000/page/1","title":"Notes","visible":false,"activity":"standby","protection":[],"load":"ready"},
+  "command":{"kind":"restore","key":{"profile":"test","tab":"t1"},"generation":2,"url":"http://127.0.0.1:8000/page/1"},
+  "recovery":{"version":1,"key":{"profile":"test","tab":"t1"},"generation":1,"url":"http://127.0.0.1:8000/page/1","title":"Notes","scrollY":400,"history":[]},
+  "task":{"id":"t1","role":"standby","page":"/page/1","actions":[{"op":"click","target":"#ready"}],"at_ms":0,"timeout_ms":5000,"expected":{"status":"ready"},"check":"status"},
+  "result":{"build":"revision","workload_version":"1","id":"t1","role":"standby","outcome":"success","timings_ms":{"resume":132},"samples":[{"at_ms":0,"bytes":1024}]}
+}
