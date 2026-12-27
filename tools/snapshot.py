@@ -3,11 +3,9 @@ import argparse
 import base64
 import difflib
 import hashlib
-import io
 import json
 from pathlib import Path
 import subprocess
-import tarfile
 import zlib
 
 from receive import crate_lock, digest
@@ -18,19 +16,20 @@ def git(*args):
 
 
 def sources(rev, paths):
-    raw = git("archive", "--format=tar", rev, "--", *paths)
-    with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
-        for member in archive:
-            if member.isdir():
-                continue
-            if not member.isfile() or member.name.startswith(("planning/", ".git", "out/", ".local/")):
-                raise ValueError(member.name)
-            if Path(member.name).suffix not in {
-                ".swift", ".rs", ".toml", ".lock", ".sh", ".json", ".js", ".html", ".css",
-                ".h", ".c", ".m", ".py", ".md", ".plist", ".txt", ".svg", ".tsv", ".csv",
-            }:
-                raise ValueError(f"Not an approved text source: {member.name}")
-            yield member.name, archive.extractfile(member).read().decode("utf-8")
+    # git archive can apply checkout line endings on Windows. Use committed blobs.
+    for entry in git("ls-tree", "-rz", rev, "--", *paths).decode().split("\0"):
+        if not entry:
+            continue
+        meta, name = entry.split("\t", 1)
+        mode, kind, oid = meta.split()
+        if mode not in ("100644", "100755") or kind != "blob" or name.startswith(("planning/", ".git", "out/", ".local/")):
+            raise ValueError(name)
+        if Path(name).suffix not in {
+            ".swift", ".rs", ".toml", ".lock", ".sh", ".json", ".js", ".html", ".css",
+            ".h", ".c", ".m", ".py", ".md", ".plist", ".txt", ".svg", ".tsv", ".csv",
+        }:
+            raise ValueError(f"Not an approved text source: {name}")
+        yield name, git("cat-file", "blob", oid).decode("utf-8")
 
 
 def delta(base, content):
