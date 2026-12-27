@@ -155,6 +155,24 @@ def second_run(win, deferred, link):
             "wrong document after lazy activation")
 
 
+def review_post_address(win, requests, expected):
+    # Press the real saved-address button and leave the field editor unchanged.
+    # Preparing the address must not load a document or resubmit anything.
+    fresh = win.op("review-address", id="t04")
+    prepared = snapshot(win, "review-prepared", lambda w: w["current"] == fresh and w["editingAddress"])
+    require(fresh not in pages(prepared) and pages(prepared)["t04"]["load"] == "Failed",
+            "review replaced the original placeholder")
+    require(requests() == dict(expected), "review sent a request before explicit submission")
+    require(win.op("accept-address", id="t22") == fresh, "Return left the new tab")
+    opened = snapshot(win, "review-opened", lambda w: w["current"] == fresh and
+                      pages(w).get(fresh, {}).get("load") == "Loaded" and pages(w)[fresh]["focused"])
+    require(pages(opened)["t04"]["load"] == "Failed" and not pages(opened)["t04"]["mounted"],
+            "the original POST acquired a renderer")
+    result = json.loads(win.op("eval", id=fresh, script="JSON.stringify(window.odin.read())"))
+    require(result["id"] == "t22" and not result["fault"] and win.op("get-intent", id=fresh) is True,
+            "the reviewed URL did not open as an independent GET")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--odin", type=Path, required=True)
@@ -184,14 +202,19 @@ def main():
                 payload = path.read_bytes()
                 require(all(v.encode() not in payload for v in (DRAFT, POST_VALUE)), "form data stored in metadata")
             record("checked-metadata-files", len(files))
-            with product(args.odin, args.revision, root, origin, True, record, unclassified=True) as driver:
-                second_run(Window(driver, tasks, origin, record, args.out), deferred, link)
             expected = Counter(before)
             expected.update(["GET /page/t20", "GET /page/t21", "GET /page/t19"])
+            with product(args.odin, args.revision, root, origin, True, record, unclassified=True) as driver:
+                win = Window(driver, tasks, origin, record, args.out)
+                second_run(win, deferred, link)
+                record("requests-after-restart", requests())
+                require(requests() == dict(expected), "restart sent an unexpected request")
+                review_post_address(win, requests, expected)
+            expected.update(["GET " + POST_TARGET])
             record("requests-after", requests())
-            require(requests() == dict(expected), "restart sent an unexpected request")
+            require(requests() == dict(expected), "explicit address review must add exactly one GET")
             record("passed", True)
-            print("PASS unclassified pages, retained link, no draft or GET/POST replay, lazy GET")
+            print("PASS unclassified pages, retained link, no draft or GET/POST replay, lazy GET, reviewed address")
         except Exception as error:
             record("failure", f"{type(error).__name__}: {error}")
             record("requests-at-failure", requests())

@@ -93,6 +93,19 @@ private enum RestoredWindow {
         let remaining = try library.load()
         precondition(remaining.isEmpty && state.current?.load == .ready)
         print("PASS verified reopen in a fresh tab consumes only its temporary library record")
+        state.select(form.key)
+        let placeholder = state.current!
+        let review = state.newTab()!
+        precondition(!state.flushCommands().contains { [.open, .navigate, .restore].contains($0.kind) })
+        guard state.open(placeholder.url, in: review) === review else {
+            throw LaunchError("Review address selected the failed placeholder instead of the new tab")
+        }
+        let explicit = state.flushCommands().filter { [.open, .navigate, .restore].contains($0.kind) }
+        precondition(explicit.count == 1 && explicit[0].kind == .open && explicit[0].key == review.key)
+        precondition(explicit[0].url == form.url && placeholder.addressOnly && placeholder.pending == nil)
+        _ = state.receive(PageEvent(command: explicit[0], outcome: .succeeded, url: form.url))
+        precondition(state.open(form.url) === review && state.current === review)
+        print("PASS explicitly submitting a saved address opens a fresh GET and preserves the placeholder")
         second.stop()
         try interruption(root.appendingPathComponent("interruption"), origin: origin)
         try protectedRestart(root.appendingPathComponent("protected"), origin: origin)

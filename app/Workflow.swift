@@ -47,7 +47,21 @@ extension ProductWindowController {
             if flags.isEmpty { window.sendEvent(event) }
             else if !window.performKeyEquivalent(with: event) { throw LaunchError("Shortcut was not handled") }
             return state.current?.key.tab ?? ""
-        case "enter-address":
+        case "review-address":
+            guard let key, let source = state.locate(key)?.page, source.addressOnly else {
+                throw LaunchError("A saved address is required")
+            }
+            select(key)
+            guard state.current === source, let button = hosts[key]?.firstControl as? NSButton else {
+                throw LaunchError("No Review address button")
+            }
+            button.performClick(nil)
+            guard let target = state.current, target !== source, target.screen == .dashboard,
+                  let editor = address.currentEditor() as? NSTextView, editor.string == source.url else {
+                throw LaunchError("Review address did not prefill the saved URL in a new tab")
+            }
+            return target.key.tab
+        case "enter-address", "accept-address":
             // Only a manifest URL, selected by the caller from the fixed loopback origin.
             guard let text, let page = state.current, page.screen == .dashboard,
                   let editor = address.currentEditor() as? NSTextView, let window,
@@ -56,7 +70,11 @@ extension ProductWindowController {
                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                         context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)
             else { throw LaunchError("The address field must own focus on a new tab") }
-            editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            if operation == "enter-address" {
+                editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            } else if editor.string != text {
+                throw LaunchError("The reviewed address must match the requested fixture")
+            }
             window.sendEvent(enter)
             return page.key.tab
         case "restart-retry":

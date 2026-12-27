@@ -137,7 +137,7 @@ final class ControlPipe {
             #if PRODUCT
             if options.mode == .workflow, let shell = host as? ProductWindowController {
                 var argument = r.text
-                if r.op == "enter-address" {
+                if r.op == "enter-address" || r.op == "accept-address" {
                     guard let origin = options.fixtureOrigin,
                           let task = workload.tasks.first(where: { $0.id == r.id })
                     else { throw LaunchError("Unknown address fixture") }

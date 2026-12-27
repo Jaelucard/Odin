@@ -157,7 +157,7 @@ extension ProductWindowController {
     }
 
     func go(_ url: String, target: ProductPage? = nil, force: Bool = false) {
-        if let page = target, !page.protections.isEmpty,
+        if let page = target, !page.addressOnly, !page.protections.isEmpty,
            !confirm("Leave \(page.title)?", "This page may have unsaved work.", accept: "Leave page") { return }
         guard target == nil || state.current === target else { return }
         window?.makeFirstResponder(nil)

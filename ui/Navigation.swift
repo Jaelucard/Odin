@@ -57,11 +57,15 @@ extension ProductSession {
             return nil
         }
         if let target = target, target.key.profile != profile || locate(target.key)?.space !== workspace { return nil }
-        if let target = target, target.needsRestore, url == target.restoreURL {
+        if let target = target, target.needsRestore, !target.addressOnly, url == target.restoreURL {
             retry(target)
             return target
         }
-        if !force, let existing = workspace.pages.first(where: { $0.url == url && $0 !== target }) {
+        // A saved address has no document to select. Explicit submission must
+        // open a fresh GET without granting the old request permission to retry.
+        if !force, let existing = workspace.pages.first(where: {
+            $0.url == url && $0 !== target && !$0.addressOnly
+        }) {
             select(existing.key)
             inform("Switched to the open tab.", action: .copy(url))
             return existing
