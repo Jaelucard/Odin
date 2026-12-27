@@ -42,6 +42,7 @@ def interface(path):
     bind("display", flag, pointer, flag, flag)
     bind("resize", flag, pointer, integer, integer, c.c_float)
     bind("close", None, pointer)
+    bind("ready", flag, pointer)
     bind("can_unload", flag, pointer)
     bind("restartable", flag, pointer, text)
     bind("navigate", flag, pointer, index, c.c_int32, text)
@@ -248,8 +249,10 @@ def public(runtime, case):
     # Never export page text, redirect locations, credentials, or site identifiers.
     result = {"id": case["id"], "url": case["url"], "outcome": "failed", "http": None,
               "exceptions": None, "destination": False, "observed": None}
+    phase = "load"
     try:
         page, _ = runtime.open(case["url"], timeout=20)
+        phase = "origin"
         info = runtime.evaluate(page, "JSON.stringify({matches:location.origin+location.pathname==="
                                 + json.dumps(case["url"]) + ",status:globalThis.performance?."
                                 "getEntriesByType?.('navigation')?.[0]?.responseStatus})")
@@ -260,6 +263,7 @@ def public(runtime, case):
         if not result["destination"]:
             result["error"] = "unexpected destination"
             return result
+        phase = "action"
         state = runtime.evaluate(page, case["expression"])
         result["observed"] = {k: state.get(k) is True for k in case["expected"]}
         if result["observed"] == case["expected"] and result["http"] in (None, 200):
@@ -269,6 +273,13 @@ def public(runtime, case):
             result["error"] = "HTTP or action check failed"
     except TimeoutError:
         result["error"] = "navigation or evaluation timeout"
-    except (RuntimeError, TypeError, ValueError, AttributeError):
-        result["error"] = "navigation or probe unavailable"
+    except (RuntimeError, TypeError, ValueError, AttributeError) as exc:
+        categories = {"Could not load the requested page:": "network failure",
+                      "Certificate error": "certificate failure", "Servo page crashed": "renderer crash",
+                      "Document URL disagrees": "history mismatch", "Document changed": "document change",
+                      "Document is not complete": "incomplete document", "Page stopped loading": "load stopped",
+                      "Document verification failed": "document verification", "HTTP ": "HTTP failure",
+                      "Servo JavaScript error": "JavaScript failure"}
+        category = next((code for prefix, code in categories.items() if str(exc).startswith(prefix)), type(exc).__name__)
+        result["error"] = phase + " / " + category
     return result

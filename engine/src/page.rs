@@ -498,28 +498,29 @@ unsafe extern "C" fn odin_evaluate(
         if !page.delegate.ready() {
             return Err("Document is not ready for JavaScript".into());
         }
-        let ticket = page.delegate.navigation.borrow().ticket();
+        let document = page.delegate.navigation.borrow().document_token();
         let generation = page.delegate.navigation.borrow().generation;
         let delegate = Rc::downgrade(&page.delegate);
         page.view.evaluate_javascript(text(script)?, move |result| {
             let Some(delegate) = delegate.upgrade() else {
                 return;
             };
-            let (kind, detail) = if ticket != delegate.navigation.borrow().ticket() {
-                (
-                    JS_ERROR,
-                    "Document changed during JavaScript evaluation".into(),
-                )
-            } else {
-                match result {
-                    Ok(JSValue::String(value)) if !value.contains('\0') => (JS_RESULT, value),
-                    Ok(_) => (
+            let (kind, detail) =
+                if !delegate.ready() || document != delegate.navigation.borrow().document_token() {
+                    (
                         JS_ERROR,
-                        "Expected a string without NUL. Use JSON.stringify.".into(),
-                    ),
-                    Err(error) => (JS_ERROR, format!("Servo JavaScript error: {error:?}")),
-                }
-            };
+                        "Document changed during JavaScript evaluation".into(),
+                    )
+                } else {
+                    match result {
+                        Ok(JSValue::String(value)) if !value.contains('\0') => (JS_RESULT, value),
+                        Ok(_) => (
+                            JS_ERROR,
+                            "Expected a string without NUL. Use JSON.stringify.".into(),
+                        ),
+                        Err(error) => (JS_ERROR, format!("Servo JavaScript error: {error:?}")),
+                    }
+                };
             delegate.queue.borrow_mut().push_back(Message {
                 generation,
                 request,

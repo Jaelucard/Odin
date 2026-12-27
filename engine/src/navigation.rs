@@ -53,6 +53,14 @@ pub struct Ticket {
     revision: u64,
 }
 
+/// A URL change invalidates a pending URL verification, but pushState and
+/// fragment changes on a ready document must not discard the script's result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DocumentToken {
+    generation: u64,
+    load: u64,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Verdict {
     Success(String),
@@ -66,6 +74,7 @@ pub struct Navigation {
     pub committed: Option<String>,
     restore_url: Option<String>,
     revision: u64,
+    load: u64,
     complete: bool,
     waiting_for_traversal: bool,
     checking: bool,
@@ -80,6 +89,7 @@ impl Navigation {
             committed: None,
             restore_url,
             revision: 0,
+            load: 0,
             complete: false,
             waiting_for_traversal: false,
             checking: false,
@@ -118,12 +128,20 @@ impl Navigation {
         }
     }
 
+    pub fn document_token(&self) -> DocumentToken {
+        DocumentToken {
+            generation: self.generation,
+            load: self.load,
+        }
+    }
+
     fn invalidate(&mut self) {
         self.revision += 1;
         self.checking = false;
     }
 
     pub fn started(&mut self) {
+        self.load += 1;
         // Links and script can replace a verified document without a host
         // command. Verify the new document before allowing input or release,
         // but never report a second success for the old command.
@@ -206,6 +224,28 @@ mod tests {
     use super::*;
 
     const PAGE: &str = "http://127.0.0.1:8000/a?query=1";
+
+    #[test]
+    fn script_results_survive_same_document_routes_only() {
+        let mut nav = Navigation::new(1, None);
+        nav.commit(PAGE.into());
+        nav.complete();
+        let verification = nav.probe().unwrap();
+        nav.verify(verification, Ok(PAGE.into()));
+        let first = nav.document_token();
+        nav.commit(format!("{PAGE}#stop"));
+        assert_ne!(verification, nav.ticket());
+        assert_eq!(first, nav.document_token());
+        nav.started();
+        nav.commit(PAGE.into());
+        nav.complete();
+        let probe = nav.probe().unwrap();
+        nav.verify(probe, Ok(PAGE.into()));
+        assert_ne!(first, nav.document_token());
+        let next = nav.document_token();
+        assert!(nav.advance(2));
+        assert_ne!(next, nav.document_token());
+    }
 
     #[test]
     fn readiness_and_commit_can_arrive_in_either_order() {
