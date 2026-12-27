@@ -227,6 +227,7 @@ extension ProductWindowController {
         ]
         for (index, item) in items.enumerated() {
             let button = tools.icon(item.0, item.1, 8 + CGFloat(index) * 32, 6) { [weak self] in self?.navigate(item.2) }
+            button.identifier = NSUserInterfaceItemIdentifier("odin.navigation.\(item.2.rawValue)")
             button.isEnabled = web
         }
         var end = w - 10

@@ -217,6 +217,9 @@ final class ProductSwitcher {
             self?.owner.useResult(action)
         }
         button.tag = index
+        if case .command(let command) = action {
+            button.identifier = NSUserInterfaceItemIdentifier("odin.command.\(command.rawValue)")
+        }
         choices.append(button)
     }
 

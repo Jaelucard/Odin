@@ -115,6 +115,72 @@ extension ProductWindowController {
         menu.popUp(positioning: nil, at: NSPoint(x: 150, y: tabRow.bounds.height), in: tabRow)
     }
 
+    // Query only the mounted controls in this window. Exercise AppKit's own
+    // press action and check its effect independently of the reported label.
+    private func checkAccessibility(_ check: (String, Bool) -> Void) -> [String: [String: Any]] {
+        var evidence = [String: [String: Any]]()
+        func button(_ identifier: String, in parent: NSView?) -> ProductButton? {
+            parent?.subviews.first { $0.identifier?.rawValue == identifier } as? ProductButton
+        }
+        func inspect(_ name: String, _ view: NSView?, _ prefix: String, role: NSAccessibility.Role = .button) {
+            let observed = view?.accessibilityRole()
+            let label = view?.accessibilityLabel() ?? ""
+            let mounted = view?.window === window && view?.isHiddenOrHasHiddenAncestor == false
+            let element = view?.isAccessibilityElement() == true
+            evidence[name] = ["role": observed?.rawValue ?? "missing", "label": label,
+                              "mounted": mounted, "element": element]
+            check("ax-" + name, mounted && element && observed == role && label.hasPrefix(prefix))
+        }
+        let add = button("odin.newTab", in: tabRow)
+        inspect("newTab", add, "New tab")
+        let count = state.workspace.tabs.count
+        let added = add?.accessibilityPerformPress() == true
+        check("axNewTabActivation", added && state.current?.screen == .dashboard && state.workspace.tabs.count == count + 1)
+        if let page = state.current, page.screen == .dashboard {
+            let first = "https://nav.example/first"
+            let second = "https://nav.example/second"
+            address.submit?(first)
+            address.submit?(second)
+            inspect("address", address, "Address for nav.example", role: .textField)
+            let steps: [(PageCommand.Kind, String, String)] = [
+                (.back, "Back", first), (.forward, "Forward", second), (.reload, "Reload", second)
+            ]
+            for (kind, name, url) in steps {
+                let control = button("odin.navigation.\(kind.rawValue)", in: tools)
+                inspect(kind.rawValue, control, name)
+                let prior = page.generation
+                let pressed = control?.accessibilityPerformPress() == true
+                check("ax\(name)Activation", pressed && state.current === page && page.load == .ready &&
+                      page.generation == prior + 1 && page.completed?.kind == kind && page.url == url &&
+                      address.stringValue == url && simulation?.selected == page.key)
+            }
+        } else { check("axNavigationSetup", false) }
+
+        showSwitcher(overview: false)
+        inspect("commandField", switcher?.input, "Search or type a command", role: .textField)
+        let openLibrary = button("odin.command.\(ProductAction.library.rawValue)", in: switcher?.list)
+        inspect("openLibrary", openLibrary, "Open library, Command")
+        let opened = openLibrary?.accessibilityPerformPress() == true
+        check("axCommandActivation", opened && switcher == nil && state.current?.screen == .library)
+        if switcher != nil { dismissSwitcher(restore: true) }
+
+        let later = button("odin.later", in: tabRow)
+        inspect("visitLater", later, "Visit Later")
+        let shown = later?.accessibilityPerformPress() == true
+        check("axLaterActivation", shown && state.sidebar && !sidebar.isHidden && sidebarFilter.currentEditor() != nil)
+        inspect("laterField", sidebarFilter, "Search library", role: .textField)
+        if let item = state.entries.first(where: { $0.url == "https://rail.example/bolzano" && !$0.permanent }) {
+            let list = sidebar.subviews.compactMap { $0 as? ProductScroll }.last?.documentView
+            let entry = button("odin.entry.\(item.id.uuidString)", in: list)
+            inspect("savedPage", entry, "Bolzano departures, rail.example")
+            let reopened = entry?.accessibilityPerformPress() == true
+            check("axSavedPageActivation", reopened && !state.sidebar && state.current?.load == .ready &&
+                  state.current?.url == item.url && !state.entries.contains { $0.id == item.id })
+        } else { check("axSavedPageSetup", false) }
+        if state.sidebar { perform(.toggleSidebar) }
+        return evidence
+    }
+
     // Runs on an explicitly requested simulation window only. Leaves the window
     // open for VoiceOver, focus-ring, rendering and manual interaction inspection.
     @discardableResult
@@ -317,6 +383,11 @@ extension ProductWindowController {
             check("profileScope", state.entries.isEmpty && state.history.isEmpty && hosts.values.allSatisfy { $0.surface == nil })
             switchTo(initial)
         } else { check("profileScope", false) }
+        let accessibility = checkAccessibility(check)
+        func focused(_ tab: ProductTab?) -> Bool {
+            guard let tab = tab else { return false }
+            return state.currentTab === tab && engine.selected == tab.active.key && address.stringValue == tab.active.url
+        }
         for amount in [24, 38] {
             populateSimulation(amount)
             let order = initial.tabs.map(\.id)
@@ -330,9 +401,14 @@ extension ProductWindowController {
             check("lane\(amount)", (tabLane?.documentView?.frame.width ?? 0) > (tabLane?.frame.width ?? 0))
             check("lastTab\(amount)", key("9", code: 25, flags: .command) && state.currentTab === initial.tabs.last)
             checkTitles("narrow-\(amount)")
-            if amount == 24 { capture("narrow-24") }
+            capture("narrow-\(amount)")
+            check("nextTab\(amount)", key("\t", code: 48, flags: .control) && focused(initial.tabs.first))
+            check("previousTab\(amount)", key("\t", code: 48, flags: [.control, .shift]) && focused(initial.tabs.last))
             check("firstTab\(amount)", key("1", code: 18, flags: .command) && state.currentTab === initial.tabs.first)
             checkTitles("first-\(amount)")
+            check("rightTab\(amount)", key("\u{F703}", code: 124, flags: [.command, .option]) &&
+                  focused(initial.tabs.dropFirst().first))
+            check("leftTab\(amount)", key("\u{F702}", code: 123, flags: [.command, .option]) && focused(initial.tabs.first))
             native.setContentSize(originalSize)
             refresh()
             if amount == 24 {
@@ -343,7 +419,8 @@ extension ProductWindowController {
         }
         let failed = checks.filter { !$0.value }.map(\.key).sorted()
         let result: [String: Any] = ["passed": failed.isEmpty, "checks": checks, "failed": failed, "simulation": true,
-                                    "images": images, "captureErrors": captureErrors, "tabStrip": stripEvidence]
+                                    "images": images, "captureErrors": captureErrors, "tabStrip": stripEvidence,
+                                    "accessibility": accessibility]
         if let data = try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]) {
             FileHandle.standardOutput.write(Data("ODIN_UI_SMOKE ".utf8) + data + Data("\n".utf8))
         }

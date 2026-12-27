@@ -180,6 +180,7 @@ extension ProductWindowController {
                                         trailing: tail, x: x + 3, y: rowY + 3, w: width - 44, h: min(55, rowHeight - 5)) { [weak self] in
                     self?.reopenEntry(item.id)
                 }
+                main.identifier = NSUserInterfaceItemIdentifier("odin.entry.\(item.id.uuidString)")
                 main.context = { [weak self] in self?.entryMenu(item) ?? NSMenu() }
                 if columns > 1 {
                     list.text(filed.isEmpty ? "\(item.visits) visits" : filed, x + 13, rowY + 57, width - 29, 21,
