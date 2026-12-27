@@ -187,7 +187,14 @@ extension ProductSession {
             if let actual = event.url.flatMap(ProductAddress.web) { page.url = actual }
         case .failed, .unsupported:
             page.pending = nil
-            if event.outcome == .unsupported, [.back, .forward, .reload].contains(command.kind), page.hasSurface {
+            let retained = event.url.flatMap(ProductAddress.web)
+            if event.outcome == .unsupported, [.back, .forward, .reload].contains(command.kind),
+               page.hasSurface || retained != nil {
+                if let retained {
+                    page.url = retained
+                    page.title = event.title.flatMap { $0.isEmpty ? nil : $0 } ?? page.host
+                    page.hasSurface = true
+                }
                 page.load = .ready
                 page.completed = command
                 if current === page { inform(event.detail ?? "Navigation is unavailable.") }

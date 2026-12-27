@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use std::ffi::{c_char, CString};
 use std::ptr;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use dpi::PhysicalSize;
 use euclid::Scale;
@@ -98,6 +99,7 @@ struct Delegate {
     unsafe_history: Cell<bool>,
     get_intent: RefCell<GetIntent>,
     script_errors: Cell<u32>,
+    next_probe: Cell<Option<Instant>>,
     broken: Cell<bool>,
     loading: Cell<bool>,
 }
@@ -113,6 +115,7 @@ impl Delegate {
             unsafe_history: Cell::new(false),
             get_intent: RefCell::default(),
             script_errors: Cell::new(0),
+            next_probe: Cell::new(None),
             broken: Cell::new(false),
             loading: Cell::new(true),
         }
@@ -191,6 +194,7 @@ impl WebViewDelegate for Delegate {
     fn notify_load_status_changed(&self, _: WebView, status: LoadStatus) {
         match status {
             LoadStatus::Started => {
+                self.next_probe.set(None);
                 self.loading.set(true);
                 self.navigation.borrow_mut().started();
             }
@@ -268,6 +272,15 @@ impl OdinPage {
     }
 
     fn verify_document(&self) {
+        if self
+            .delegate
+            .next_probe
+            .get()
+            .is_some_and(|when| Instant::now() < when)
+        {
+            return;
+        }
+        self.delegate.next_probe.set(None);
         let Some(ticket) = self.delegate.navigation.borrow_mut().probe() else {
             return;
         };
@@ -279,6 +292,15 @@ impl OdinPage {
                     return;
                 };
                 let result = match result {
+                    Ok(JSValue::String(value))
+                        if value == "Document is not complete"
+                            && delegate.navigation.borrow_mut().wait_for_document(ticket) =>
+                    {
+                        delegate
+                            .next_probe
+                            .set(Some(Instant::now() + Duration::from_millis(50)));
+                        return;
+                    }
                     Ok(JSValue::String(value)) if parse_url(&value).is_ok() => Ok(value),
                     Ok(JSValue::String(reason)) => Err(reason),
                     Ok(_) => Err("Could not verify the active document".to_owned()),
@@ -376,7 +398,6 @@ unsafe extern "C" fn odin_navigate(
             return Err("Cannot safely replay this tab's history after a submission".into());
         }
         let mut nav = Navigation::new(generation, None);
-        delegate.get_intent.take();
         match action {
             1 => {
                 let url = parse_url(text(target)?)?;
@@ -400,11 +421,18 @@ unsafe extern "C" fn odin_navigate(
                 } else {
                     return Err("No history entry in that direction".into());
                 };
+                delegate.get_intent.take();
                 delegate.traversal.replace(Some(id));
                 nav.wait_for_traversal();
             }
             4 => {
                 let url = view.url().ok_or("No page to reload")?;
+                // Only revalidate a previously observed, host-initiated GET.
+                // A form or page-driven navigation cannot acquire that status.
+                let previous = delegate.get_intent.take();
+                if previous.matches(url.as_str()) {
+                    delegate.get_intent.borrow_mut().address(url.as_str());
+                }
                 nav.commit(url.to_string());
                 view.reload();
             }
@@ -462,6 +490,11 @@ unsafe extern "C" fn odin_animating(page: *const OdinPage) -> bool {
 #[no_mangle]
 unsafe extern "C" fn odin_ready(page: *const OdinPage) -> bool {
     guard(|| Ok((&*page).delegate.ready()))
+}
+
+#[no_mangle]
+unsafe extern "C" fn odin_recheck_pending(page: *const OdinPage) -> bool {
+    guard(|| Ok((&*page).delegate.next_probe.get().is_some()))
 }
 
 #[no_mangle]

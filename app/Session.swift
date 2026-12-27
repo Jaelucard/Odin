@@ -189,7 +189,7 @@ final class ManagedEngine: BrowserEngine {
                 tab.protection = ["uncertain"]
             }
             if event.outcome == .started { tab.load = "loading" }
-            if event.outcome == .unsupported && (c.kind == .back || c.kind == .forward) {
+            if event.outcome == .unsupported && [.back, .forward, .reload].contains(c.kind) {
                 // Servo refused an unavailable traversal without replacing the displayed page.
                 tab.load = "ready"
             } else if event.outcome == .failed || event.outcome == .unsupported {

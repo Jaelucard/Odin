@@ -78,6 +78,7 @@ pub struct Navigation {
     complete: bool,
     waiting_for_traversal: bool,
     checking: bool,
+    checks_deferred: u16,
     followup: bool,
     result: Option<bool>,
 }
@@ -93,6 +94,7 @@ impl Navigation {
             complete: false,
             waiting_for_traversal: false,
             checking: false,
+            checks_deferred: 0,
             followup: false,
             result: None,
         }
@@ -138,6 +140,7 @@ impl Navigation {
     fn invalidate(&mut self) {
         self.revision += 1;
         self.checking = false;
+        self.checks_deferred = 0;
     }
 
     pub fn started(&mut self) {
@@ -186,6 +189,21 @@ impl Navigation {
         Some(self.ticket())
     }
 
+    /// A load notification can precede the document's readyState transition.
+    /// Retry the read on the same ticket only. Never repeat a navigation.
+    pub fn wait_for_document(&mut self, ticket: Ticket) -> bool {
+        if self.ticket() != ticket
+            || !self.pending()
+            || !self.checking
+            || self.checks_deferred >= 360
+        {
+            return false;
+        }
+        self.checking = false;
+        self.checks_deferred += 1;
+        true
+    }
+
     pub fn fail(&mut self, reason: impl Into<String>) -> Option<Verdict> {
         if !self.pending() {
             return None;
@@ -224,6 +242,28 @@ mod tests {
     use super::*;
 
     const PAGE: &str = "http://127.0.0.1:8000/a?query=1";
+
+    #[test]
+    fn wait_for_document_is_bounded_and_cannot_revive_old_probes() {
+        let mut nav = Navigation::new(3, None);
+        nav.commit(PAGE.into());
+        nav.complete();
+        let probe = nav.probe().unwrap();
+        assert!(nav.wait_for_document(probe));
+        assert!(!nav.wait_for_document(probe));
+        nav.commit(format!("{PAGE}#next"));
+        let current = nav.probe().unwrap();
+        assert!(!nav.wait_for_document(probe));
+        for _ in 0..360 {
+            assert!(nav.wait_for_document(current));
+            assert_eq!(Some(current), nav.probe());
+        }
+        assert!(!nav.wait_for_document(current));
+        assert!(matches!(
+            nav.verify(current, Err("incomplete".into())),
+            Some(Verdict::Failed(_))
+        ));
+    }
 
     #[test]
     fn script_results_survive_same_document_routes_only() {

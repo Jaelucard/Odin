@@ -12,6 +12,8 @@ private final class ServoPage {
     enum Phase { case loading, ready, failed }
     var command: PageCommand
     var deferredHistory: PageCommand?
+    var displayedURL: String?
+    var displayedTitle: String?
     let raw: OpaquePointer
     private var closed = false
     let surface: ServoSurface
@@ -245,7 +247,12 @@ final class ServoEngine: BrowserEngine {
                 // Rust has advanced its stamp even though no load was issued.
                 let preserved = page.phase == .ready && odin_ready(page.raw)
                 if preserved { page.command = command }
-                emit(command, preserved && command.kind != .navigate ? .unsupported : .failed, error.message)
+                if preserved && command.kind != .navigate {
+                    onEvent?(PageEvent(command: command, outcome: .unsupported,
+                                       url: page.displayedURL, title: page.displayedTitle, detail: error.message))
+                } else {
+                    emit(command, .failed, error.message)
+                }
                 return
             }
             page.command = command
@@ -332,31 +339,44 @@ final class ServoEngine: BrowserEngine {
             return
         }
         var animating = false
+        var verifying = false
         for (key, page) in pages {
             // Event observers may synchronously navigate, unload or close.
             var event = OdinEvent()
             while pages[key] === page && odin_poll(page.raw, &event) {
                 guard page.command.generation == event.generation else { continue }
+                if event.kind == ODIN_UPDATED || event.kind == ODIN_SUCCEEDED {
+                    if let url = event.url { page.displayedURL = String(cString: url) }
+                    page.displayedTitle = event.title.map { String(cString: $0) }
+                }
                 if let next = page.deferredHistory, generations[key] == next.generation {
-                    guard event.kind == ODIN_FAILED || odin_ready(page.raw) else { continue }
+                    // The queue can already contain a success behind an early
+                    // redirect. Reconcile only its confirmed destination.
+                    guard event.kind == ODIN_FAILED || event.kind == ODIN_SUCCEEDED ||
+                            (event.kind == ODIN_UPDATED && page.phase == .ready && odin_ready(page.raw))
+                    else { continue }
                     page.deferredHistory = nil
                     page.phase = event.kind == ODIN_FAILED ? .failed : .ready
+                    page.surface.setAccessibilityLabel(page.displayedTitle ?? page.displayedURL ?? "Servo page")
                     navigate(next, existing: page, announce: false)
                     continue
                 }
                 guard generations[key] == event.generation else { continue }
                 handle(event, for: page)
             }
-            guard pages[key] === page, page.visible else { continue }
+            guard pages[key] === page else { continue }
+            if odin_recheck_pending(page.raw) { verifying = true }
+            guard page.visible else { continue }
             var frame = OdinFrame()
             if odin_frame(page.raw, &frame), !page.surface.present(frame) {
                 emit(page.command, .failed, "Could not display the Servo frame.")
             }
             if pages[key] === page && odin_animating(page.raw) { animating = true }
         }
-        if animating && !animationScheduled {
+        if (animating || verifying) && !animationScheduled {
             animationScheduled = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60.0) { [weak self] in
+            let delay = animating ? 1.0 / 60.0 : 0.05
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 self?.animationScheduled = false
                 self?.pump()
             }

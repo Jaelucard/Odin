@@ -46,6 +46,14 @@ private func ready(_ model: ProductSession, url: String = firstURL, title: Strin
 }
 
 private func benchmarkAndGeneration() throws {
+    let interrupted = session()
+    let initialPage = interrupted.open(firstURL)!
+    _ = navigation(interrupted, .open)
+    interrupted.navigate(initialPage, kind: .back)
+    let refused = navigation(interrupted, .back)
+    interrupted.receive(PageEvent(command: refused, outcome: .unsupported, url: secondURL, title: "Arrived"))
+    expect(initialPage.hasSurface && initialPage.url == secondURL && initialPage.title == "Arrived" &&
+           initialPage.load == .ready, "Refused history on a pending redirect retains the actual ready page")
     struct Example: Decodable { let command: PageCommand }
     let example = try JSONDecoder().decode(Example.self, from: Data(contentsOf: exampleFile))
     let key = example.command.key

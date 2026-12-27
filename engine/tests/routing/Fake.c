@@ -56,6 +56,8 @@ bool odin_navigate(OdinPage *p, uint64_t gen, int32_t action, const char *url) {
     p->generation = gen;
     if (action == ODIN_BACK || action == ODIN_FORWARD) return false;
     if (action != ODIN_RELOAD) snprintf(p->url, sizeof p->url, "%s", url);
+    char *route = strstr(p->url, "/redirect");
+    if (route) strcpy(route, "/actual");
     p->loading = true;
     push(p, ODIN_SUCCEEDED, 0);
     return true;
@@ -70,6 +72,7 @@ bool odin_display(OdinPage *p, bool visible, bool focused) {
 bool odin_resize(OdinPage *p, uint32_t w, uint32_t h, float scale) { return true; }
 bool odin_animating(OdinPage *p) { return false; }
 bool odin_ready(OdinPage *p) { return !p->loading; }
+bool odin_recheck_pending(const OdinPage *p) { return false; }
 bool odin_can_unload(OdinPage *p) { return !p->visible; }
 bool odin_restartable(OdinPage *p, const char *url) { return !p->loading && !strcmp(p->url, url); }
 

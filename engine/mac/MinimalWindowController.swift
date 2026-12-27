@@ -229,6 +229,13 @@ final class MinimalWindowController: NSWindowController {
             case .failed, .unsupported:
                 tab.loading = false
                 tab.status = event.detail ?? "Navigation failed."
+                if event.outcome == .unsupported, let address = event.url {
+                    tab.address = address
+                    tab.title = event.title ?? address
+                    tab.retry = nil
+                    tab.unloaded = false
+                    break
+                }
                 switch command.kind {
                 case .restore: tab.retry = .restore
                 case .open, .navigate: tab.retry = .navigate

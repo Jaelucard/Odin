@@ -238,9 +238,18 @@ def exercise(runtime, case, record):
             record("isolated-errors", [count, runtime.lib.odin_script_errors(b)])
         elif case == "history":
             a, first = load("t02")
+            url = (origin + tasks["t02"]["page"]).encode()
+            for generation, action in [(2, 2), (3, 3)]:
+                require(not runtime.lib.odin_navigate(a, generation, action, None), "unexpected traversal")
+                require(runtime.lib.odin_restartable(a, url), "unavailable traversal lost confirmed GET")
+            runtime.must(runtime.lib.odin_navigate(a, 4, 4, None))
+            require(runtime.wait(a) == url.decode() and runtime.lib.odin_restartable(a, url),
+                    "reload did not revalidate the GET")
+            first = runtime.evaluate(a)
+            record("revalidated", first)
             runtime.click(a, "#open")
             record("link", runtime.expect(a, lambda v: v["status"] == "Map", "route"))
-            for generation, action, title in [(2, 2, "Index"), (3, 3, "Map"), (4, 4, "Map")]:
+            for generation, action, title in [(5, 2, "Index"), (6, 3, "Map"), (7, 4, "Map")]:
                 runtime.must(runtime.lib.odin_navigate(a, generation, action, None))
                 runtime.wait(a)
                 state = runtime.expect(a, lambda v: v["status"] == title, "traverse")
