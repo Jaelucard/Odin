@@ -79,9 +79,10 @@ class Odin:
         return info
 
     def open(self, task, url, deadline):
-        self.request("open", deadline, url=url, **{
+        value = self.request("open", deadline, url=url, **{
             key: task[key] for key in ("id", "role", "protection", "reload_safe")
         })
+        require(value is None, "unexpected Odin open result")
 
     def select(self, task, deadline):
         result = self.request("select", deadline, id=task["id"])

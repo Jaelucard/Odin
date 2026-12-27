@@ -141,9 +141,17 @@ case stays separate. Only `final` can meet or miss the 25% target.
   result. P2 checks the exact origin, identity, state and protected document.
   Background progress is read once while hidden against the previous verified
   snapshot. The 5-second task timeout includes every step. Keep initial roles.
-  Report actual deactivations observed on return via Odin's select reply or
-  Chrome's `document.wasDiscarded` once per document. Never force discards.
-  Deactivations after an unprotected tab's final visit may go unobserved.
+- With Odin policy off, every return must report no deactivation and every
+  final tab must be ready. With policy on, only hidden, unprotected, reload-safe
+  standby or dormant tabs may unload. A restore must be reported by `select`.
+  The same eligibility check applies to both final inventories.
+- Chrome reports a discard via `document.wasDiscarded` once per document on
+  the first ready read after selection. A hidden, unprotected, reload-safe
+  foreground task may return this way, including an active-role task. Never
+  force discards. Reject releases during setup, initial focus, background
+  work, actions, polls and final reads. A document must remain stable during
+  an attempt. Counts cover observed returns. A release after the last visit
+  may appear only in Odin's inventory or go unobserved in Chrome.
 - After the sampler stops, check the entire inventory twice, bracketing fresh
   read-only observations of the protected documents and last selected page.
   Require the exact tab IDs and URLs, continuous documents, preserved draft,
@@ -165,9 +173,10 @@ case stays separate. Only `final` can meet or miss the 25% target.
 Keep the entire output directory on the Mac for the lead's private return to
 Jae. `run.json` pins the schedule, host, build, library hashes and controls.
 Each `trial-NN.json` contains raw process samples and per-task records, including
-failed and pending observations, role, cycle and timing. The `final` record
-includes inventories, document reads and post-sampling timestamps. Replay
-rejects older trials without that evidence. Setup is outside the interval.
+failed and pending observations, role, cycle and timing. Each observation
+records its own deactivation signal, separate from the attempt total. The
+`final` record includes inventories, document reads and post-sampling timestamps.
+Replay rejects older trials without that evidence. Setup is outside the interval.
 `report.json` and `report.md` preserve the reduction and failures.
 `report` replays raw state and timing through the frozen checks, ignoring any
 old summary. A failed trial stops the series. Keep it and start a new directory

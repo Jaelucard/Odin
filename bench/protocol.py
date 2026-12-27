@@ -43,6 +43,16 @@ def integer(value: Any, minimum: int = 0) -> bool:
     return type(value) is int and value >= minimum
 
 
+def release_eligible(variant, task):
+    """Use the frozen role, never the role a browser claims after selection."""
+    if task["protected"] or not task["reload_safe"]:
+        return False
+    if variant == "chrome":
+        # Memory Saver can discard a hidden page from the frequent-use group.
+        return task["role"] != "background"
+    return variant in {"minimal-on", "full-on"} and task["role"] in {"standby", "dormant"}
+
+
 def canonical(obj: Any) -> str:
     return json.dumps(obj, allow_nan=False, sort_keys=True, separators=(",", ":"))
 

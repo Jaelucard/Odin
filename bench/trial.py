@@ -5,7 +5,7 @@ import threading
 import time
 
 from .final_state import capture, validate_final
-from .protocol import SAMPLE_MS, TOLERANCE_MS, Workload, require, slot_samples
+from .protocol import SAMPLE_MS, TOLERANCE_MS, Workload, release_eligible, require, slot_samples
 
 
 def milliseconds(seconds):
@@ -49,6 +49,35 @@ class StateFailure(ValueError):
     pass
 
 
+def check_deactivation(variant, task, value, *, returning, optional):
+    """A release can be reported only when returning to an eligible hidden page."""
+    if value is None and optional:
+        return
+    tab = task["id"]
+    if type(value) is not bool:
+        raise StateFailure(f"{tab}: missing or malformed deactivation evidence")
+    if value and task["protected"]:
+        raise StateFailure(f"{tab}: protected tab was deactivated")
+    if value and not (returning and release_eligible(variant, task)):
+        raise StateFailure(f"{tab}: unexpected deactivation of {task['role']} tab for {variant}")
+
+
+def check_observation(variant, task, observation, document, *, returning):
+    """Only Chrome's first ready read can report a discard. Odin reports on select."""
+    chrome = variant == "chrome"
+    if "deactivated" not in observation:
+        raise StateFailure(f"{task['id']}: missing read deactivation evidence")
+    state, discarded = observation["state"], observation["deactivated"]
+    check_deactivation(variant, task, discarded,
+                       returning=chrome and returning and state is not None,
+                       optional=not chrome or state is None)
+    if not isinstance(state, dict):
+        return document
+    if document is not None and state.get("document") != document:
+        raise StateFailure(f"{task['id']}: document changed during a task")
+    return state.get("document")
+
+
 class Session:
     def __init__(self, workload: Workload, driver, origin, trial, *, clock=time):
         self.workload, self.driver, self.clock = workload, driver, clock
@@ -59,6 +88,8 @@ class Session:
     def attempt(self, task, cycle=0, scheduled=None, start=None):
         tab, role = task["id"], task["role"]
         selecting = cycle > 0 and role != "background"
+        variant = self.trial["variant"]
+        chrome = variant == "chrome"
         result = {
             "build": self.trial["info"]["build"], "workload_version": self.workload.version,
             "id": tab, "role": role, "cycle": cycle, "outcome": "interrupted",
@@ -68,6 +99,9 @@ class Session:
         }
         self.trial["results"].append(result)
         previous = self.previous.get(tab)
+        # P2 checks protected continuity across returns. An unprotected navigation
+        # between tasks is not itself evidence that the browser unloaded a tab.
+        document = None
         # Start before even the lookup/selection command. Any reload belongs to the return.
         now = self.clock.monotonic
         began = now()
@@ -75,9 +109,12 @@ class Session:
         result["started_ms"] = milliseconds(began - start) if start is not None else None
         try:
             if not cycle:
-                self.driver.open(task, self.origin + task["page"], deadline)
+                opened = self.driver.open(task, self.origin + task["page"], deadline)
+                require(opened is None, "unexpected open result during setup")
             elif selecting:
                 result["deactivated"] = self.driver.select(task, deadline)
+                check_deactivation(variant, task, result["deactivated"],
+                                   returning=not chrome, optional=chrome)
             for action in actions_for(task, cycle):
                 step = {"op": action["op"] if action else "read", "pending": []}
                 result["steps"].append(step)
@@ -86,14 +123,14 @@ class Session:
                     if now() >= deadline:
                         raise TimeoutError("task deadline before page check")
                     state, discarded = self.driver.evaluate(task, script, deadline)
-                    if discarded is not None:
-                        result["deactivated"] = bool(result["deactivated"] or discarded)
                     errors = state_errors(self.workload, task, cycle, action, state, previous, self.origin)
                     observation = {"state": state, "elapsed_ms": milliseconds(now() - began),
-                                   "errors": errors}
+                                   "errors": errors, "deactivated": discarded}
                     step.update(observation)
-                    if result["deactivated"] and task["protected"]:
-                        raise StateFailure("protected tab was deactivated")
+                    document = check_observation(variant, task, observation, document,
+                                                 returning=selecting and action is None)
+                    if chrome and discarded is not None:
+                        result["deactivated"] = result["deactivated"] or discarded
                     if now() >= deadline:
                         result["state_failure"] = bool(errors)
                         raise TimeoutError("late page response")
@@ -143,7 +180,8 @@ class Session:
         deactivated = self.driver.select(first, deadline)
         self.trial["focus_deactivated"] = deactivated
         self.driver.release(deadline)
-        require(not (first["protected"] and deactivated), "initial protected selection unloaded")
+        variant = self.trial["variant"]
+        check_deactivation(variant, first, deactivated, returning=False, optional=variant == "chrome")
 
     def work(self, sample=None):
         """Fixed slots for both cycles. Functional smoke skips timing and sample collection."""

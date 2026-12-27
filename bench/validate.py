@@ -8,7 +8,7 @@ from .protocol import (
     HEIGHT, SAMPLE_MS, SAVER, SUITES, TOLERANCE_MS, WIDTH, canonical, integer,
     order, require, slot_samples,
 )
-from .trial import actions_for, can_poll, state_errors
+from .trial import actions_for, can_poll, check_deactivation, check_observation, state_errors
 
 
 def number(value):
@@ -112,10 +112,12 @@ def validate_result(result, task, cycle, offset, trial, w, previous):
             and result["protected_failure"] is False and not result.get("reason"),
             f"{tab}: {result['outcome']} {result.get('reason', '')}")
     require(result["selected"] is selected, f"{tab}: invalid selection")
+    variant = trial["variant"]
+    chrome = variant == "chrome"
     deactivated = result["deactivated"]
-    require(type(deactivated) is bool or (not selected and deactivated is None),
-            f"{tab}: no deactivation evidence")
-    require(not (task["protected"] and deactivated), f"{tab}: protected tab deactivated")
+    check_deactivation(variant, task, deactivated, returning=selected,
+                       optional=not selected and not chrome)
+    document = None
     total = result["timings_ms"]["total"]
     require(number(total) and total < task["timeout_ms"], f"{tab}: invalid total or timeout")
     if cycle:
@@ -135,6 +137,7 @@ def validate_result(result, task, cycle, offset, trial, w, previous):
         require(step["op"] == (action["op"] if action else "read"), f"{tab}: wrong action")
         require(isinstance(step["pending"], list), f"{tab}: missing poll history")
         for observed in step["pending"]:
+            document = check_observation(variant, task, observed, document, returning=False)
             pending = observed["state"]
             mismatches = state_errors(w, task, cycle, action, pending, previous, trial["origin"])
             require(mismatches and mismatches == observed["errors"] and
@@ -146,6 +149,10 @@ def validate_result(result, task, cycle, offset, trial, w, previous):
         elapsed = step["elapsed_ms"]
         require(number(elapsed) and last <= elapsed <= total, f"{tab}: invalid action time")
         state = step["state"]
+        document = check_observation(variant, task, step, document,
+                                     returning=selected and action is None)
+        if chrome and selected and action is None:
+            require(step["deactivated"] is deactivated, f"{tab}: inconsistent Chrome discard evidence")
         errors = state_errors(w, task, cycle, action, state, previous, trial["origin"])
         require(not errors and step["errors"] == [], f"{tab} {step['op']}: {', '.join(errors)}")
         if action is not None or not cycle:
@@ -175,9 +182,8 @@ def validate_trial(trial, expected, run, w):
     require(trial["power_before"] == trial["power_after"]
             and trial["power_before"]["source"] in {"AC", "battery"}, "power conditions changed")
     require(trial["focus"] == w.tasks[0]["id"], "wrong initial selection")
-    require(trial["focus_deactivated"] is False or
-            (app == "chrome" and trial["focus_deactivated"] is None),
-            "unverified or deactivated protected initial selection")
+    check_deactivation(trial["variant"], w.tasks[0], trial["focus_deactivated"],
+                       returning=False, optional=app == "chrome")
     start, end = trial["interval_start_ns"], trial["interval_end_ns"]
     require(all(integer(trial[k], 1) for k in ("begin_ns", "end_ns", "interval_start_ns",
                                                "interval_end_ns", "setup_end_ns")),
