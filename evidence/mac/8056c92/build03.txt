@@ -1,0 +1,217 @@
+VERIFIED 8056c92ae4d26d17de5e9288a94df3dc6b6ee511 85 files 8d4d612a4f360989d10dbdded3182a1ccf7932a26946b207d15042a4a6864da3
+Sun Dec 27 19:50:39 UTC 2026
+Darwin arm64
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+27.3
+swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+Target: arm64-apple-macosx27.2.0
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+binary: rustc
+commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67
+commit-date: 2026-10-13
+host: aarch64-apple-darwin
+release: 1.99.1
+LLVM version: 23.1.1
+cargo 1.99.1 (5f94df478 2026-08-27)
+Python 3.15.2
+1.28.10
+CARGO_BUILD_JOBS=1 SDKROOT=/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk ODIN_MEDIA_PREFIX=/Users/eaj/.t3/projects/odin/native-test/media-tools/gst-1.28.10
+3fc8f877264cb7ff9371003223bbca36fee826d06a0c5937c930af57f3c95208  /Users/eaj/.t3/projects/odin/native-test/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/servo-script-0.9.0.crate
+09ad82fec7474c9eb617084276fa3e85ea10bbe33cd50e76b7c57f11b37eb423  /Users/eaj/.t3/projects/odin/native-test/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/servo-script-bindings-0.9.0.crate
+Filesystem      Size    Used   Avail Capacity iused ifree %iused  Mounted on
+/dev/disk3s5   926Gi   823Gi    65Gi    93%    6.2M  682M    1%   /System/Volumes/Data
+kern.memorystatus_vm_pressure_level: 2
+vm.swapusage: total = 15360.00M  used = 14512.50M  free = 847.50M  (encrypted)
+The system has 17179869184 (1048576 pages with a page size of 16384).
+System-wide memory free percentage: 24%
+Verified registry, file inventory and private key servo-script-0.9.0 60512c8920523bf22f0c 875 files
+Expected private differences ['dom/document/document.rs', 'dom/performance/performanceresourcetiming.rs', 'event_loop/script_thread.rs']
+Verified registry, file inventory and private key servo-script-bindings-0.9.0 4c4099e47cfa37a0ec85 796 files
+Expected private differences ['webidls/PerformanceResourceTiming.webidl']
+e91704e9add862d398a3.toml paths = ["/Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c", "/Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-bindings-0.9.0-4c4099e47cfa37a0ec85"]
+bash scripts/build-macos.sh full
+Using private Servo visibility and navigation overrides /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/e91704e9add862d398a3.toml
+   Compiling servo-script-bindings v0.9.0 (/Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-bindings-0.9.0-4c4099e47cfa37a0ec85)
+warning: unused import: `js::typedarray`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-bindings-0.9.0-4c4099e47cfa37a0ec85/import.rs:29:20
+warning: unused import: `CustomTrace`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-bindings-0.9.0-4c4099e47cfa37a0ec85/import.rs:26:9
+warning: `servo-script-bindings` (lib) generated 2 warnings (run `cargo fix --lib -p servo-script-bindings` to apply 1 suggestion)
+   Compiling servo-script v0.9.0 (/Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c)
+warning: unused import: `ObjectValue`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:23:36
+warning: unused import: `JS_GetPrototype`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:42:75
+warning: unused import: `GlobalScope`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/document/document_event_handler.rs:82:52
+warning: unused import: `crate::dom::globalscope::GlobalScope`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/element/element.rs:140:5
+warning: unused import: `script_bindings::error::Fallible`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/html/embedded_content/htmlvideoelement.rs:28:5
+warning: unused import: `ShadowRootMode`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/node/node.rs:72:5
+warning: unused import: `std::borrow::ToOwned`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/window/window.rs:7:5
+warning: unused import: `FxHashSet`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/window/window.rs:68:44
+warning: unused import: `GenericCallback`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/window/window.rs:84:41
+warning: unused import: `GenericReceiver`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/dedicatedworkerglobalscope.rs:31:41
+warning: unused import: `GenericReceiver`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/sharedworkerglobalscope.rs:32:35
+warning: unused import: `GenericSender`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/workerglobalscope.rs:47:48
+warning: unused import: `WorkerId`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/event_loop/script_thread.rs:93:33
+warning: unused import: `crate::dom::bindings::codegen::Bindings::DocumentBinding::DocumentMethods`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/event_loop/script_thread.rs:127:5
+warning: unused import: `Dom`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/event_loop/script_thread.rs:135:34
+warning: unused import: `Node`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/event_loop/script_thread.rs:147:24
+warning: unused import: `GenericCallback`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/messaging.rs:22:35
+warning: unused import: `crate::dom::bindings::codegen::Bindings::NodeListBinding::NodeListMethods`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/node/node.rs:69:5
+warning: unreachable pattern
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/canvas/2d/canvas_state.rs:962:17
+note: multiple earlier patterns match some of the same values
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/canvas/2d/canvas_state.rs:962:17
+warning: unused variable: `cx`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:90:9
+warning: unused variable: `global`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:91:9
+warning: unused variable: `level`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:92:9
+warning: unused variable: `messages`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:93:9
+warning: unused variable: `include_stacktrace`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/console.rs:94:9
+warning: unused variable: `cx`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/document/document.rs:2580:41
+warning: unused variable: `document`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/document/document.rs:7690:40
+warning: variable does not need to be mutable
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/serviceworker/serviceworker_manager.rs:799:5
+warning: unused variable: `debugger_global`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/serviceworker/serviceworkerglobalscope.rs:288:9
+warning: unused variable: `devtools_receiver`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/serviceworker/serviceworkerglobalscope.rs:327:9
+warning: unused variable: `pipeline_id`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/dedicatedworkerglobalscope.rs:463:21
+warning: unused variable: `debugger_global`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/sharedworkerglobalscope.rs:253:9
+warning: unused variable: `pipeline_id`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/sharedworkerglobalscope.rs:415:21
+warning: unused variable: `devtools_enabled`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/sharedworkerglobalscope.rs:469:69
+warning: unused variable: `devtools_receiver`
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/workers/workerglobalscope.rs:422:9
+warning: variable does not need to be mutable
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/event_loop/script_thread.rs:868:13
+warning: method `gamepad_task_source` is never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/tasks/task_manager.rs:145:34
+warning: method `advance_specific` is never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/animations/animationtimeline.rs:42:19
+warning: method `advance_specific` is never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/animations/documenttimeline.rs:80:19
+warning: method `set` is never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/bindings/weakref.rs:33:19
+warning: method `context_id` is never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/canvas/canvas_context.rs:75:8
+warning: method `get_snapshot` is never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/canvas/imagedata.rs:192:19
+warning: methods `href`, `title`, and `origin` are never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/css/cssstylesheet.rs:175:19
+warning: method `advance_animation_timeline_for_testing` is never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/document/document.rs:5285:19
+warning: method `is_valid` is never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/html/embedded_content/htmlcanvaselement.rs:391:19
+warning: method `gc` is never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/window/window.rs:1099:19
+warning: method `advance_animation_clock` is never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/window/window.rs:2758:19
+warning: method `perform_a_worklet_task` is never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/worklet/worklet.rs:281:8
+warning: associated function `handle_tick_all_animations_for_testing` is never used
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/event_loop/script_thread.rs:3390:19
+warning: this lint expectation is unfulfilled
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/mod.rs:208:10
+warning: this lint expectation is unfulfilled
+--> /Users/eaj/.t3/projects/odin/native-test/target/odin-overrides/servo-script-0.9.0-60512c8920523bf22f0c/dom/bindings/mod.rs:179:14
+warning: `servo-script` (lib) generated 50 warnings (run `cargo fix --lib -p servo-script` to apply 33 suggestions)
+   Compiling servo v0.9.0
+   Compiling odin-policy v0.1.0 (/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/policy)
+   Compiling odin-recovery v0.1.0 (/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/bridge)
+   Compiling odin-engine v0.1.0 (/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/engine)
+    Finished `release` profile [optimized] target(s) in 5m 41s
+Verified 8056c92ae4d26d17de5e9288a94df3dc6b6ee511
+media-full-8056c92-01 exit=0 tee exit=0
+ODIN --version
+8056c92ae4d26d17de5e9288a94df3dc6b6ee511
+OdinMediaPrefix /Users/eaj/.t3/projects/odin/native-test/media-tools/gst-1.28.10
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app: valid on disk
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app: satisfies its Designated Requirement
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/MacOS/Odin: valid on disk
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/MacOS/Odin: satisfies its Designated Requirement
+Identifier=local.odin.browser.test
+Format=app bundle with Mach-O thin (arm64)
+CDHash=d65e7c5669dda7f04a9e33075f889ed0da375174
+Signature=adhoc
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/MacOS/Odin: Mach-O 64-bit executable arm64
+ platform MACOS
+    minos 14.0
+      sdk 27.3
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib: valid on disk
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib: satisfies its Designated Requirement
+Identifier=libodin_engine-55554944ce24b7b2f628392c8e7b09c1a7f0e15b
+Format=Mach-O thin (arm64)
+CDHash=b0b889517adf72e787e14d83068cb93d73c4d917
+Signature=adhoc
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib: Mach-O 64-bit dynamically linked shared library arm64
+ platform MACOS
+    minos 14.0
+      sdk 27.3
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib: valid on disk
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib: satisfies its Designated Requirement
+Identifier=libodin_recovery-5555494480a07fba10bd39ca87f29ffcab7ffeb9
+Format=Mach-O thin (arm64)
+CDHash=19aa543c0b0dad55f861057dc1498f91ca86d603
+Signature=adhoc
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib: Mach-O 64-bit dynamically linked shared library arm64
+ platform MACOS
+    minos 14.0
+      sdk 27.3
+efc927b3ec838b8d00910e83611470dd3074e4273b61a7899bdf046b40ab2202  /Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/MacOS/Odin
+3fe4ca94f8451558942acdebac17d9b929061089b40c9b7a9b5c6ec7e1575e7b  /Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib
+1b0bcca9b9726469d7fbebd79b45315505f4480a4b0f81873bacd75aade10d32  /Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib
+b3aaa9be916fd726962d6d63ca219cfe47889067748f926f7e85d1b8e2c2246d  /Users/eaj/.t3/projects/odin/native-test/artifacts-8056c92/libodin_engine.dylib
+52d2719df1b9179fa036ba90cb3b5154b65c5c0ade4f8345b1a1c2310fc4910f  /Users/eaj/.t3/projects/odin/native-test/artifacts-8056c92/libodin_recovery.dylib
+69bbe2b2bc8b717b915c746bb9179b3c866f83756fd64ec9331199fd2b322ec9  /Users/eaj/.t3/projects/odin/native-test/media-full-8056c92-01.log
+	@rpath/libodin_engine.dylib (compatibility version 0.0.0, current version 0.0.0)
+	@rpath/libodin_recovery.dylib (compatibility version 0.0.0, current version 0.0.0)
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/Frameworks/libodin_engine.dylib:
+	@rpath/libodin_engine.dylib (compatibility version 0.0.0, current version 0.0.0)
+	@rpath/libgstplay-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstvideo-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstbase-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstreamer-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstwebrtc-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstsdp-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstaudio-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+	@rpath/libgstapp-1.0.0.dylib (compatibility version 2811.0.0, current version 2811.0.0)
+/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib:
+	@rpath/libodin_recovery.dylib (compatibility version 0.0.0, current version 0.0.0)
+126M	/Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app
+4.7G	/Users/eaj/.t3/projects/odin/native-test/target
+311M	/Users/eaj/.t3/projects/odin/native-test/media-tools/gst-1.28.10
+1.0G	/Users/eaj/.t3/projects/odin/native-test/cargo-home
+Filesystem      Size    Used   Avail Capacity iused ifree %iused  Mounted on
+/dev/disk3s5   926Gi   824Gi    63Gi    93%    6.2M  664M    1%   /System/Volumes/Data
+kern.memorystatus_vm_pressure_level: 2
+vm.swapusage: total = 16384.00M  used = 15315.56M  free = 1068.44M  (encrypted)
+The system has 17179869184 (1048576 pages with a page size of 16384).
+System-wide memory free percentage: 36%

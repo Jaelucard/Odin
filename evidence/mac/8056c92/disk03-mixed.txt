@@ -1,0 +1,24 @@
+Mixed revision. Swift 8056c92 and the frozen 29ddebe recovery dylib. Excluded from matched-pair verdict.
+Swift/ErrorType.swift:254: Fatal error: Error raised at top level: disk03.LaunchError(message: "invalid recovery data (unknown field `generation`, expected `key`)")
+checks/product.sh: line 13: 82928 Trace/BPT trap: 5       "$bin"
+disk03-initial-8056c92-01 exit=133 tee exit=0
+ee545080da380f35e6ca04c40b6c24acb058b26db9d0f6638249a2e3bed3c9de  out/disk03
+3480fbda45be79f08ab5fde368d12981cd07c4e6ebc8752217e236d224dcf925  ../../target/release/libodin_recovery.dylib
+3480fbda45be79f08ab5fde368d12981cd07c4e6ebc8752217e236d224dcf925  ../../target/release/deps/libodin_recovery.dylib
+3480fbda45be79f08ab5fde368d12981cd07c4e6ebc8752217e236d224dcf925  ../../artifacts-29ddebe/libodin_recovery.dylib
+	/Users/eaj/.t3/projects/odin/native-test/target/release/deps/libodin_recovery.dylib (compatibility version 0.0.0, current version 0.0.0)
+    },
+    Restart,
+    Activate {
+        key: PageKey,
+    },
+    Stop,
+}
+    },
+    Restart,
+    Activate {
+        key: PageKey,
+        generation: Option<u64>,
+    },
+    Stop,
+}

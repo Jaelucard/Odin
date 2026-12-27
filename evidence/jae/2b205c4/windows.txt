@@ -1,0 +1,572 @@
+Jae Windows 11 10.0.26300 AMD64 Python 3.12.13
+Source 2b205c43130891b39af86c8fa6ce4d10db2f8ffe Cargo.lock 3457434288253e43bd8fd7ef65e0dbfb8aff9296cfd38761dee4cee78688d919
+$ rustc -vV
+rustc 1.101.0 (4fe83d837 2026-12-22)
+binary: rustc
+commit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25
+commit-date: 2026-12-22
+host: x86_64-pc-windows-gnu
+release: 1.101.0
+LLVM version: 23.1.8
+exit 0
+$ cargo --version
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+exit 0
+$ cargo fmt --all -- --check
+exit 0
+$ cargo test --locked --offline
+   Compiling odin-recovery v0.1.0 (C:\Users\lowja\.t3\projects\odin\bridge)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.83s
+     Running unittests src\lib.rs (target\debug\build\odin-policy/ea2d0b38dd9b0c92\out\odin_policy-ea2d0b38dd9b0c92.exe)
+
+running 2 tests
+test store::tests::final_sync_failure_still_blocks_release_and_restore_dispatch ... ok
+test store::tests::verified_ack_returns_consumed_when_final_sync_fails_after_replacement ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\contract.rs (target\debug\build\odin-policy/3d9c535b13e69700\out\contract-3d9c535b13e69700.exe)
+
+running 35 tests
+test pressure::every_hazard_protects_even_under_critical_pressure ... ok
+test navigation_needs_exact_intent_and_positive_content_confirmation ... ok
+test pressure::tab_over_site_over_global_and_pinning_is_orthogonal ... ok
+test pressure::release_rechecks_pressure_switch_identity_and_protection ... ok
+test pressure::missing_or_stale_live_overrides_do_not_bypass_a_checkpoint ... ok
+test recovery::private_pages_are_ephemeral_and_profile_identity_is_preserved ... ok
+test restart::an_abandoned_staging_alias_cannot_truncate_another_file ... ok
+test pressure::real_io_failure_cannot_authorize_an_unload_and_unsupported_keeps_the_page ... ok
+test recovery::stale_or_unsupported_saves_never_replace_a_better_record ... ok
+test recovery::failed_ack_write_preserves_the_record_and_can_be_retried ... ok
+test recovery::a_later_pressure_save_cannot_replace_an_unresolved_recovery_with_a_login_page ... ok
+test recovery::records_survive_reopen_with_metadata_and_only_a_matching_ack_removes_one ... ok
+test scheduler::critical_pressure_preserves_the_deadline_and_selection_bypasses_it_once ... ok
+test scheduler::disabling_bypasses_throttling_without_reissuing_a_start ... ok
+test scheduler::four_concurrent_eight_unseen_then_expire_from_start_time ... ok
+test scheduler::seen_tabs_release_ahead_capacity_and_late_failures_do_not ... ok
+test scheduler::stale_events_never_free_slots_or_double_start_a_page ... ok
+test restart::invalid_session_checkpoint_is_atomic_and_selected_forms_remain_placeholders ... ok
+test unknown_engine_hazards_are_never_treated_as_empty_protection ... ok
+test unsafe_urls_and_request_types_never_enter_recovery_or_the_background_queue ... ok
+test restart::a_matching_checkpoint_keeps_the_current_attempt_live ... ok
+test restart::a_closed_session_target_cannot_consume_recovery_on_a_late_success ... ok
+test restart::a_superseding_checkpoint_invalidates_an_old_success_even_without_cancel ... ok
+test restart::invalid_committed_data_is_reported_and_never_silently_overwritten ... ok
+test recovery::real_rename_failure_retains_the_entry_after_view_rejection_and_restart ... ok
+test restart::each_session_retry_reserves_its_own_generation_before_dispatch ... ok
+test restart::failed_attempt_reservation_dispatches_nothing_and_preserves_the_last_session ... ok
+test restart::regular_sessions_recreate_every_shell_but_start_only_selection_and_keep_running ... ok
+test shared_json_round_trips_and_missing_provenance_fails_closed ... ok
+test restart::inactive_split_reservation_survives_an_interruption_without_stealing_selection ... ok
+test recovery::attempts_are_bound_to_the_saved_key_current_target_and_generation ... ok
+test restart::process_exit_after_dispatch_leaves_a_retryable_record_and_releases_the_lock ... ok
+test recovery::failed_offline_ambiguous_login_and_cancelled_restores_stay_retryable ... ok
+test restart::interrupted_staging_and_restarts_do_not_promote_partial_or_old_attempts ... ok
+test pressure::working_sets_prefer_dormant_then_oldest_standby_and_stop_when_pressure_eases ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running unittests src\lib.rs (target\debug\build\odin-recovery/8f478c7672ddb974\out\odin_recovery-8f478c7672ddb974.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests odin_policy
+
+running 1 test
+test policy\src\lib.rs - (line 11) - compile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+   Doc-tests odin_recovery
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+exit 0
+$ cargo clippy --locked --offline --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.48s
+exit 0
+$ rustc --edition 2021 -D warnings --test engine/src/navigation.rs -o .local/navigation-2b205c4.exe
+exit 0
+$ .local/navigation-2b205c4.exe
+
+running 10 tests
+test restart_requires_one_observed_get_from_the_address_field ... ok
+test tests::failed_document_and_mismatched_location_are_not_success ... ok
+test tests::link_after_restore_rechecks_the_document_without_confirming_restore_again ... ok
+test tests::live_traversal_waits_for_its_own_completion ... ok
+test tests::readiness_and_commit_can_arrive_in_either_order ... ok
+test tests::redirects_report_actual_url_but_never_confirm_a_different_restore_target ... ok
+test tests::same_url_supersession_and_old_document_reply_cannot_finish_a_retry ... ok
+test tests::unavailable_traversal_keeps_ready_page_and_invalidates_old_javascript ... ok
+test tests::wait_for_document_is_bounded_and_cannot_revive_old_probes ... ok
+test tests::script_results_survive_same_document_routes_only ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+exit 0
+$ python -m unittest discover -v
+test_collect_replay_and_refuse_to_overwrite (bench.tests.test_cli.CommandFlow.test_collect_replay_and_refuse_to_overwrite) ... ok
+test_guard_preserves_preflight_failure_and_never_launches (bench.tests.test_cli.CommandFlow.test_guard_preserves_preflight_failure_and_never_launches) ... ok
+test_protected_final_read_timeout_is_counted_and_stops_the_series (bench.tests.test_cli.CommandFlow.test_protected_final_read_timeout_is_counted_and_stops_the_series) ... ok
+test_smoke_is_functional_only (bench.tests.test_cli.CommandFlow.test_smoke_is_functional_only) ... ok
+test_stop_series_after_protected_loss (bench.tests.test_cli.CommandFlow.test_stop_series_after_protected_loss) ... ok
+test_t01_disappears_at_50_seconds_after_its_last_action (bench.tests.test_cli.CommandFlow.test_t01_disappears_at_50_seconds_after_its_last_action) ... ok
+test_illegal_odin_select_stops_before_read_or_mutation (bench.tests.test_deactivation.Collection.test_illegal_odin_select_stops_before_read_or_mutation) ... ok
+test_initial_focus_and_setup_or_action_reads_cannot_claim_a_release (bench.tests.test_deactivation.Collection.test_initial_focus_and_setup_or_action_reads_cannot_claim_a_release) ... ok
+test_smoke_rejects_illegal_hidden_load_or_final_read (bench.tests.test_deactivation.Collection.test_smoke_rejects_illegal_hidden_load_or_final_read) ... ok
+test_unsafe_standby_cannot_restore_even_with_policy_on (bench.tests.test_deactivation.Collection.test_unsafe_standby_cannot_restore_even_with_policy_on) ... ok
+test_eligible_odin_restores_and_chrome_memory_saver_have_distinct_rules (bench.tests.test_deactivation.Replay.test_eligible_odin_restores_and_chrome_memory_saver_have_distinct_rules) ... ok
+test_illegal_odin_release_invalidates_every_affected_pair (bench.tests.test_deactivation.Replay.test_illegal_odin_release_invalidates_every_affected_pair) ... ok
+test_setup_focus_action_poll_and_final_are_checked_individually (bench.tests.test_deactivation.Replay.test_setup_focus_action_poll_and_final_are_checked_individually) ... ok
+test_discard_belongs_to_one_document_no_background_gesture (bench.tests.test_drivers.BrowserContracts.test_discard_belongs_to_one_document_no_background_gesture) ... ok
+test_disposable_arguments_only (bench.tests.test_drivers.BrowserContracts.test_disposable_arguments_only) ... ok
+test_framed_transport_handles_partial_reads_stale_replies_and_timeouts (bench.tests.test_drivers.BrowserContracts.test_framed_transport_handles_partial_reads_stale_replies_and_timeouts) ... ok
+test_inventory_is_passive_and_keeps_unexpected_pages (bench.tests.test_drivers.BrowserContracts.test_inventory_is_passive_and_keeps_unexpected_pages) ... ok
+test_live_saver_verification_is_mandatory_and_detaches (bench.tests.test_drivers.BrowserContracts.test_live_saver_verification_is_mandatory_and_detaches) ... ok
+test_odin_cannot_report_a_restore_on_open (bench.tests.test_drivers.BrowserContracts.test_odin_cannot_report_a_restore_on_open) ... ok
+test_odin_command_and_response (bench.tests.test_drivers.BrowserContracts.test_odin_command_and_response) ... ok
+test_windows_cannot_run_native_or_smoke (bench.tests.test_drivers.BrowserContracts.test_windows_cannot_run_native_or_smoke) ... ok
+test_absolute_sampling_and_overrun (bench.tests.test_native.Native.test_absolute_sampling_and_overrun) ... ok
+test_apple_layout_footprint_bytes_distinct_from_resident (bench.tests.test_native.Native.test_apple_layout_footprint_bytes_distinct_from_resident) ... ok
+test_defer_without_stopping_competing_work (bench.tests.test_native.Native.test_defer_without_stopping_competing_work) ... ok
+test_enumerate_nested_and_detached_then_reused_pids (bench.tests.test_native.Native.test_enumerate_nested_and_detached_then_reused_pids) ... ok
+test_fail_on_wrong_group_missing_or_inaccessible_process (bench.tests.test_native.Native.test_fail_on_wrong_group_missing_or_inaccessible_process) ... ok
+test_one_whole_snapshot_retry_on_verified_exit (bench.tests.test_native.Native.test_one_whole_snapshot_retry_on_verified_exit) ... ok
+test_read_current_user_process_table_and_bundle_helpers (bench.tests.test_native.Native.test_read_current_user_process_table_and_bundle_helpers) ... ok
+test_actual_final_chrome_reads_and_protected_losses (bench.tests.test_p2.FrozenWorkload.test_actual_final_chrome_reads_and_protected_losses) ... ok
+test_hidden_draft_loss_in_same_chrome_document_after_all_returns (bench.tests.test_p2.FrozenWorkload.test_hidden_draft_loss_in_same_chrome_document_after_all_returns) ... ok
+test_jae_states_for_every_action_in_both_cycles (bench.tests.test_p2.FrozenWorkload.test_jae_states_for_every_action_in_both_cycles) ... ok
+test_reject_changed_fixture_source (bench.tests.test_p2.FrozenWorkload.test_reject_changed_fixture_source) ... ok
+test_alternating_pairs_and_ratio_of_medians (bench.tests.test_report.PairedReports.test_alternating_pairs_and_ratio_of_medians) ... ok
+test_deliberate_failures_cannot_pass_even_with_favorable_memory (bench.tests.test_report.PairedReports.test_deliberate_failures_cannot_pass_even_with_favorable_memory) ... ok
+test_miss_volatile_and_descriptive (bench.tests.test_report.PairedReports.test_miss_volatile_and_descriptive) ... ok
+test_not_pooled_samples_or_median_of_percentages (bench.tests.test_report.PairedReports.test_not_pooled_samples_or_median_of_percentages) ... ok
+test_raw_final_checks_are_mandatory_and_outside_the_sample_window (bench.tests.test_report.PairedReports.test_raw_final_checks_are_mandatory_and_outside_the_sample_window) ... ok
+test_reject_individual_result_and_raw_trace_corruption (bench.tests.test_report.PairedReports.test_reject_individual_result_and_raw_trace_corruption) ... ok
+test_reject_overlap_extra_missing_mixed_and_mistagged (bench.tests.test_report.PairedReports.test_reject_overlap_extra_missing_mixed_and_mistagged) ... ok
+test_replay_counts_missing_protected_tab_in_every_odin_trial (bench.tests.test_report.PairedReports.test_replay_counts_missing_protected_tab_in_every_odin_trial) ... ok
+test_replay_from_disk_uses_raw_files_not_stale_report (bench.tests.test_report.PairedReports.test_replay_from_disk_uses_raw_files_not_stale_report) ... ok
+test_subthreshold_standby_is_reported_but_is_not_a_gate (bench.tests.test_report.PairedReports.test_subthreshold_standby_is_reported_but_is_not_a_gate) ... ok
+test_background_progress_has_no_selection_poll_or_resume (bench.tests.test_trial.Attempts.test_background_progress_has_no_selection_poll_or_resume) ... ok
+test_failed_driver_never_counts_as_success (bench.tests.test_trial.Attempts.test_failed_driver_never_counts_as_success) ... ok
+test_failed_state_and_deactivated_protected_tasks_are_blocking (bench.tests.test_trial.Attempts.test_failed_state_and_deactivated_protected_tasks_are_blocking) ... ok
+test_late_success_is_timeout (bench.tests.test_trial.Attempts.test_late_success_is_timeout) ... ok
+test_manifest_rejects_bad_roles_paths_ids_and_timings (bench.tests.test_trial.Attempts.test_manifest_rejects_bad_roles_paths_ids_and_timings) ... ok
+test_read_reload_poll_first_correct_action_only (bench.tests.test_trial.Attempts.test_read_reload_poll_first_correct_action_only) ... ok
+test_fault_is_scoped_to_one_document_and_one_untimed_session (checks.test_native_window.WindowFixture.test_fault_is_scoped_to_one_document_and_one_untimed_session) ... ok
+test_restart_injection_is_independent_of_the_visit_later_fault (checks.test_native_window.WindowFixture.test_restart_injection_is_independent_of_the_visit_later_fault) ... ok
+test_all_public_attempts_preserve_every_site_and_failure (workload.test_public.CompatibilityTests.test_all_public_attempts_preserve_every_site_and_failure) ... ok
+test_public_verdict_needs_exact_destination_and_all_observations (workload.test_public.CompatibilityTests.test_public_verdict_needs_exact_destination_and_all_observations) ... ok
+test_all_entries_are_real_pages (workload.test_workload.ServerTests.test_all_entries_are_real_pages) ... ok
+test_document_numbers_and_http_retry_are_per_server (workload.test_workload.ServerTests.test_document_numbers_and_http_retry_are_per_server) ... ok
+test_real_pcm_bytes_ranges_and_transfer_payload (workload.test_workload.ServerTests.test_real_pcm_bytes_ranges_and_transfer_payload) ... ok
+test_action_contract_and_fixture_eligibility (workload.test_workload.WorkloadTests.test_action_contract_and_fixture_eligibility) ... ok
+test_counts_roles_and_schedule (workload.test_workload.WorkloadTests.test_counts_roles_and_schedule) ... ok
+test_frozen_inputs (workload.test_workload.WorkloadTests.test_frozen_inputs) ... ok
+test_identity_types_document_and_protected_state (workload.test_workload.WorkloadTests.test_identity_types_document_and_protected_state) ... ok
+test_progress_requires_same_hidden_running_document (workload.test_workload.WorkloadTests.test_progress_requires_same_hidden_running_document) ... ok
+
+----------------------------------------------------------------------
+Ran 60 tests in 4.875s
+
+OK
+exit 0
+$ python -m bench plan --suite final
+{
+  "order": [
+    {
+      "pair": 1,
+      "position": 1,
+      "variant": "chrome"
+    },
+    {
+      "pair": 1,
+      "position": 2,
+      "variant": "full-on"
+    },
+    {
+      "pair": 2,
+      "position": 1,
+      "variant": "full-on"
+    },
+    {
+      "pair": 2,
+      "position": 2,
+      "variant": "chrome"
+    },
+    {
+      "pair": 3,
+      "position": 1,
+      "variant": "chrome"
+    },
+    {
+      "pair": 3,
+      "position": 2,
+      "variant": "full-on"
+    },
+    {
+      "pair": 4,
+      "position": 1,
+      "variant": "full-on"
+    },
+    {
+      "pair": 4,
+      "position": 2,
+      "variant": "chrome"
+    },
+    {
+      "pair": 5,
+      "position": 1,
+      "variant": "chrome"
+    },
+    {
+      "pair": 5,
+      "position": 2,
+      "variant": "full-on"
+    }
+  ],
+  "controls": {
+    "workload_version": "1",
+    "freeze_sha256": "132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797",
+    "fixture_revision": 2,
+    "manifest_sha256": "57976afc77d02953c9ff540ef9099273c40d7c7f90ea34c6a8536a7c6b186294",
+    "tabs": 24,
+    "ids": [
+      "t01",
+      "t02",
+      "t03",
+      "t04",
+      "t05",
+      "t06",
+      "t07",
+      "t08",
+      "t09",
+      "t10",
+      "t11",
+      "t12",
+      "t13",
+      "t14",
+      "t15",
+      "t16",
+      "t17",
+      "t18",
+      "t19",
+      "t20",
+      "t21",
+      "t22",
+      "t23",
+      "t24"
+    ],
+    "cycles": 2,
+    "settle_ms": 5000,
+    "interval_ms": [
+      0,
+      96000
+    ],
+    "sample_ms": 250,
+    "max_lateness_ms": 100,
+    "metric": "sum(proc_pid_rusage(RUSAGE_INFO_V0).ri_phys_footprint) in bytes",
+    "shared_memory": "Darwin process-ledger charges summed once per PID. No manual shared-page deduction.",
+    "cache": "empty test profile, one verified setup pass, no warmup reload",
+    "filtering": "loopback fixtures, no extension or custom content filters",
+    "width": 1280,
+    "height": 800,
+    "max_relative_spread": 0.1,
+    "max_pair_spread_pp": 10
+  },
+  "schedule": [
+    [
+      1,
+      "t01",
+      "active",
+      0
+    ],
+    [
+      1,
+      "t02",
+      "active",
+      2000
+    ],
+    [
+      1,
+      "t03",
+      "active",
+      4000
+    ],
+    [
+      1,
+      "t04",
+      "active",
+      6000
+    ],
+    [
+      1,
+      "t05",
+      "active",
+      8000
+    ],
+    [
+      1,
+      "t06",
+      "background",
+      10000
+    ],
+    [
+      1,
+      "t07",
+      "background",
+      12000
+    ],
+    [
+      1,
+      "t08",
+      "background",
+      14000
+    ],
+    [
+      1,
+      "t09",
+      "standby",
+      16000
+    ],
+    [
+      1,
+      "t10",
+      "standby",
+      18000
+    ],
+    [
+      1,
+      "t11",
+      "standby",
+      20000
+    ],
+    [
+      1,
+      "t12",
+      "standby",
+      22000
+    ],
+    [
+      1,
+      "t13",
+      "standby",
+      24000
+    ],
+    [
+      1,
+      "t14",
+      "standby",
+      26000
+    ],
+    [
+      1,
+      "t15",
+      "standby",
+      28000
+    ],
+    [
+      1,
+      "t16",
+      "standby",
+      30000
+    ],
+    [
+      1,
+      "t17",
+      "standby",
+      32000
+    ],
+    [
+      1,
+      "t18",
+      "standby",
+      34000
+    ],
+    [
+      1,
+      "t19",
+      "dormant",
+      36000
+    ],
+    [
+      1,
+      "t20",
+      "dormant",
+      38000
+    ],
+    [
+      1,
+      "t21",
+      "dormant",
+      40000
+    ],
+    [
+      1,
+      "t22",
+      "dormant",
+      42000
+    ],
+    [
+      1,
+      "t23",
+      "dormant",
+      44000
+    ],
+    [
+      1,
+      "t24",
+      "dormant",
+      46000
+    ],
+    [
+      2,
+      "t01",
+      "active",
+      48000
+    ],
+    [
+      2,
+      "t02",
+      "active",
+      50000
+    ],
+    [
+      2,
+      "t03",
+      "active",
+      52000
+    ],
+    [
+      2,
+      "t04",
+      "active",
+      54000
+    ],
+    [
+      2,
+      "t05",
+      "active",
+      56000
+    ],
+    [
+      2,
+      "t06",
+      "background",
+      58000
+    ],
+    [
+      2,
+      "t07",
+      "background",
+      60000
+    ],
+    [
+      2,
+      "t08",
+      "background",
+      62000
+    ],
+    [
+      2,
+      "t09",
+      "standby",
+      64000
+    ],
+    [
+      2,
+      "t10",
+      "standby",
+      66000
+    ],
+    [
+      2,
+      "t11",
+      "standby",
+      68000
+    ],
+    [
+      2,
+      "t12",
+      "standby",
+      70000
+    ],
+    [
+      2,
+      "t13",
+      "standby",
+      72000
+    ],
+    [
+      2,
+      "t14",
+      "standby",
+      74000
+    ],
+    [
+      2,
+      "t15",
+      "standby",
+      76000
+    ],
+    [
+      2,
+      "t16",
+      "standby",
+      78000
+    ],
+    [
+      2,
+      "t17",
+      "standby",
+      80000
+    ],
+    [
+      2,
+      "t18",
+      "standby",
+      82000
+    ],
+    [
+      2,
+      "t19",
+      "dormant",
+      84000
+    ],
+    [
+      2,
+      "t20",
+      "dormant",
+      86000
+    ],
+    [
+      2,
+      "t21",
+      "dormant",
+      88000
+    ],
+    [
+      2,
+      "t22",
+      "dormant",
+      90000
+    ],
+    [
+      2,
+      "t23",
+      "dormant",
+      92000
+    ],
+    [
+      2,
+      "t24",
+      "dormant",
+      94000
+    ]
+  ]
+}
+exit 0

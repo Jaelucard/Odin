@@ -1,0 +1,8 @@
+PASS Visit Later requires a synchronized record for the current page and generation
+PASS possible edits prevent automatic reopening of an otherwise repeatable GET
+PASS rehydrate selection and Keep running, keep deferred pages asleep, refuse form replay
+PASS deferred page reserves and starts one restoration on selection
+PASS verified reopen in a fresh tab consumes only its temporary library record
+PASS preserve original GET through redirect, offline quit and interruption after retry dispatch
+PASS edited pending and failed restores retain only their original address
+PASS inactive split peer reserves a generation without changing the durable selection

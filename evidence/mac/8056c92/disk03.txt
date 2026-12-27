@@ -1,0 +1,12 @@
+Matched disk test 8056c92ae4d26d17de5e9288a94df3dc6b6ee511
+PASS Visit Later requires a synchronized record for the current page and generation
+PASS possible edits prevent automatic reopening of an otherwise repeatable GET
+PASS rehydrate selection and Keep running, keep deferred pages asleep, refuse form replay
+PASS deferred page reserves and starts one restoration on selection
+PASS verified reopen in a fresh tab consumes only its temporary library record
+PASS preserve original GET through redirect, offline quit and interruption after retry dispatch
+disk03-bundled-8056c92-01 exit=0 tee exit=0
+	@rpath/libodin_recovery.dylib (compatibility version 0.0.0, current version 0.0.0)
+         path /Users/eaj/.t3/projects/odin/native-test/snapshots/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/Frameworks (offset 12)
+8b7c6c375ac1d56988406887e0f0fbbbb3178b935433cedf60226fd8252214f5  out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/disk03
+1b0bcca9b9726469d7fbebd79b45315505f4480a4b0f81873bacd75aade10d32  out/8056c92ae4d26d17de5e9288a94df3dc6b6ee511/full-media/Odin.app/Contents/Frameworks/libodin_recovery.dylib

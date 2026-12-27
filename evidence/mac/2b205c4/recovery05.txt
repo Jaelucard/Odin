@@ -1,0 +1,36 @@
+PASS reject spoofed fixture origin
+PASS direct release cannot bypass save
+PASS keep override accepted
+PASS visible, Keep loaded and draft all protected
+PASS stop on normal pressure
+PASS recovery is durable BEFORE WebView release
+PASS hidden safe dormant selected
+PASS unload requires engine acknowledgement
+PASS offline retry retains record
+PASS same URL without content retains record
+PASS stale completion discarded
+PASS confirmed retry consumes record
+PASS recovery is durable BEFORE WebView release
+PASS second hidden page released
+PASS mismatched restore never reaches renderer
+PASS old close ignored after refused restore
+PASS close after refused restore retires the original engine generation
+PASS failed filesystem save leaves the live page untouched
+PASS unverified identity blocked
+PASS retired tab identity cannot be reused
+PASS baseline starts with policy off
+PASS refused unsafe mode --bench
+PASS refused unsafe mode --bench
+PASS refused unsafe mode --window
+PASS refused unsafe mode --bench
+PASS refused unsafe mode --policy
+PASS isolated fixture workflow
+PASS reject accidental profile reuse
+PASS permit explicit restart of matching test profile
+PASS reject unrelated workflow origin
+PASS reject unrelated workflow origin
+PASS reject unrelated workflow origin
+PASS restart reserves only the selected GET and Keep running GET
+PASS restart durably advances generation
+PASS never replay a submitted form
+PASS deferred shell starts only on explicit selection

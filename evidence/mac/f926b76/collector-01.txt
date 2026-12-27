@@ -1,0 +1,24 @@
+Odin revision f926b767813bc074f555fccfff63cc6b46511178
+Python 3.12.11
+python3.12 -m unittest -v bench.tests.test_native
+test_absolute_sampling_and_overrun (bench.tests.test_native.Native.test_absolute_sampling_and_overrun) ... ok
+test_apple_layout_footprint_bytes_distinct_from_resident (bench.tests.test_native.Native.test_apple_layout_footprint_bytes_distinct_from_resident) ... ok
+test_block_locked_missing_and_sleeping_sessions (bench.tests.test_native.Native.test_block_locked_missing_and_sleeping_sessions) ... ok
+test_defer_without_stopping_competing_work (bench.tests.test_native.Native.test_defer_without_stopping_competing_work) ... ok
+test_enumerate_nested_and_detached_then_reused_pids (bench.tests.test_native.Native.test_enumerate_nested_and_detached_then_reused_pids) ... ok
+test_fail_on_wrong_group_missing_or_inaccessible_process (bench.tests.test_native.Native.test_fail_on_wrong_group_missing_or_inaccessible_process) ... ok
+test_live_ledger_for_two_owned_python_processes (bench.tests.test_native.Native.test_live_ledger_for_two_owned_python_processes) ... ok
+test_one_whole_snapshot_retry_on_verified_exit (bench.tests.test_native.Native.test_one_whole_snapshot_retry_on_verified_exit) ... ok
+test_read_current_user_process_table_and_bundle_helpers (bench.tests.test_native.Native.test_read_current_user_process_table_and_bundle_helpers) ... ok
+test_session_flag_type_and_missing_key (bench.tests.test_native.Native.test_session_flag_type_and_missing_key) ... ok
+test_session_loss_during_sampling_invalidates_point (bench.tests.test_native.Native.test_session_loss_during_sampling_invalidates_point) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.073s
+
+OK
+{"kind": "api-test-python-only", "screen": "defer trials, macOS screen locked", "bytes": 8995416, "processes": [{"pid": 19018, "ppid": 19017, "pgid": 19018, "start": 36051662026186, "source": "root", "name": "python3.12", "bytes": 8733128}, {"pid": 19019, "ppid": 19018, "pgid": 19018, "start": 36051662446117, "source": "group", "name": "python3.12", "bytes": 262288}]}
+unittest exit=0
+python3.12 -m bench probe
+Benchmark unavailable or invalid. defer trials, competing process Google Chrome (PID 97931)
+probe exit=2

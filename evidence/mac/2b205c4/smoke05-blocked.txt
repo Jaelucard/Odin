@@ -1,0 +1,8 @@
+Sun Dec 27 20:12:03 UTC 2026
+test app active false policy 0 finished true
+CGSSessionScreenIsLocked 1
+kCGSessionOnConsoleKey absent
+kCGSessionLoginDoneKey 1
+       0       0 ../../smoke-2b205c4-01.log
+total 0
+Simulation inactive at observation. No ODIN_UI_SMOKE line and no app-generated file. No unlock or settings change.
