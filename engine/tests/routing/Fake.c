@@ -9,7 +9,7 @@
 struct OdinEngine { void (*wake)(void); };
 struct OdinPage {
     OdinEngine *engine;
-    bool visible, focused;
+    bool visible, focused, loading;
     uint64_t generation;
     char url[320], typed[320], snapshot[1024];
     int clicks, wheel;
@@ -41,6 +41,7 @@ OdinPage *odin_open(OdinEngine *e, uint64_t gen, const char *url, bool restore,
     OdinPage *p = calloc(1, sizeof *p);
     p->engine = e;
     p->generation = gen;
+    p->loading = true;
     snprintf(p->url, sizeof p->url, "%s", url);
     push(p, ODIN_UPDATED, 0);
     push(p, strstr(url, "fail") ? ODIN_FAILED : ODIN_SUCCEEDED, 0);
@@ -50,10 +51,12 @@ OdinPage *odin_open(OdinEngine *e, uint64_t gen, const char *url, bool restore,
 void odin_close(OdinPage *p) { free(p); }
 
 bool odin_navigate(OdinPage *p, uint64_t gen, int32_t action, const char *url) {
+    if (p->loading) return false;
     push(p, ODIN_SUCCEEDED, 0); // A late result for the previous generation.
     p->generation = gen;
     if (action == ODIN_BACK || action == ODIN_FORWARD) return false;
     if (action != ODIN_RELOAD) snprintf(p->url, sizeof p->url, "%s", url);
+    p->loading = true;
     push(p, ODIN_SUCCEEDED, 0);
     return true;
 }
@@ -66,12 +69,14 @@ bool odin_display(OdinPage *p, bool visible, bool focused) {
 
 bool odin_resize(OdinPage *p, uint32_t w, uint32_t h, float scale) { return true; }
 bool odin_animating(OdinPage *p) { return false; }
-bool odin_ready(OdinPage *p) { return true; }
+bool odin_ready(OdinPage *p) { return !p->loading; }
 bool odin_can_unload(OdinPage *p) { return !p->visible; }
 
 bool odin_poll(OdinPage *p, OdinEvent *out) {
     if (p->read == p->write) return false;
     *out = p->events[p->read++];
+    if (out->generation == p->generation && (out->kind == ODIN_SUCCEEDED || out->kind == ODIN_FAILED))
+        p->loading = false;
     return true;
 }
 
