@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 enum LibrarySection: String, CaseIterable {
     case later = "Visit Later", bookmarks = "Bookmarks", suggested = "Suggested cleanup"
@@ -113,9 +118,16 @@ final class ProductFileLibrary: ProductLibraryStore {
         let handle = try FileHandle(forWritingTo: file)
         defer { try? handle.close() }
         try handle.synchronize()
-        let directory = try FileHandle(forReadingFrom: file.deletingLastPathComponent())
-        defer { try? directory.close() }
-        try directory.synchronize()
+        // Foundation can refuse FileHandle(forReadingFrom:) for an existing
+        // directory on macOS. Sync the rename through its directory descriptor.
+        #if canImport(Darwin) || canImport(Glibc)
+        let directory = open(file.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard directory >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { _ = close(directory) }
+        guard fsync(directory) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        #else
+        throw ProductStoreError.unconfirmed
+        #endif
         return try load().contains {
             $0.profile == key.profile && $0.sourceKey == key && $0.sourceGeneration == generation &&
             $0.url == url && !$0.bookmark
