@@ -1,0 +1,16 @@
+[package]
+name = "odin-engine"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "odin_engine"
+crate-type = ["cdylib"]
+
+[dependencies]
+dpi = "0.1"
+euclid = "0.22"
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"] }
+servo = { version = "=0.9.0", default-features = false, features = ["aws-lc-rs", "bundled", "harfrust", "js_jit"] }
+url = "2.5"

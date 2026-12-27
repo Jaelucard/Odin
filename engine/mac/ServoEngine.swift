@@ -1,0 +1,415 @@
+import AppKit
+
+private struct ServoFailure: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+    static var last: ServoFailure { ServoFailure(String(cString: odin_last_error())) }
+}
+
+@MainActor
+private final class ServoPage {
+    enum Phase { case loading, ready, failed }
+    var command: PageCommand
+    let raw: OpaquePointer
+    let surface: ServoSurface
+    var viewport: ServoViewport
+    var phase = Phase.loading
+    var visible = false
+    var url: String?
+    var title: String?
+
+    init(_ command: PageCommand, raw: OpaquePointer, surface: ServoSurface) {
+        self.command = command
+        self.raw = raw
+        self.surface = surface
+        viewport = surface.viewport
+    }
+
+    deinit { odin_close(raw) }
+}
+
+@MainActor
+final class ServoEngine: BrowserEngine {
+    var onEvent: ((PageEvent) -> Void)?
+    private static weak var current: ServoEngine?
+    private let raw: OpaquePointer
+    private var pages: [PageKey: ServoPage] = [:]
+    private var generations: [PageKey: UInt64] = [:]
+    private var closed = Set<PageKey>()
+    private var unloaded = Set<PageKey>()
+    private var selected: PageKey?
+    private var animationScheduled = false
+    private var stopped = false
+    private var request: UInt64 = 0
+    private typealias Completion = (Result<String, Error>) -> Void
+    private var evaluations: [UInt64: (key: PageKey, completion: Completion)] = [:]
+
+    init() throws {
+        // Servo can wake from any worker thread. No Swift instance pointer
+        // escapes into Rust, even during application shutdown.
+        guard let handle = odin_create({
+            DispatchQueue.main.async { ServoEngine.current?.pump() }
+        }) else { throw ServoFailure.last }
+        raw = handle
+        ServoEngine.current = self
+    }
+
+    deinit {
+        pages.removeAll()
+        odin_destroy(raw)
+    }
+
+    func surface(for key: PageKey) -> NSView? { pages[key]?.surface }
+
+    func send(_ command: PageCommand) {
+        let key = command.key
+        guard key.profile == "test" else {
+            emit(command, .unsupported, "Live profiles and private browsing are not isolated.")
+            return
+        }
+        guard !closed.contains(key), !key.tab.isEmpty else {
+            emit(command, .failed, "Invalid or retired page key.")
+            return
+        }
+        guard !stopped || command.kind == .close else {
+            emit(command, .failed, "Servo stopped. Relaunch the test app.")
+            return
+        }
+        let page = pages[key]
+        switch command.kind {
+        case .open, .restore, .navigate, .back, .forward, .reload:
+            guard command.generation > (generations[key] ?? 0) else {
+                emit(command, .failed, "Stale navigation generation.")
+                return
+            }
+            if command.kind == .open && generations[key] != nil {
+                emit(command, .failed, "Page key is already in use.")
+                return
+            }
+            if command.kind == .restore, let page,
+               !(page.phase == .failed && page.command.kind == .restore) {
+                emit(command, .failed, "Refusing to replace a live page with a restore.")
+                return
+            }
+            if page == nil && command.kind != .open && command.kind != .restore &&
+                !(command.kind == .navigate && generations[key] != nil && !unloaded.contains(key)) {
+                emit(command, .failed, "Open or restore this page first.")
+                return
+            }
+            generations[key] = command.generation
+            cancelEvaluations(for: key)
+            navigate(command, existing: page)
+        case .select, .hide, .resize, .unload, .close:
+            guard generations[key] == command.generation else {
+                emit(command, .failed, "Unknown page or stale generation.")
+                return
+            }
+            if command.kind == .close {
+                closed.insert(key)
+                unloaded.remove(key)
+                generations.removeValue(forKey: key)
+                release(key)
+                emit(command, .succeeded)
+                return
+            }
+            guard let page else {
+                emit(command, .failed, "Page is not loaded.")
+                return
+            }
+            switch command.kind {
+            case .select:
+                select(page)
+            case .hide:
+                if selected == key { selected = nil }
+                page.visible = false
+                page.surface.clear()
+                guard odin_display(page.raw, false, false) else {
+                    emit(command, .failed, ServoFailure.last.message)
+                    return
+                }
+            case .resize:
+                guard resize(page) else {
+                    emit(command, .failed, ServoFailure.last.message)
+                    return
+                }
+            case .unload:
+                // The policy wrapper sends this only after a durable save.
+                guard !page.visible, page.phase == .ready, odin_can_unload(page.raw) else {
+                    emit(command, .unsupported, "Keep visible, uncertain or submitted pages loaded.")
+                    return
+                }
+                unloaded.insert(key)
+                release(key)
+            default: return
+            }
+            emit(command, .succeeded)
+        }
+    }
+
+    private func emit(_ command: PageCommand, _ outcome: PageEvent.Outcome, _ detail: String? = nil) {
+        onEvent?(PageEvent(command: command, outcome: outcome, detail: detail))
+    }
+
+    private func release(_ key: PageKey) {
+        if selected == key { selected = nil }
+        let page = pages.removeValue(forKey: key)
+        page?.surface.owner = nil
+        page?.surface.clear()
+        cancelEvaluations(for: key)
+    }
+
+    private func navigate(_ command: PageCommand, existing: ServoPage?) {
+        let key = command.key
+        let address = command.url ?? (command.kind == .open ? "about:blank" : "")
+        guard !address.utf8.contains(0) else {
+            emit(command, .failed, "Invalid address.")
+            return
+        }
+        // LoadStatus has no navigation ID. Never let the previous in-flight
+        // document report success for a later command, even to the same URL.
+        let replace = command.kind == .restore || existing == nil ||
+            (command.kind == .navigate && (existing?.phase != .ready ||
+                existing.map { !odin_ready($0.raw) } == true))
+        if replace {
+            let surface = existing?.surface ?? ServoSurface(key: key, owner: self)
+            let size = surface.viewport
+            guard let handle = odin_open(raw, command.generation, address, command.kind == .restore,
+                                         size.width, size.height, size.scale) else {
+                emit(command, .failed, ServoFailure.last.message)
+                return
+            }
+            let page = ServoPage(command, raw: handle, surface: surface)
+            pages[key] = page
+            unloaded.remove(key)
+            surface.clear()
+            if existing?.visible == true {
+                page.visible = true
+                _ = odin_display(handle, true, selected == key)
+            }
+        } else if let page = existing {
+            let action: Int32
+            switch command.kind {
+            case .navigate: action = ODIN_NAVIGATE
+            case .back: action = ODIN_BACK
+            case .forward: action = ODIN_FORWARD
+            case .reload: action = ODIN_RELOAD
+            default: return
+            }
+            guard odin_navigate(page.raw, command.generation, action, address) else {
+                emit(command, .failed, ServoFailure.last.message)
+                return
+            }
+            page.command = command
+            page.phase = .loading
+            page.url = nil
+            page.title = nil
+        }
+        emit(command, .started)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+            guard let self, let page = self.pages[key], self.generations[key] == command.generation,
+                  page.command.generation == command.generation, page.phase == .loading else { return }
+            page.phase = .failed
+            self.emit(command, .failed, "Navigation timed out. Retry in Servo.")
+        }
+    }
+
+    private func select(_ page: ServoPage) {
+        let key = page.command.key
+        if let selected, selected != key, let previous = pages[selected] {
+            _ = odin_display(previous.raw, previous.visible, false)
+        }
+        selected = key
+        page.visible = true
+        _ = odin_display(page.raw, true, true)
+        if let window = page.surface.window, window.firstResponder !== page.surface {
+            window.makeFirstResponder(page.surface)
+        }
+    }
+
+    private func page(for surface: ServoSurface) -> ServoPage? {
+        guard let page = pages[surface.key], page.surface === surface else { return nil }
+        return page
+    }
+
+    func attached(_ surface: ServoSurface) {
+        guard let page = page(for: surface) else { return }
+        resized(surface)
+        if selected == surface.key { select(page) }
+    }
+
+    func focused(_ surface: ServoSurface, _ focused: Bool) {
+        guard let page = page(for: surface), page.visible else { return }
+        if focused && selected != surface.key, let generation = generations[surface.key] {
+            send(PageCommand(kind: .select, key: surface.key, generation: generation))
+        } else {
+            _ = odin_display(page.raw, true, focused)
+        }
+    }
+
+    private func resize(_ page: ServoPage) -> Bool {
+        let size = page.surface.viewport
+        guard page.viewport != size else { return true }
+        guard odin_resize(page.raw, size.width, size.height, size.scale) else { return false }
+        page.viewport = size
+        return true
+    }
+
+    func resized(_ surface: ServoSurface) {
+        guard let page = page(for: surface), surface.window != nil,
+              surface.bounds.width > 0, surface.bounds.height > 0 else { return }
+        if !resize(page) { emit(page.command, .failed, ServoFailure.last.message) }
+    }
+
+    private func pump() {
+        guard !stopped else { return }
+        guard odin_pump(raw) else {
+            stopped = true
+            let error = ServoFailure.last
+            for (key, page) in pages {
+                cancelEvaluations(for: key)
+                emit(page.command, .failed, error.message)
+            }
+            return
+        }
+        var animating = false
+        for (key, page) in pages {
+            // Event observers may synchronously navigate, unload or close.
+            var event = OdinEvent()
+            while pages[key] === page && odin_poll(page.raw, &event) {
+                guard generations[key] == event.generation,
+                      page.command.generation == event.generation else { continue }
+                handle(event, for: page)
+            }
+            guard pages[key] === page, page.visible else { continue }
+            var frame = OdinFrame()
+            if odin_frame(page.raw, &frame), !page.surface.present(frame) {
+                emit(page.command, .failed, "Could not display the Servo frame.")
+            }
+            if odin_animating(page.raw) { animating = true }
+        }
+        if animating && !animationScheduled {
+            animationScheduled = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60.0) { [weak self] in
+                self?.animationScheduled = false
+                self?.pump()
+            }
+        }
+    }
+
+    private func handle(_ event: OdinEvent, for page: ServoPage) {
+        let detail = event.detail.map { String(cString: $0) }
+        if event.kind == ODIN_JS_RESULT || event.kind == ODIN_JS_ERROR {
+            guard let pending = evaluations.removeValue(forKey: event.request),
+                  pending.key == page.command.key else { return }
+            if event.kind == ODIN_JS_RESULT, let detail {
+                pending.completion(.success(detail))
+            } else {
+                pending.completion(.failure(ServoFailure(detail ?? "JavaScript failed.")))
+            }
+            return
+        }
+        guard page.phase != .failed else { return }
+        let url = event.url.map { String(cString: $0) }
+        let title = event.title.map { String(cString: $0) }
+        let outcome: PageEvent.Outcome
+        switch event.kind {
+        case ODIN_UPDATED:
+            outcome = .updated
+        case ODIN_SUCCEEDED:
+            guard page.phase == .loading, let url, !url.isEmpty else { return }
+            page.phase = .ready
+            outcome = .succeeded
+        case ODIN_FAILED:
+            page.phase = .failed
+            cancelEvaluations(for: page.command.key)
+            outcome = .failed
+        default: return
+        }
+        page.url = url
+        page.title = title
+        page.surface.setAccessibilityLabel(title ?? url ?? "Servo page")
+        onEvent?(PageEvent(command: page.command, outcome: outcome, url: url, title: title, detail: detail))
+    }
+
+    func evaluate(_ script: String, for key: PageKey, completion: @escaping (Result<String, Error>) -> Void) {
+        guard let page = pages[key], page.phase == .ready, !stopped,
+              !script.utf8.contains(0), generations[key] == page.command.generation else {
+            completion(.failure(ServoFailure("No ready document for this request.")))
+            return
+        }
+        request += 1
+        let id = request
+        guard odin_evaluate(page.raw, id, script) else {
+            completion(.failure(ServoFailure.last))
+            return
+        }
+        evaluations[id] = (key, completion)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            self?.evaluations.removeValue(forKey: id)?.completion(.failure(ServoFailure("JavaScript timed out.")))
+        }
+    }
+
+    private func cancelEvaluations(for key: PageKey) {
+        for (id, value) in evaluations where value.key == key {
+            evaluations.removeValue(forKey: id)
+            DispatchQueue.main.async { value.completion(.failure(ServoFailure("Page changed or closed."))) }
+        }
+    }
+
+    func pointer(_ surface: ServoSurface, _ action: Int32, _ point: CGPoint, _ button: UInt16,
+                 _ dx: CGFloat, _ dy: CGFloat, _ flags: UInt32) {
+        guard let page = page(for: surface), page.visible, !stopped else { return }
+        _ = odin_pointer(page.raw, action, Float(point.x), Float(point.y), button, Double(dx), Double(dy), flags)
+    }
+
+    func keyboard(_ surface: ServoSurface, _ down: Bool, _ value: String, _ code: String,
+                  _ flags: UInt32, _ repeated: Bool) {
+        guard let page = page(for: surface), page.visible, selected == surface.key, !stopped else { return }
+        _ = odin_key(page.raw, down, value, code, flags, repeated)
+    }
+
+    private func inputTarget(_ key: PageKey, at point: CGPoint? = nil) throws -> ServoPage {
+        guard !stopped, selected == key, let page = pages[key], page.visible,
+              generations[key] == page.command.generation, page.phase == .ready, odin_ready(page.raw),
+              let window = page.surface.window, window.firstResponder === page.surface,
+              !page.surface.isHiddenOrHasHiddenAncestor else {
+            throw ServoFailure("A visible, loaded and focused page is required.")
+        }
+        if let point, !page.surface.bounds.contains(point) {
+            throw ServoFailure("Input point lies outside the page.")
+        }
+        return page
+    }
+
+    func click(at point: CGPoint, for key: PageKey) throws {
+        let page = try inputTarget(key, at: point)
+        for action in [ODIN_MOVE, ODIN_DOWN, ODIN_UP] {
+            guard odin_pointer(page.raw, action, Float(point.x), Float(point.y), 0, 0, 0, 0) else {
+                throw ServoFailure.last
+            }
+        }
+    }
+
+    func scroll(by deltaY: CGFloat, at point: CGPoint, for key: PageKey) throws {
+        let page = try inputTarget(key, at: point)
+        guard odin_pointer(page.raw, ODIN_WHEEL, Float(point.x), Float(point.y), 0, 0, Double(deltaY), 0)
+        else { throw ServoFailure.last }
+    }
+
+    func typeText(_ text: String, for key: PageKey) throws {
+        let page = try inputTarget(key)
+        for character in text {
+            let value: String
+            switch character {
+            case "\n", "\r", "\r\n": value = "Enter"
+            case "\t": value = "Tab"
+            default: value = String(character)
+            }
+            let code = value == "Enter" || value == "Tab" ? value : "Unidentified"
+            for down in [true, false] {
+                guard odin_key(page.raw, down, value, code, 0, false) else { throw ServoFailure.last }
+            }
+        }
+    }
+}
