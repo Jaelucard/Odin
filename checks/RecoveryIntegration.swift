@@ -101,6 +101,20 @@ private enum Integration {
         engine.documents[dormant] = good
         restore(4)
         assertTrue(try !saved(dormant) && events.last?.outcome == .succeeded, "confirmed retry consumes record")
+        session.send(PageCommand(kind: .select, key: dormant, generation: 4))
+        let rejected = try open("t21")
+        assertTrue(try session.pressure("critical") == rejected, "second hidden page released")
+        let countBefore = engine.sent.count
+        session.send(PageCommand(kind: .restore, key: rejected, generation: 2, url: target))
+        assertTrue(engine.sent.count == countBefore && events.last?.outcome == .failed,
+                   "mismatched restore never reaches renderer")
+        session.send(PageCommand(kind: .close, key: rejected, generation: 1))
+        assertTrue(session.tabs[rejected] != nil, "old close ignored after refused restore")
+        session.send(PageCommand(kind: .close, key: rejected, generation: 2))
+        assertTrue(session.tabs[rejected] == nil && engine.sent.last?.generation == 1 &&
+                   engine.sent.last?.kind == .close && events.last?.command.generation == 2,
+                   "close after refused restore retires the original engine generation")
+        session.send(PageCommand(kind: .hide, key: dormant, generation: 4))
         let lock = try fs.contentsOfDirectory(at: path, includingPropertiesForKeys: nil)
             .first { $0.pathExtension == "lock" }!
         let staging = lock.deletingPathExtension().appendingPathExtension("next")

@@ -109,6 +109,14 @@ final class ControlPipe {
                         "build": buildRevision] as [String: Any])
                 return
             }
+            if r.op == "inventory" {
+                // Pure metadata, including released pages. Never select a tab for an audit.
+                finish(session.tabs.values.sorted { $0.key.tab < $1.key.tab }.map { tab in
+                    ["id": tab.key.tab, "url": tab.url, "load": tab.load,
+                     "visible": tab.visible] as [String: Any]
+                })
+                return
+            }
             if r.op == "pressure" {
                 guard let level = r.level, ["normal","warning","critical"].contains(level) else {
                     throw LaunchError("Invalid pressure signal")
@@ -178,6 +186,30 @@ final class ControlPipe {
                 guard let view = engine.surface(for: key) else { throw LaunchError("Missing surface") }
                 finish(["attached": view.window === window, "focused": window.firstResponder === view,
                         "width": view.bounds.width, "height": view.bounds.height] as [String: Any])
+                return
+            case "frame":
+                // Explicit untimed test only. Capture this app's own fixture view,
+                // never the desktop, other windows, or a normal browsing session.
+                guard tab.visible, session.confirms(key, generation: tab.generation, url: tab.url),
+                      let view = engine.surface(for: key), view.window === window,
+                      !view.isHiddenOrHasHiddenAncestor, !view.bounds.isEmpty,
+                      let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+                else { throw LaunchError("No verified visible fixture") }
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                guard let png = bitmap.representation(using: .png, properties: [:]),
+                      png.count < 2_900_000 else { throw LaunchError("Invalid fixture frame") }
+                var ink = 0
+                for y in stride(from: 0, to: bitmap.pixelsHigh, by: 6) {
+                    for x in stride(from: 0, to: bitmap.pixelsWide, by: 6) {
+                        if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                           color.alphaComponent > 0.5,
+                           min(color.redComponent, color.greenComponent, color.blueComponent) < 0.7 {
+                            ink += 1
+                        }
+                    }
+                }
+                finish(["width": bitmap.pixelsWide, "height": bitmap.pixelsHigh,
+                        "ink": ink, "png": png.base64EncodedString()] as [String: Any])
                 return
             default: throw LaunchError("Unsupported operation")
             }

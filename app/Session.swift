@@ -48,6 +48,9 @@ final class ManagedEngine: BrowserEngine {
     private var restoring = Set<PageKey>()
     private var releasing = Set<PageKey>()
     private var verified = Set<PageKey>()
+    // A refused restore advances the UI generation without sending any command
+    // to Servo. A subsequent close still has to retire the original WebView.
+    private var retainedGeneration = [PageKey: UInt64]()
     private(set) var tabs = [PageKey: PolicyTab]()
     private(set) var fault: String?
 
@@ -104,10 +107,19 @@ final class ManagedEngine: BrowserEngine {
                     guard try recovery?.authorize(c) == true else { throw LaunchError("Restore mismatch") }
                     restoring.insert(key)
                 } catch {
+                    recovery?.cancel(key)
+                    retainedGeneration[key] = retainedGeneration[key] ?? tab.generation
+                    tab.generation = c.generation
+                    tab.load = "failed"
+                    tab.navigation = "unknown"
+                    tab.protection = ["uncertain"]
+                    verified.remove(key)
+                    tabs[key] = tab
                     reject(c, error.localizedDescription)
                     return
                 }
             }
+            retainedGeneration.removeValue(forKey: key)
             tab.generation = c.generation
             tab.url = c.url ?? tab.url
             tab.load = "loading"
@@ -116,6 +128,12 @@ final class ManagedEngine: BrowserEngine {
             verified.remove(key)
         case .hide, .select, .close, .resize:
             guard c.generation == tab.generation else { return }
+            if let previous = retainedGeneration[key] {
+                if c.kind == .close {
+                    engine.send(PageCommand(kind: .close, key: key, generation: previous))
+                }
+                return
+            }
             if c.kind == .select {
                 tab.visible = true
                 tab.lastInteractionMs = now
@@ -131,6 +149,13 @@ final class ManagedEngine: BrowserEngine {
 
     private func receive(_ event: PageEvent) {
         let c = event.command, key = c.key
+        if c.kind == .close, let current = tabs[key]?.generation,
+           retainedGeneration[key] == c.generation {
+            let close = PageCommand(kind: .close, key: key, generation: current)
+            if event.outcome == .succeeded { retainedGeneration.removeValue(forKey: key) }
+            receive(PageEvent(command: close, outcome: event.outcome, detail: event.detail))
+            return
+        }
         guard var tab = tabs[key], c.generation == tab.generation else { return }
         let navigation = [.open, .restore, .navigate, .back, .forward, .reload].contains(c.kind)
         if navigation {
