@@ -6,10 +6,26 @@ protocol DrivenWindow: AnyObject {
     var window: NSWindow? { get }
     func benchOpen(key: PageKey, url: String)
     func benchSelect(key: PageKey)
+    func benchAction(key: PageKey, kind: PageCommand.Kind) -> Bool
 }
 extension MinimalWindowController: DrivenWindow {}
 #if PRODUCT
-extension ProductWindowController: DrivenWindow {}
+extension ProductWindowController: DrivenWindow {
+    func benchAction(key: PageKey, kind: PageCommand.Kind) -> Bool {
+        guard state.benchmark, let page = state.current, page.key == key, page.load != .loading else {
+            return false
+        }
+        let generation = page.generation
+        switch kind {
+        case .back, .forward, .reload: state.navigate(page, kind: kind)
+        case .close: state.close(key)
+        case .restore where page.needsRestore: state.retry(page)
+        default: return false
+        }
+        refresh(.page)
+        return kind == .close ? state.locate(key) == nil : page.generation > generation
+    }
+}
 #endif
 
 // No server or remote debugging. Only an explicit --bench launch reads stdin.
@@ -156,6 +172,17 @@ final class ControlPipe {
                     guard session.tabs[key]?.visible == true, engine.surface(for: key)?.window === window
                     else { throw LaunchError("The selected view is not attached") }
                     finish(["deactivated": false])
+                }
+                return
+            }
+            if let kind = PageCommand.Kind(rawValue: r.op),
+               [.back, .forward, .reload, .close, .restore].contains(kind) {
+                guard tab.visible, tab.load == (kind == .restore ? "failed" : "ready") else {
+                    throw LaunchError("Select the requested page first")
+                }
+                waiting = (key, kind)
+                if !host.benchAction(key: key, kind: kind) {
+                    throw LaunchError("Window refused the requested page action")
                 }
                 return
             }

@@ -144,6 +144,19 @@ final class MinimalWindowController: NSWindowController {
 
     func benchOpen(key: PageKey, url: String) { open(key: key, url: url, select: true) }
 
+    func benchAction(key: PageKey, kind: PageCommand.Kind) -> Bool {
+        guard let active, active.key == key, !active.loading else { return false }
+        switch kind {
+        case .back: back()
+        case .forward: forward()
+        case .reload: reload()
+        case .close: closeTab()
+        case .restore where active.retry == .restore: retryPage()
+        default: return false
+        }
+        return true
+    }
+
     private func open(key: PageKey, url: String, select: Bool) {
         guard !tabs.contains(where: { $0.key == key }) else { return }
         let tab = Tab(key: key, address: url)
