@@ -142,6 +142,13 @@ revision, exercise the following cases against the frozen workload.
    fresh profile. For policy-on testing, separately verify a hidden eligible
    unload, failed restore with the saved record intact and successful retry.
 
+The [Mac adapter record](../evidence/mac/3cd58b1/dropabi10.jsonl) for
+the [retained build](../evidence/mac/3cd58b1/identity10.txt) shows both
+an ordinary visit and a restore failing before the first response byte.
+Revisiting that same URL succeeded each time. The separate HTTP control
+returned 503 and then 200. The [reproduction guide](../workload/REPRODUCTIONS.md#separate-mac-recovery-controls)
+also exercises both windows and the restart path.
+
 These checks distinguish input dispatch from document effects and native
 rendering. The portable tests cannot establish macOS compatibility, media
 playback, memory savings or benchmark validity.

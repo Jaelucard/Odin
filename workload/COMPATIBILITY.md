@@ -1,8 +1,9 @@
 # Compatibility and baseline status
 
-On 27 December 2026 UTC, the Apple Silicon release `8056c92` completed all
-four functional session sizes and seven of eight public checks. The primary
-24-tab runs used a single signed media build with two window choices.
+On 27 December 2026 UTC, the [signed Apple Silicon release](../evidence/mac/66b4445/build08.txt)
+`66b4445` passed **357 of 357 functional observations** and seven of eight
+public checks. The 24-tab runs used a single media build with two window
+choices and both policy settings in the minimal window.
 The [measurement report](../bench/REPORT.md) covers the separate RAM target.
 
 ## Local workload 1, fixture revision 2
@@ -15,7 +16,46 @@ return column counts complete tasks. Actions include setup and both returns.
 ### MacBook Pro, Apple Silicon
 
 Each record covers one complete task at setup or in one of two return cycles.
-The first table uses `8056c92`. These runs have no RAM samples.
+The following six runs on `66b4445` were untimed. [Replay on Jae](../evidence/jae/3cd58b1/replay-signed-66b4445.txt)
+confirmed every observation, with zero protected-state failures and zero
+returns from deactivation. A dash means that configuration was not run.
+
+| Tabs | Minimal off | Minimal on | Full on |
+| ---: | --- | --- | --- |
+| 1 | [3/3](../evidence/mac/66b4445/off08-1.json) | - | - |
+| 8 | [24/24](../evidence/mac/66b4445/off08-8.json) | - | - |
+| 24 | [72/72](../evidence/mac/66b4445/off08-24.json) | [72/72](../evidence/mac/66b4445/minon08-24.json) | [72/72](../evidence/mac/66b4445/on08-24.json) |
+| 38 | - | - | [114/114](../evidence/mac/66b4445/on08-38.json) |
+
+The [full](../evidence/mac/66b4445/full08.jsonl) and
+[minimal](../evidence/mac/66b4445/min08.jsonl) windows each passed six
+checks with policy off, covering keyboard and pointer input, resize, scroll,
+history, recovery and three continuing background tasks. With pressure
+injected and policy on, [full](../evidence/mac/66b4445/rec08.jsonl) and
+[minimal](../evidence/mac/66b4445/minrec08.jsonl) released the eligible t19,
+retained a t01 draft and recovered t19 after a failed HTTP 503 restore.
+
+The [three-launch workflow](../evidence/mac/66b4445/work08.jsonl) verified
+both split-pane focus directions, typed text, shortcut handling, an archived
+link, failed and successful restarts and deferred activation. The
+[window capture](../evidence/mac/66b4445/split08.png) shows both live
+pages and the focused title first. In [ordinary-page mode](../evidence/mac/66b4445/ordinary08.jsonl),
+one GET form and one POST form were submitted. Neither was resubmitted on
+restart. Reviewing the address and pressing Return made a fresh GET. The
+[updated test driver](../evidence/mac/c2c6762/audit09.txt) confirmed the
+same counts on this app and checked the engine directly.
+
+The [separate transport control](../evidence/mac/3cd58b1/audit10.txt)
+closed the connection before an HTTP response. Both windows recovered
+the hidden page on retry without changing the live draft. Visit Later
+retained the link through failure. The selected page survived two failed
+attempts and reopened on the next launch. The [harness identity](../evidence/mac/3cd58b1/identity10.txt)
+ties these checks to the same signed product. See the
+[commands](REPRODUCTIONS.md#separate-mac-recovery-controls).
+
+### Earlier Mac controls and failures
+
+This table uses `8056c92`. These runs have no RAM samples.
 
 | Tabs | Odin minimal, policy off | Odin full, policy on | Chrome 159.0.8154.113, first disposable run |
 | ---: | --- | --- | --- |
@@ -42,14 +82,6 @@ on the unlocked Mac before drawing a conclusion about the browser.
 | `2b205c4` | [72/72](../evidence/mac/2b205c4/off05-24.json) | [72/72](../evidence/mac/2b205c4/on05-24.json) | [114/114](../evidence/mac/2b205c4/full05-38.json) | 0 |
 | `16be0dc` | No run | [72/72](../evidence/mac/16be0dc/on06-24.json) | No run | 0 |
 
-The [three-launch workflow](../evidence/mac/16be0dc/work06.jsonl) verified
-both split-pane focus directions, typed text, shortcut handling, an archived
-link, two HTTP 503 failures across restart, a successful later restart and
-deferred page activation. The [window capture](../evidence/mac/16be0dc/split06.png)
-shows both live pages and the focused title first. The latest app revision
-changes title ordering and diagnostics. The public sample below was run on
-the earlier build and is identified separately.
-
 The earlier [Odin eight-tab failure](../evidence/mac/29ddebe/minsmoke8.json)
 rejected a script result when the current document changed its own URL.
 Separating document identity from URL verification fixed both t02 cycles.
@@ -65,7 +97,7 @@ exercised split focus, Visit Later, restart and lazy activation.
 
 The following setup, return, action and forced GET counts are for Chrome
 159.0.8154.60 headless on Windows. The separate
-[Linux Servo runs](../evidence/jae/servo/8056c92-sessions/adapter.jsonl)
+[Linux Servo runs](../evidence/jae/servo/66b4445-sessions/adapter.jsonl)
 used the C interface, GStreamer backend and P4 functional runner without AppKit.
 
 | Tabs | Setup | Return 1 | Return 2 | Verified actions | Fresh dormant GETs | Linux Servo records |
@@ -83,6 +115,12 @@ bridge, wrong identity, a skipped click and wrong navigation were rejected.
 The controls also exercised keyboard text entry, HTTP 503 and recovery, and
 a dropped connection. The [reproduction guide](REPRODUCTIONS.md) separates
 these controls from the working sessions.
+
+The [repeat Windows run](../evidence/jae/b993f43/chrome-functional.json)
+checked Chrome Balanced before and after each disposable session. All
+213 setup and return observations passed. The [Linux adapter suite](../evidence/jae/servo/3cd58b1-fixtures/adapter.jsonl)
+also rejected genuine connection drops on an ordinary visit and a restore,
+then successfully revisited the same URL in each case.
 
 A separate [input check](evidence/jae-input-routing.jsonl) typed in t01, used
 Space to toggle t14 twice, returned to the intact draft and clicked both
@@ -109,7 +147,8 @@ attempt works.
 
 The first three columns use Windows Chrome. Both Servo columns use the same
 v3 probes in separate processes via the native library. See the
-[Mac evidence](../evidence/mac/8056c92/public03.jsonl) and
+[current Mac evidence](../evidence/mac/66b4445/public08.jsonl),
+[earlier Mac evidence](../evidence/mac/8056c92/public03.jsonl) and
 [Linux evidence](../evidence/jae/servo/a2c133d-public/adapter.jsonl).
 
 | Site and check | Chrome v1 | Chrome v2 | Chrome v3 | Linux Servo | Mac Servo |

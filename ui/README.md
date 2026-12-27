@@ -55,12 +55,17 @@ The smoke run also creates a synthetic draft on an unconfirmed sign-in response.
 
 The compact dashboard, library, history timeline, Settings and command palette are native shell views. The default choices under review are expandable long URLs, one address following the active pane, in-window simulated profile switches and projects first. Settings can reverse URL wrapping, per-pane addresses and dashboard emphasis. Profile switching is isolated in the workspace routing method. A separate window per regular profile is not implemented.
 
-The [three-launch Mac workflow](../evidence/mac/16be0dc/work06.jsonl) used
+The [three-launch Mac workflow](../evidence/mac/66b4445/work08.jsonl) used
 the real AppKit window, Servo and an isolated library and recovery store.
 It exercised failed 503 restores and a later successful launch, Keep running,
 deferred Keep loaded, split focus, address editing, overview and bookmarks.
-The [linked tab](../evidence/mac/16be0dc/split06.png) leads with the active
+The [linked tab](../evidence/mac/66b4445/split08.png) leads with the active
 page even when the second title is truncated.
+
+The [ordinary-page check](../evidence/mac/66b4445/ordinary08.jsonl) pressed
+**Review address** on a previous form response. This prepared a new tab
+without contacting the site. Pressing Return there sent a fresh GET while
+the original placeholder stayed unmounted. The POST count remained one.
 
 On restart, ordinary web pages return as individual tabs. Metadata includes
 URLs, titles, pins and keep choices. Workspace arrangement, group and split

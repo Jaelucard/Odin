@@ -8,20 +8,20 @@ for each browser. Keep tests in disposable environments. The deterministic
 pages make no external requests. The standalone pending-frame case uses its
 own server. The public cases require ordinary Internet access.
 
-For an integrated Mac test snapshot with a verified minimal build, set
-`ORIGIN` to the printed address. The lead's macOS tester can run this from
-that snapshot's root.
+For the retained Mac test snapshot, set `ORIGIN` to the printed address
+and run the media-enabled bundle in minimal mode. Stop this app before
+running the automated cases.
 
 ```sh
-rev=$(cat REVISION)
-odin="$PWD/out/$rev/minimal/Odin.app/Contents/MacOS/Odin"
-"$odin" --version
+rev=66b44458cbb5723b1b4d075e1521e749c4b9f126
+cd "/Users/eaj/.t3/projects/odin/native-test/snapshots/$rev"
+odin="$PWD/out/$rev/full-media/Odin.app/Contents/MacOS/Odin"
+test "$("$odin" --version)" = "$rev"
 "$odin" --minimal --policy off --url "$ORIGIN/page/t01" --url "$ORIGIN/page/t02"
 ```
 
-In a Git checkout use `rev=$(git rev-parse HEAD)` in place of the snapshot
-file. Confirm the version matches the supplied revision. Commands above are
-native test instructions. They have not been run on Jae.
+In a clean local Git checkout use `rev=$(git rev-parse HEAD)` and stay at
+the checkout root after [building the bundle](../README.md#reproduce).
 
 ## Local cases
 
@@ -48,6 +48,41 @@ For an exact interactive expression, run this on the test host.
 ```sh
 python -c "from workload.driver import expression, load_manifest, session; t=session(load_manifest(),24)[2]; print(expression()); print(*map(expression,t['setup']+t['actions']),sep=chr(10))"
 ```
+
+## Separate Mac recovery controls
+
+The product and the latest test code have different revisions. The following
+commands run the retained app with the newer harness. Each case uses a
+temporary profile and a separate loopback server. Keep automatic pressure
+injection out of the performance trials.
+
+```sh
+set -eu
+root=/Users/eaj/.t3/projects/odin/native-test/snapshots
+apprev=66b44458cbb5723b1b4d075e1521e749c4b9f126
+harness=3cd58b1e40220c22658ecc2c28ca020d6c1df6e7
+cd "$root/$harness"
+test "$(cat REVISION)" = "$harness"
+odin="$root/$apprev/out/$apprev/full-media/Odin.app/Contents/MacOS/Odin"
+test "$("$odin" --version)" = "$apprev"
+out=$(mktemp -d "$PWD/controls.XXXXXX")
+printf '%s\n' "$out"
+python3.12 -m checks.native_ordinary --odin "$odin" --revision "$apprev" --out "$out/forms"
+for window in full minimal; do
+  python3.12 -m checks.native_window --odin "$odin" --revision "$apprev" \
+    --window "$window" --policy on --case recovery --disconnect --out "$out/drop-$window"
+done
+python3.12 -m checks.native_workflow --odin "$odin" --revision "$apprev" \
+  --disconnect --out "$out/drop-restart"
+```
+
+The ordinary-page case submits both forms once and checks the request counts
+through restart, address review and Return. In the other cases the server
+closes a connection before sending a response. A failed t19 restore must
+keep the record, a retry must load a new t19 document, and the live t01
+draft must remain on its original document. The workflow separately checks
+Visit Later and two failed t24 loads before the third launch. Remove
+`--disconnect` and use new output paths to repeat the HTTP 503 control.
 
 ## Native control pipe example
 

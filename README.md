@@ -12,30 +12,32 @@ personal accounts, important drafts and private browsing to a production browser
 
 ## Open the tested build
 
-On the MacBook Pro, use the retained ad hoc signed bundle from `16be0dc`.
-The command opens the live dashboard with automatic unloading off.
+On the MacBook Pro, use the retained ad hoc signed bundle from `66b4445`.
+The command opens the live workspace with automatic unloading off. The first
+launch starts on the dashboard. Later launches can restore eligible tabs.
 
 ```sh
-REV=16be0dcefc1b464b537623483a501e2496d64f34
+REV=66b44458cbb5723b1b4d075e1521e749c4b9f126
 cd "/Users/eaj/.t3/projects/odin/native-test/snapshots/$REV"
 ODIN="$PWD/out/$REV/full-media/Odin.app/Contents/MacOS/Odin"
 "$ODIN" --policy off
 ```
 
 Keep the local media SDK at its original path. The app links to that specific
-GStreamer installation. The [build record](evidence/mac/16be0dc/build06.txt)
-includes the executable, library and icon hashes. The bundle targets macOS 14
+GStreamer installation. The [build record](evidence/mac/66b4445/build08.txt)
+includes the executable, library and icon hashes. The [source manifest](evidence/jae/cc43dd7/snapshot-66b4445.txt)
+lists the 88 verified files from the local Git revision. The bundle targets macOS 14
 or later. Native tests ran on macOS 27.2.1, M2 Pro, 16 GiB.
 
 For a local trial, run `python3.12 -m workload.server` in another terminal in
 the same snapshot. Append `/page/t01` and `/page/t04` to the printed loopback
 address and open each in its own tab. Type a disposable draft on the first
-page and filter the list on the second. Use ⇧⌘S to link them, then ⌥⌘P to
-switch panes. The address, tab title and keyboard target follow the active
-pane. Unlink before saving an individual page to Visit Later. Stop the server
-with Control-C after the trial.
+page and filter the list on the second. Press ⇧⌘S and choose the other page
+from **Compare with**. Use ⌥⌘P to switch panes. The address, tab title and
+keyboard target follow the active pane. Unlink before saving an individual
+page to Visit Later. Stop the server with Control-C after the trial.
 
-![Two live Servo panes with the draft selected](evidence/mac/16be0dc/split06.png)
+![Two live Servo panes with the draft selected](evidence/mac/66b4445/split08.png)
 
 | Task | Shortcut |
 | --- | --- |
@@ -56,8 +58,10 @@ URLs may include query strings. There is no draft backup.
 
 - Only the selection and Keep running pages can start automatically on restart,
   and only for requests the application can repeat. Other eligible pages wait
-  for selection. An uncertain or edited page offers address review. There is no
-  form submission replay, scroll restoration or restoration of split layouts.
+  for selection. **Review address** puts an uncertain or edited page’s URL in
+  the address field of a new tab. Check it before pressing Return. Doing so
+  requests the URL with a fresh GET. The original request and any POST body
+  stay out of that navigation. Scroll positions and split layouts are lost.
 - Ordinary web pages keep their source tab when saved to Visit Later. Reopening
   an unverified link keeps its entry. The isolated fixture workflow exercises
   closing a verified source and consuming its temporary entry after exact
@@ -89,19 +93,33 @@ ODIN_TYPECHECK_ONLY=1 bash scripts/build-macos.sh full
 bash scripts/build-macos.sh full
 ODIN="$PWD/out/$REV/full-media/Odin.app/Contents/MacOS/Odin"
 "$ODIN" --version
+python3.12 -m checks.native_ordinary --odin "$ODIN" --revision "$REV" --out "out/$REV/ordinary"
 python3.12 -m checks.native_workflow --odin "$ODIN" --revision "$REV" --out "out/$REV/workflow"
 ```
+
+These two tests use separate disposable profiles. The first submits real
+loopback forms and checks request counts across two launches. It disables
+fixture recognition to exercise the same restart rules as ordinary browsing.
+The second checks the workspace, Visit Later and recovery across three
+launches. Use fresh output paths on repeat runs. The
+[reproduction guide](workload/REPRODUCTIONS.md#separate-mac-recovery-controls)
+also gives the commands for testing a real dropped connection against the
+retained build.
 
 The [engine notes](engine/README.md) cover the two private Cargo overrides for
 document visibility and response status. The original registry sources stay
 intact. Building without the media prefix omits native playback.
 
-On Jae, from the root with the local Rust and Python toolchains available,
-run the portable checks. The Docker script expects the cached images and
-Cargo registry described inside it. The [Linux Servo test](checks/servo-linux.ps1)
-is a separate, heavier check of the live engine.
+On Jae, run these commands from the project root in PowerShell. The first
+three lines select the project-local Rust installation for this shell.
+The [portable script](checks/portable.ps1) uses cached Docker images and
+the local Cargo registry. The default Cargo workspace members are policy
+and recovery.
 
 ```powershell
+$env:CARGO_HOME = Join-Path $PWD '.local\cargo'
+$env:RUSTUP_HOME = Join-Path $PWD '.local\rustup'
+$env:Path = "$env:CARGO_HOME\bin;C:\msys64\mingw64\bin;$env:Path"
 cargo fmt --all -- --check
 cargo test --locked --offline
 cargo clippy --locked --offline --all-targets -- -D warnings
@@ -109,12 +127,26 @@ uv run --no-project --python 3.12 python -m unittest discover -v
 .\checks\portable.ps1
 ```
 
+The separate [Linux Servo check](checks/servo-linux.ps1) runs the engine
+in a container on Jae. The [image](checks/servo-linux.Dockerfile) and
+registry volumes used for the tested build are cached locally. Run one
+build at a time from a committed checkout. The two functional suites use
+only loopback fixtures and save new logs under `out/servo-linux`.
+
+```powershell
+.\checks\servo-linux.ps1 -Action Build -Offline
+.\checks\servo-linux.ps1 -Action Fixtures -Offline
+.\checks\servo-linux.ps1 -Action Sessions -Offline
+```
+
 ## Evidence and limits
 
-The [integration ledger](STATUS.md) links the functional runs, reviews and
-reproductions. See the [compatibility matrix](workload/COMPATIBILITY.md) for
-the public-page exception and the [measurement report](bench/REPORT.md) for
-the blocked comparison. No RAM saving or return-time target is established.
+The Mac completed [357 functional observations in six runs](evidence/jae/3cd58b1/replay-signed-66b4445.txt)
+with no observed protected-state loss. The [compatibility matrix](workload/COMPATIBILITY.md)
+records seven of eight successful public checks. MDN produced one script
+exception. The [measurement report](bench/REPORT.md) gives the next steps
+for the blocked comparison. No RAM saving or return-time target is established.
+The [integration ledger](STATUS.md) links the raw evidence and reviews.
 The [interface notes](ui/README.md) distinguish AppKit checks from VoiceOver
 and list incomplete controls. No installer, distribution signing or publishing
 is part of this build.

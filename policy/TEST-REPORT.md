@@ -40,19 +40,33 @@ cargo doc --locked --offline --no-deps
 ## Integrated evidence
 
 The preceding results describe the isolated P3 worktree. The combined
-[Jae run](../evidence/jae/2b205c4/windows.txt) uses the root lockfile.
-The [native recovery checks](../evidence/mac/2b205c4/recovery05.txt) and
-[restart checks](../evidence/mac/2b205c4/disk05.txt) ran with the real
+[Jae run](../evidence/jae/66b4445/windows.txt) uses the root lockfile.
+The [42 native recovery checks](../evidence/mac/66b4445/recovery08.txt) and
+[nine restart checks](../evidence/mac/66b4445/disk08.txt) ran with the real
 macOS recovery library and controlled renderer events. The
-[full](../evidence/mac/2b205c4/rec05.jsonl) and
-[minimal](../evidence/mac/2b205c4/minrec05.jsonl) window tests ran Servo.
+[full](../evidence/mac/66b4445/rec08.jsonl) and
+[minimal](../evidence/mac/66b4445/minrec08.jsonl) window tests ran Servo.
 Each released a verified hidden t19 under injected pressure, kept the draft
 on t01 and retained the failed restore through a 503 until a successful retry.
 
-The [three-launch Mac workflow](../evidence/mac/16be0dc/work06.jsonl)
+The [three-launch Mac workflow](../evidence/mac/66b4445/work08.jsonl)
 demonstrates durable generations, failed and successful restarts, a protected
-draft, Keep running and deferred Keep loaded activation. Only verified fixture
-content is eligible for automatic release. Profile tests cover records and
+draft, Keep running and deferred Keep loaded activation. In the
+[ordinary-page workflow](../evidence/mac/66b4445/ordinary08.jsonl),
+restarting and reviewing an address did not resubmit either form.
+Explicitly submitting the reviewed URL made a single new GET.
+
+With the connection closed before any HTTP response,
+[full](../evidence/mac/3cd58b1/dropfull10.jsonl) and
+[minimal](../evidence/mac/3cd58b1/dropmin10.jsonl) each retained a t01 draft
+in document 1 and recovered t19 in document 2. In the
+[workspace test](../evidence/mac/3cd58b1/dropwork10.jsonl), Visit Later
+retained its entry after failure and consumed it only on verification.
+The selected t24 recorded generations 1 through 4 across the original
+load, two failed attempts and the successful third launch. The URL stayed
+unchanged and t20 waited for activation.
+
+Only verified fixture content is eligible for automatic release. Profile tests cover records and
 simulated pages. A physical power cut, live multi-profile isolation, suspension
 and the amount of memory reclaimed remain unverified. See the
 [measurement report](../bench/REPORT.md).

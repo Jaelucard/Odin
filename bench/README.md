@@ -16,13 +16,14 @@ input file hashes before running or replaying. A changed release needs a new bas
 uv run --no-project --python 3.12 python -m unittest discover -s bench/tests -t . -v
 uv run --no-project --python 3.12 python -m unittest -v workload.test_workload
 uv run --no-project --python 3.12 python -m bench plan --suite final
-uv run --no-project --python 3.12 python -m bench verify-smoke evidence/mac/16be0dc/on06-24.json --tabs 24 --variant full-on --revision 16be0dcefc1b464b537623483a501e2496d64f34
+uv run --no-project --python 3.12 python -m bench verify-smoke evidence/mac/66b4445/on08-24.json --tabs 24 --variant full-on --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
 ```
 
 `verify-smoke` replays a functional record on Jae without launching a browser.
 It checks the expected variant, revision, tasks, polls, deactivations, two
-inventories and final protected observations. A failed, partial or mixed file
-is rejected. The functional format cannot be scored by `report`.
+inventories and final protected observations. Functional replay rejects
+timing fields even inside attempts and final observations. `report` rejects
+functional records, including ones with timing data added to them.
 
 The tests use known process trees, byte counts, fake clocks, intentional failure
 controls and P2's 318 recorded Chrome action states. The recorded Chrome tests
@@ -156,6 +157,10 @@ case stays separate. Only `final` can meet or miss the 25% target.
   result. P2 checks the exact origin, identity, state and protected document.
   Background progress is read once while hidden against the previous verified
   snapshot. The 5-second task timeout includes every step. Keep initial roles.
+- Check the protected draft and scroll position on the first ready read after
+  selection, before an action could overwrite the evidence. A reported
+  deactivation requires a newer server-issued document number than the
+  previous visit. Both checks also run during offline replay.
 - With Odin policy off, every return must report no deactivation and every
   final tab must be ready. With policy on, only hidden, unprotected, reload-safe
   standby or dormant tabs may unload. A restore must be reported by `select`.
@@ -187,6 +192,10 @@ case stays separate. Only `final` can meet or miss the 25% target.
 
 Keep the entire output directory on the Mac for the lead's private return to
 Jae. `run.json` pins the schedule, host, build, library hashes and controls.
+The engine hash is required for every suite. Every series with policy on
+also requires the recovery library hash. Failing to record a library across
+an entire series invalidates it even if every file agrees. Early policy-off
+builds can omit the recovery library.
 Each `trial-NN.json` contains raw process samples and per-task records, including
 failed and pending observations, role, cycle and timing. Each observation
 records its own deactivation signal, separate from the attempt total. The

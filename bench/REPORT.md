@@ -15,7 +15,10 @@ been used.
 | [Chrome, eight tabs](../evidence/mac/8056c92/chrome03-8.json) and [24 tabs](../evidence/mac/8056c92/chrome03-24.json) | The timer task t06 reported visible with zero hidden progress on the first return. Both runs are invalid. |
 | [Fresh Chrome diagnostic](../evidence/mac/90dd1b2/visibility-a.json) and [Balanced diagnostic](../evidence/mac/90dd1b2/visibility-b.json) | Each saw all eight documents visible in one normal window, even after settling. Only the selected document had focus. The second verified Memory Saver state 2, aggressiveness 1. No visibility override was used. |
 | [Foreground check](../evidence/mac/2b205c4/smoke05-blocked.txt) | macOS reported the screen locked. The app remained inactive. Whether the lock explains the Chrome observations is unknown. |
-| [Latest collector check](../evidence/mac/f926b76/collector-01.txt) | All 11 native tests passed, including one actual footprint read on two owned Python processes. The session was locked. The separate preflight exited 2 because an existing Chrome process was present. |
+| [Darwin collector tests](../evidence/mac/f926b76/collector-01.txt) | All 11 native tests passed, including one actual footprint read on two owned Python processes. |
+| [Signed app preflight](../evidence/mac/66b4445/probe08.txt) and [screen check](../evidence/mac/66b4445/screen08.txt) | A running Chrome process blocked the probe. The Mac was still locked. [Pressure samples](../evidence/mac/66b4445/conditions08.txt) also moved between normal and warning during functional testing. |
+| [Updated runner](../evidence/mac/cc43dd7/tests11.txt) and [bundle checks](../evidence/mac/cc43dd7/components11.txt) | All 30 tests passed. Four synthetic configurations with the actual bundle hashes passed and all 11 required omissions failed. These exercises used no browser memory samples. |
+| [Latest probe](../evidence/mac/cc43dd7/probe11.txt) and [live API check](../evidence/mac/cc43dd7/tests11-stdout.txt) | [Pressure was normal](../evidence/mac/cc43dd7/conditions11.txt). Chrome was still present and the screen was still locked. The probe exited 2. No visibility or timed run followed. |
 
 The foreground test, diagnostic and preflight have different acceptance criteria.
 The two Python processes validate the accounting interface only. The
@@ -41,6 +44,17 @@ No unrelated apps were closed to obtain a quiet machine.
   passed [72/72 with 24 tabs](../evidence/mac/16be0dc/on06-24.json) in full
   mode with policy enabled. These later runs observed no deactivated returns.
   None of these successful runs reported protected state loss.
+- The [signed release at `66b4445`](../evidence/mac/66b4445/build08.txt)
+  passed all 72 observations in each 24-tab configuration, including
+  [minimal off](../evidence/mac/66b4445/off08-24.json),
+  [minimal on](../evidence/mac/66b4445/minon08-24.json) and
+  [full on](../evidence/mac/66b4445/on08-24.json).
+  [Independent replay on Jae](../evidence/jae/3cd58b1/replay-signed-66b4445.txt)
+  verified all 357 observations across six runs covering 1, 8, 24 and 38
+  tabs. No protected loss or deactivated return was observed in that set.
+  [Ten damaged controls](../evidence/jae/66b4445/review-controls.txt) were
+  rejected, including a cleared draft, lost scroll position and a claimed
+  restore without a new document.
 - These functional records deliberately omit timings and process samples.
   Releasing a view does not establish how many bytes Servo reclaimed. Automatic
   release responds to actual pressure signals. A quiet run may have no releases.
@@ -50,15 +64,18 @@ No unrelated apps were closed to obtain a quiet machine.
 Use the same test-only Mac after its owner has unlocked the session and
 finished with Chrome. Leave other apps alone. Wait for normal memory pressure,
 a stable power source and an unobscured 1280 × 800 point window. Stop project
-builds, stress and other UI automation on this Mac during collection. Use the
-verified collector snapshot at `f926b76` with the signed browser at `16be0dc`.
-The UI and both libraries in that bundle are used for all Odin variants.
+builds, stress and other UI automation on this Mac during collection. Use
+the [updated runner](../evidence/jae/cc43dd7/snapshot-cc43dd7.txt)
+at `cc43dd7` with the [signed app](../evidence/mac/66b4445/build08.txt)
+at `66b4445`. The same executable and both libraries are used for all
+Odin variants. The runner checks library identities before launching either
+browser and again on replay.
 
 ```sh
 set -eu
 ROOT=/Users/eaj/.t3/projects/odin/native-test
-REV=16be0dcefc1b464b537623483a501e2496d64f34
-RUNNER=f926b767813bc074f555fccfff63cc6b46511178
+REV=66b44458cbb5723b1b4d075e1521e749c4b9f126
+RUNNER=cc43dd7d918dcfca51b5a1f94a9cc6c8e5565581
 ODIN="$ROOT/snapshots/$REV/out/$REV/full-media/Odin.app/Contents/MacOS/Odin"
 cd "$ROOT/snapshots/$RUNNER"
 test "$(cat REVISION)" = "$RUNNER"
@@ -77,6 +94,9 @@ for config in minimal-off minimal-on full-on; do
 done
 ```
 
+The visibility diagnostic verifies Balanced in its own disposable profile.
+The functional smoke checks exercise page behaviour with fresh profiles.
+Each measured Chrome trial verifies Balanced again before and after the work.
 If any command fails, preserve the entire folder and return the failure to Jae.
 In particular, stop if any hidden page reports visible, any task is missing, or
 any protected page changes unexpectedly. Recheck the quiet conditions before
