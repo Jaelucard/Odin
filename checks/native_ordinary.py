@@ -17,6 +17,15 @@ DRAFT = "odin-draft-unclassified"
 POST_VALUE = "odin-post-unclassified"
 GET_TARGET = "/page/t02?view=map"
 POST_TARGET = "/page/t22"
+# Layout dimensions can be available before the newly inserted button is
+# the hit-test target. Wait for the actual centre point before a single click.
+FORM_READY = """JSON.stringify((() => {
+    const button = document.getElementById("ordinary-submit");
+    if (!button) return false;
+    const box = button.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 &&
+        document.elementFromPoint(box.x + box.width/2, box.y + box.height/2) === button;
+})())"""
 
 
 @contextmanager
@@ -101,6 +110,7 @@ def submit(win, source, method):
     require(win.op("get-intent", id=source) is True, "source did not start with an observed GET")
     inserted = win.js(source, form_script(method))
     require(inserted is True, "missing submit button")
+    until(lambda: win.js(source, FORM_READY), lambda ok: ok is True, "submit button hit target")
     win.click(source, "#ordinary-submit")
     snapshot(win, method + "-form", lambda w: pages(w)[source]["url"] == win.origin + target and
              pages(w)[source]["load"] == "Loaded" and

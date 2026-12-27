@@ -171,12 +171,13 @@ def require(condition, message):
 def exercise(runtime, case, record):
     tasks = {t["id"]: t for t in load_manifest()["tasks"]}
     if case == "forms":
-        from .native_ordinary import GET_TARGET, POST_TARGET, form_destination, form_script, ordinary_site
+        from .native_ordinary import FORM_READY, GET_TARGET, POST_TARGET, form_destination, form_script, ordinary_site
         with ordinary_site() as (origin, requests):
             for source, method, path in [("t03", "GET", GET_TARGET), ("t04", "POST", POST_TARGET)]:
                 view, address = runtime.open(origin + tasks[source]["page"])
                 require(runtime.lib.odin_restartable(view, address.encode()), "initial GET lost")
                 require(runtime.evaluate(view, form_script(method)), "form missing")
+                runtime.expect(view, lambda ok: ok is True, "submit button hit target", FORM_READY)
                 runtime.click(view, "#ordinary-submit")
                 target = origin + path
                 deadline = time.monotonic() + 12
@@ -195,7 +196,8 @@ def exercise(runtime, case, record):
                             break
                     time.sleep(0.01)
                 else:
-                    raise TimeoutError("form navigation " + method)
+                    raise TimeoutError(f"form navigation {method}, requests {requests()}, "
+                                       f"ready {runtime.lib.odin_ready(view)}")
                 require(requests()[method + " " + path] == 1, "unexpected form request count")
                 require(not runtime.lib.odin_restartable(view, target.encode()), "submission is replayable")
                 record(method, {"destination": path, "restartable": False, "counts": requests()})
