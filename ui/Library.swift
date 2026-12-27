@@ -29,6 +29,8 @@ struct SavedPage: Codable, Equatable {
     var tags: [String]
     // Optional navigation hints only. Form bodies and page contents never enter this store.
     var scrollY: Double?
+    var sourceKey: PageKey?
+    var sourceGeneration: UInt64?
     var history: [String]
     var folderPath: String { folder.joined(separator: "/") }
 
@@ -47,6 +49,8 @@ struct SavedPage: Codable, Equatable {
         tags = []
         history = page?.history ?? []
         scrollY = page?.scrollY
+        sourceKey = page?.key
+        sourceGeneration = page?.generation
     }
 
     mutating func file(folder path: String, tags list: String) {
@@ -101,6 +105,21 @@ final class ProductFileLibrary: ProductLibraryStore {
         let data = try JSONEncoder().encode(Archive(version: 1, records: records))
         try data.write(to: file, options: .atomic)
         guard try Data(contentsOf: file) == data else { throw ProductStoreError.unconfirmed }
+    }
+
+    // The library is the single authoritative store for Visit Later. A link can
+    // be saved without authorizing closure of its source view.
+    func confirmsSave(key: PageKey, generation: UInt64, url: String) throws -> Bool {
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        try handle.synchronize()
+        let directory = try FileHandle(forReadingFrom: file.deletingLastPathComponent())
+        defer { try? directory.close() }
+        try directory.synchronize()
+        return try load().contains {
+            $0.profile == key.profile && $0.sourceKey == key && $0.sourceGeneration == generation &&
+            $0.url == url && !$0.bookmark
+        }
     }
 }
 

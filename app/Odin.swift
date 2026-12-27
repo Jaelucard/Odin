@@ -15,6 +15,9 @@ private final class Odin: NSObject, NSApplicationDelegate {
     #endif
     #if RECOVERY
     private var store: DiskRecovery?
+    #if PRODUCT
+    private var liveSession: LiveSession?
+    #endif
     #endif
 
     static func main() {
@@ -72,7 +75,7 @@ private final class Odin: NSObject, NSApplicationDelegate {
     #if SERVO
     private func liveWindow(_ options: LaunchOptions) throws -> NSWindowController {
         var output: FileHandle?
-        if options.mode == .benchmark {
+        if options.mode == .benchmark || options.mode == .workflow {
             // Keep library diagnostics out of the JSONL response stream.
             let fd = dup(STDOUT_FILENO)
             guard fd >= 0, dup2(STDERR_FILENO, STDOUT_FILENO) >= 0 else {
@@ -115,10 +118,44 @@ private final class Odin: NSObject, NSApplicationDelegate {
             controller = MinimalWindowController(engine: managed)
         } else {
             #if PRODUCT
-            let shell = ProductWindowController(engine: managed)
-            shell.confirmArchive = { try managed.confirmArchive($0, generation: $1, url: $2) }
+            let library = options.fixtureOrigin == nil ? nil : options.profile.map {
+                ProductFileLibrary(file: $0.appendingPathComponent("library-v1.json"))
+            }
+            let shell = ProductWindowController(engine: managed, libraryStore: library)
+            shell.confirmArchive = { [weak shell] key, generation, url in
+                guard let file = shell?.state.libraryStore as? ProductFileLibrary,
+                      managed.mayArchive(key, generation: generation, url: url) else { return false }
+                return try file.confirmsSave(key: key, generation: generation, url: url)
+            }
             shell.confirmReopen = { managed.confirms($0, generation: $1, url: $2) }
             shell.onKeepChange = { managed.keep($0, generation: $1, value: $2) }
+            #if RECOVERY
+            if options.mode != .benchmark {
+                if let origin = options.fixtureOrigin {
+                    guard let manifest = Bundle.main.url(forResource: "manifest", withExtension: "json")
+                    else { throw LaunchError("Missing workflow manifest") }
+                    let tasks = try JSONDecoder().decode(Workload.self, from: Data(contentsOf: manifest))
+                    managed.allowWorkflow(tasks, origin: origin)
+                }
+                let persistence = LiveSession(state: shell.state, disk: disk, origin: options.fixtureOrigin) {
+                    key, generation, url in
+                    if options.fixtureOrigin != nil {
+                        return managed.confirms(key, generation: generation, url: url)
+                            && managed.tabs[key]?.navigation == "get"
+                    }
+                    return engine.restartable(key, generation: generation, url: url)
+                }
+                managed.authorizeRestart = { [weak persistence] command in
+                    guard let persistence else { throw LaunchError("No active session") }
+                    try persistence.authorize(command)
+                }
+                try persistence.resume()
+                liveSession = persistence
+                shell.sessionChanged = { [weak persistence] in persistence?.schedule() }
+                shell.beforeClose = { [weak persistence] in persistence?.finish() }
+                shell.refresh(.page)
+            }
+            #endif
             controller = shell
             #else
             throw LaunchError("Full window missing")
@@ -143,6 +180,10 @@ private final class Odin: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
+        #if PRODUCT && RECOVERY
+        liveSession?.finish()
+        liveSession = nil
+        #endif
         #if SERVO
         pressure?.cancel()
         pipe = nil

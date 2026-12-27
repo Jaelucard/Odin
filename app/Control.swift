@@ -28,7 +28,7 @@ extension ProductWindowController: DrivenWindow {
 }
 #endif
 
-// No server or remote debugging. Only an explicit --bench launch reads stdin.
+// The explicit benchmark and isolated workflow modes alone read stdin.
 // One request owns the pipe until navigation or evaluation has actually finished.
 @MainActor
 final class ControlPipe {
@@ -54,7 +54,7 @@ final class ControlPipe {
 
     init(output: FileHandle, host: DrivenWindow, session: ManagedEngine, engine: ServoEngine,
          options: LaunchOptions) throws {
-        guard options.mode == .benchmark,
+        guard options.mode == .benchmark || options.mode == .workflow,
               let url = Bundle.main.url(forResource: "manifest", withExtension: "json") else {
             throw LaunchError("A packaged test manifest is required")
         }
@@ -64,6 +64,7 @@ final class ControlPipe {
         self.session = session
         self.engine = engine
         self.options = options
+        self.port = options.fixtureOrigin.flatMap { URLComponents(string: $0)?.port }
         session.observe = { [weak self] in self?.observed($0) }
     }
 
@@ -133,6 +134,13 @@ final class ControlPipe {
                 })
                 return
             }
+            #if PRODUCT
+            if options.mode == .workflow, let shell = host as? ProductWindowController,
+               let result = try shell.workflowAction(r.op, id: r.id, text: r.text) {
+                finish(result)
+                return
+            }
+            #endif
             if r.op == "pressure" {
                 guard let level = r.level, ["normal","warning","critical"].contains(level) else {
                     throw LaunchError("Invalid pressure signal")
@@ -160,12 +168,35 @@ final class ControlPipe {
                 port = server
                 session.register(task, key: key, url: address)
                 waiting = (key, .open)
+                #if PRODUCT
+                if options.mode == .workflow, let shell = host as? ProductWindowController {
+                    guard shell.state.open(address, key: key, force: true) != nil else {
+                        throw LaunchError("Workflow page unavailable")
+                    }
+                    shell.refresh(.page)
+                    return
+                }
+                #endif
                 host.benchOpen(key: key, url: address)
                 return
             }
-            guard let tab else { throw LaunchError("Unknown tab") }
             if r.op == "select" {
-                let unloaded = tab.load == "unloaded"
+                var unloaded = tab?.load == "unloaded"
+                #if PRODUCT
+                if options.mode == .workflow, let shell = host as? ProductWindowController {
+                    guard let page = shell.state.locate(key)?.page else { throw LaunchError("Unknown workflow tab") }
+                    if page.load == .unloaded { unloaded = true }
+                    if unloaded { waiting = (key, .restore) }
+                    shell.state.select(key)
+                    shell.refresh(.page)
+                    if unloaded { return }
+                    guard session.tabs[key]?.visible == true, engine.surface(for: key)?.window === window
+                    else { throw LaunchError("The workflow view is not attached") }
+                    finish(["deactivated": false])
+                    return
+                }
+                #endif
+                guard tab != nil else { throw LaunchError("Unknown tab") }
                 if unloaded { waiting = (key, .restore) }
                 host.benchSelect(key: key)
                 if !unloaded {
@@ -175,6 +206,7 @@ final class ControlPipe {
                 }
                 return
             }
+            guard let tab else { throw LaunchError("Unknown tab") }
             if let kind = PageCommand.Kind(rawValue: r.op),
                [.back, .forward, .reload, .close, .restore].contains(kind) {
                 guard tab.visible, tab.load == (kind == .restore ? "failed" : "ready") else {

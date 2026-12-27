@@ -8,12 +8,13 @@ struct LaunchError: LocalizedError {
 
 struct LaunchOptions {
     enum Window: String { case minimal, full }
-    enum Mode: String { case browser, simulated, benchmark }
+    enum Mode: String { case browser, simulated, benchmark, workflow }
     let window: Window
     let mode: Mode
     let automatic: Bool
     let size: CGSize
     let profile: URL?
+    let fixtureOrigin: String?
 
     init(_ args: [String], hasProduct: Bool) throws {
         var values: [String: String] = [:]
@@ -22,9 +23,9 @@ struct LaunchOptions {
         var iter = args.makeIterator()
         while let key = iter.next() {
             switch key {
-            case "--bench", "--simulate", "--ui-smoke", "--minimal":
+            case "--bench", "--simulate", "--ui-smoke", "--minimal", "--resume-workflow":
                 guard flags.insert(key).inserted else { throw LaunchError("Repeated flag \(key)") }
-            case "--window", "--profile-dir", "--policy", "--width", "--height", "--url":
+            case "--window", "--profile-dir", "--policy", "--width", "--height", "--url", "--workflow-origin":
                 guard let value = iter.next(), !value.hasPrefix("--"), !value.isEmpty else {
                     throw LaunchError("Missing value for \(key)")
                 }
@@ -38,6 +39,14 @@ struct LaunchOptions {
         }
         let bench = flags.contains("--bench")
         let simulated = flags.contains("--simulate")
+        let workflow = values["--workflow-origin"]
+        let resume = flags.contains("--resume-workflow")
+        if let workflow {
+            guard !simulated, !bench, let port = URLComponents(string: workflow)?.port,
+                  (1...65535).contains(port), workflow == "http://127.0.0.1:\(port)" else {
+                throw LaunchError("Workflow checks require a dedicated loopback origin")
+            }
+        } else if resume { throw LaunchError("Only a fixture workflow can reuse its own profile") }
         guard !bench || (!simulated && urls.isEmpty && !flags.contains("--ui-smoke")) else {
             throw LaunchError("Benchmarks require a clean, live window")
         }
@@ -48,30 +57,43 @@ struct LaunchOptions {
         let rawWindow = values["--window"] ?? (minimal || !hasProduct ? "minimal" : "full")
         guard let window = Window(rawValue: rawWindow),
               window != .full || (hasProduct && !minimal && urls.isEmpty),
-              !simulated || window == .full else {
+              (!simulated && workflow == nil) || window == .full else {
             throw LaunchError("Window unavailable. Use --minimal for --url, or --simulate for UI tests.")
         }
         let policy = values["--policy"] ?? "off"
-        guard ["off", "on"].contains(policy), !simulated || policy == "off" else {
+        guard ["off", "on"].contains(policy), (!simulated && workflow == nil) || policy == "off" else {
             throw LaunchError("Use --policy off or --policy on with a live engine")
         }
         guard let w = Int(values["--width"] ?? "1280"), (640...4096).contains(w),
               let h = Int(values["--height"] ?? "800"), (420...4096).contains(h) else {
             throw LaunchError("Invalid window size")
         }
-        if bench {
+        if bench || workflow != nil {
             guard let path = values["--profile-dir"], path.hasPrefix("/"), path != "/" else {
                 throw LaunchError("Benchmark requires --profile-dir with a fresh absolute path")
             }
             let url = URL(fileURLWithPath: path, isDirectory: true)
             let fs = FileManager.default
-            if !fs.fileExists(atPath: path) {
+            if !resume && !fs.fileExists(atPath: path) {
                 try fs.createDirectory(at: url, withIntermediateDirectories: false)
             }
             let info = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-            guard info.isDirectory == true, info.isSymbolicLink != true,
-                  try fs.contentsOfDirectory(atPath: path).isEmpty else {
-                throw LaunchError("Refusing a reused profile directory or link")
+            guard info.isDirectory == true, info.isSymbolicLink != true else {
+                throw LaunchError("Refusing a profile link or non-directory")
+            }
+            if !resume, try !fs.contentsOfDirectory(atPath: path).isEmpty {
+                throw LaunchError("Refusing a reused profile directory")
+            }
+            if let workflow {
+                let marker = url.appendingPathComponent("odin-fixture-v1")
+                let token = Data(("Odin synthetic session\n" + workflow + "\n").utf8)
+                if resume {
+                    let metadata = try marker.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                    guard metadata.isRegularFile == true, metadata.isSymbolicLink != true,
+                          try Data(contentsOf: marker) == token else { throw LaunchError("Wrong fixture profile") }
+                } else {
+                    try token.write(to: marker, options: .withoutOverwriting)
+                }
             }
             profile = url
         } else {
@@ -79,7 +101,8 @@ struct LaunchOptions {
             profile = nil
         }
         self.window = window
-        mode = bench ? .benchmark : (simulated ? .simulated : .browser)
+        fixtureOrigin = workflow
+        mode = bench ? .benchmark : (workflow != nil ? .workflow : (simulated ? .simulated : .browser))
         automatic = policy == "on"
         size = CGSize(width: w, height: h)
     }

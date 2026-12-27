@@ -20,6 +20,8 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
     let engine: BrowserEngine
     let state: ProductSession
     var simulation: SimulatedBrowserEngine? { engine as? SimulatedBrowserEngine }
+    var sessionChanged: (() -> Void)?
+    var beforeClose: (() -> Void)?
     var confirmArchive: ((PageKey, UInt64, String) throws -> Bool)? {
         get { state.confirmArchive }
         set { state.confirmArchive = newValue }
@@ -188,6 +190,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        beforeClose?()
         isClosing = true
         engine.onEvent = nil
         for page in state.workspaces.flatMap(\.pages) where page.generation > 0 {
@@ -235,7 +238,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
         needsUpdate = true
         if isUpdating { return }
         isUpdating = true
-        defer { isUpdating = false }
+        defer { isUpdating = false; sessionChanged?() }
         while needsUpdate {
             needsUpdate = false
             let width = board.bounds.width

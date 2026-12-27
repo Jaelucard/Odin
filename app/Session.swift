@@ -38,6 +38,8 @@ final class ManagedEngine: BrowserEngine {
     var onEvent: ((PageEvent) -> Void)?
     var observe: ((PageEvent) -> Void)?
     var rejectRestore: ((PageCommand) -> Void)?
+    var authorizeRestart: ((PageCommand) throws -> Void)?
+    private var isolated: (origin: String, tasks: [Fixture])?
     private let engine: BrowserEngine
     private let recovery: RecoveryPort?
     private let evaluate: Evaluate
@@ -46,6 +48,7 @@ final class ManagedEngine: BrowserEngine {
     private var intended = [PageKey: String]()
     private var retired = Set<PageKey>()
     private var restoring = Set<PageKey>()
+    private var savedReleases = Set<PageKey>()
     private var releasing = Set<PageKey>()
     private var verified = Set<PageKey>()
     // A refused restore advances the UI generation without sending any command
@@ -70,6 +73,14 @@ final class ManagedEngine: BrowserEngine {
         guard key.profile == "test", key.tab == fixture.id, tabs[key] == nil else { return }
         known[key] = fixture
         intended[key] = url
+    }
+
+    // Only an explicitly launched fixture workflow can recognize a fresh
+    // Visit Later or restart key. Never infer trust from a page's own script.
+    func allowWorkflow(_ workload: Workload, origin: String) {
+        guard let port = URLComponents(string: origin)?.port, (1...65535).contains(port),
+              origin == "http://127.0.0.1:\(port)" else { return }
+        isolated = (origin, workload.tasks)
     }
 
     private var now: UInt64 { DispatchTime.now().uptimeNanoseconds / 1_000_000 }
@@ -102,7 +113,16 @@ final class ManagedEngine: BrowserEngine {
                 return
             }
             if restoring.remove(key) != nil { recovery?.cancel(key) }
-            if c.kind == .restore && (tab.load == "unloaded" || tab.load == "failed") && intended[key] != nil {
+            if c.kind == .restore && tab.generation == 0 {
+                do { try authorizeRestart?(c) }
+                catch { reject(c, error.localizedDescription); return }
+            }
+            if let isolated, let url = c.url,
+               let task = isolated.tasks.first(where: { url == isolated.origin + $0.page }) {
+                known[key] = task
+                intended[key] = url
+            }
+            if c.kind == .restore && savedReleases.contains(key) {
                 do {
                     guard try recovery?.authorize(c) == true else { throw LaunchError("Restore mismatch") }
                     restoring.insert(key)
@@ -187,6 +207,7 @@ final class ManagedEngine: BrowserEngine {
             guard releasing.remove(key) != nil else { return }
             if event.outcome == .succeeded {
                 tab.load = "unloaded"
+                savedReleases.insert(key)
                 verified.remove(key)
             } else {
                 tab.protection = ["uncertain"]
@@ -198,6 +219,7 @@ final class ManagedEngine: BrowserEngine {
                 tabs[key] = nil
                 known[key] = nil
                 intended[key] = nil
+                savedReleases.remove(key)
                 retired.insert(key)
                 emit(event)
                 return
@@ -214,7 +236,8 @@ final class ManagedEngine: BrowserEngine {
                   tab.load == "ready" else { return }
             let confirmed = event.url == url && tab.url == url && task.confirms((try? result.get()) ?? "", at: url)
             let resuming = self.restoring.remove(key) != nil
-            if resuming && (try? self.recovery?.confirm(event, intended: confirmed)) != true {
+            let accepted = resuming ? (try? self.recovery?.confirm(event, intended: confirmed)) == true : confirmed
+            if command.kind == .restore && !accepted {
                 self.rejectRestore?(command)
                 self.recovery?.cancel(key)
                 tab.load = "failed"
@@ -224,6 +247,7 @@ final class ManagedEngine: BrowserEngine {
                 return
             }
             if confirmed {
+                if resuming { self.savedReleases.remove(key) }
                 self.verified.insert(key)
                 tab.activity = task.role
                 tab.navigation = task.reload_safe ? "get" : "unknown"
@@ -252,9 +276,16 @@ final class ManagedEngine: BrowserEngine {
         return key
     }
 
-    func confirmArchive(_ key: PageKey, generation: UInt64, url: String) throws -> Bool {
+    func mayArchive(_ key: PageKey, generation: UInt64, url: String) -> Bool {
         guard confirms(key, generation: generation, url: url), let tab = tabs[key],
-              tab.protection.isEmpty, tab.navigation == "get" else { return false }
+              tab.protection.isEmpty, tab.navigation == "get", tab.load == "ready",
+              (tab.keep ?? "automatic") == "automatic",
+              !["background", "unknown"].contains(tab.activity) else { return false }
+        return true
+    }
+
+    func confirmArchive(_ key: PageKey, generation: UInt64, url: String) throws -> Bool {
+        guard mayArchive(key, generation: generation, url: url), let tab = tabs[key] else { return false }
         return try recovery?.archive(tab) == true
     }
 

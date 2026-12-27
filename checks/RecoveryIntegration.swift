@@ -137,6 +137,18 @@ private enum Integration {
         for args in bad {
             assertTrue((try? LaunchOptions(args, hasProduct: true)) == nil, "refused unsafe mode \(args.first!)")
         }
+        let temporary = root.appendingPathComponent("workflow")
+        let exercise = ["--workflow-origin", origin, "--profile-dir", temporary.path]
+        let fresh = try LaunchOptions(exercise, hasProduct: true)
+        assertTrue(fresh.mode == .workflow && fresh.fixtureOrigin == origin, "isolated fixture workflow")
+        assertTrue((try? LaunchOptions(exercise, hasProduct: true)) == nil, "reject accidental profile reuse")
+        assertTrue((try? LaunchOptions(exercise + ["--resume-workflow"], hasProduct: true)) != nil,
+                   "permit explicit restart of matching test profile")
+        for other in ["https://example.invalid", "http://127.0.0.1:9", origin + "/page/t19"] {
+            assertTrue((try? LaunchOptions(["--workflow-origin", other, "--profile-dir", temporary.path,
+                                             "--resume-workflow"], hasProduct: true)) == nil,
+                       "reject unrelated workflow origin")
+        }
         disk.stop()
         let restartRoot = root.appendingPathComponent("restart")
         func metadata(_ id: String, _ keep: String, _ navigation: String = "get") -> PolicyTab {
