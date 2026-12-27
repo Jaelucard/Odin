@@ -1,0 +1,179 @@
+# Odin measurements
+
+Run from the repository root using Python 3.12 or newer. The benchmark and offline
+tests use the standard library. P4 owns the only native collector. A Windows test,
+functional smoke or synthetic trace cannot establish a macOS performance result.
+
+## Verify on Jae
+
+Use the integrated checkout containing [P2's frozen workload](../workload/README.md).
+In a P4-only worktree put the P2 checkout root on `PYTHONPATH`, read-only, and
+set `PYTHONDONTWRITEBYTECODE=1`. Workload v1 fixture revision 2 is pinned to
+`8329cbb36b4742a279ec53cc7bfba0033baf68d5`. P4 checks `freeze.json` and the five
+input file hashes before running or replaying. A changed release needs a new baseline.
+
+```powershell
+uv run --no-project --python 3.12 python -m unittest discover -s bench/tests -t . -v
+uv run --no-project --python 3.12 python -m unittest -v workload.test_workload
+uv run --no-project --python 3.12 python -m bench plan --suite final
+```
+
+The tests use known process trees, byte counts, fake clocks, intentional failure
+controls and P2's 318 recorded Chrome action states. The P2 replay test skips if
+that separate evidence file is absent. No unit test launches a browser.
+
+This optional **untimed** check exercises P4's Chrome settings and tab adapter
+through P2's disposable headless socket transport on Jae. Its only extra dependency
+is P2's WebSocket client. The [captured Windows observations](evidence/jae-chrome-controls.json)
+include the effective settings before and after each session. This does not test
+Darwin, the native pipe, AppKit or Servo.
+
+```powershell
+uv run --no-project --python 3.12 --with websockets==17.4 python -m bench.tests.chrome_control --out out/jae-chrome-controls.json
+```
+
+## Single Mac tester
+
+Use the exact source snapshot and release bundle from the integration lead.
+Keep the original minimal release for the baseline. Use one Mac, one browser
+at a time, a stable power source and mode, the same display, and room for a
+1280 by 800 point window. Leave the test window frontmost and unobscured.
+Pause project builds, other GUI automation and stress tests. Defer if the Mac
+is busy or under pressure. Never close unrelated apps. An existing Chrome or
+Odin session can block a timed trial. No special permissions are needed by design.
+
+Run these checks from the snapshot root after the build has finished.
+Use a Python 3.12+ executable in place of `python3.12` if needed. The build script
+places the binaries under `out/<revision>/<variant>`. The snapshot contains
+`REVISION`. In a clean Git checkout use `REV=$(git rev-parse HEAD)` instead.
+
+```sh
+REV=$(cat REVISION)
+MIN="$PWD/out/$REV/minimal/Odin.app/Contents/MacOS/Odin"
+python3.12 -m bench probe
+python3.12 -m bench plan --suite baseline
+python3.12 -m bench smoke --browser chrome --tabs 1 --out "out/$REV/check-chrome-1"
+python3.12 -m bench smoke --browser odin --odin "$MIN" --revision "$REV" --window minimal --policy off --tabs 1 --out "out/$REV/check-odin-1"
+python3.12 -m bench smoke --browser odin --odin "$MIN" --revision "$REV" --window minimal --policy off --tabs 24 --out "out/$REV/check-odin-24"
+```
+
+The probe must identify exactly its own child and grandchild using actual
+Darwin ledger data. Smoke opens a new profile and checks setup and two returns
+without requiring Memory Saver. It writes only `smoke.json` with no timing or RAM
+data. Use `--tabs 8` to isolate hidden timer, playback and transfer failures.
+The Chrome default is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`.
+Override with `--chrome /absolute/path/to/executable` if needed. Profile paths
+are never accepted. Every `--out` directory must be new.
+
+Once the lead has verified functionality and quiet conditions, run the baseline.
+`--quiet-confirmed` is the operator's confirmation of those conditions.
+The runner also takes a local lock, checks for common competitors, checks
+memory pressure at every sample and matches pre/post power and boot identity.
+
+```sh
+python3.12 -m bench run --suite scale-1 --odin "$MIN" --revision "$REV" --quiet-confirmed --out "out/$REV/scale-1"
+python3.12 -m bench run --suite baseline --odin "$MIN" --revision "$REV" --quiet-confirmed --out "out/$REV/baseline"
+python3.12 -m bench report "out/$REV/baseline"
+```
+
+For the later integrated release set `REV` again from its own snapshot. Require
+verified native recovery first. If any protected work is lost, stop, disable
+automatic unloading and send the failure evidence back to Jae for investigation.
+Each command below is a separate series. Check its outcome before proceeding.
+
+```sh
+REV=$(cat REVISION)
+FULL="$PWD/out/$REV/full/Odin.app/Contents/MacOS/Odin"
+python3.12 -m bench smoke --browser odin --odin "$FULL" --revision "$REV" --window full --policy on --tabs 24 --out "out/$REV/check-full-24"
+python3.12 -m bench run --suite policy --odin "$FULL" --revision "$REV" --quiet-confirmed --out "out/$REV/policy"
+python3.12 -m bench run --suite ui --odin "$FULL" --revision "$REV" --quiet-confirmed --out "out/$REV/ui"
+python3.12 -m bench run --suite final --odin "$FULL" --revision "$REV" --quiet-confirmed --out "out/$REV/final"
+python3.12 -m bench report "out/$REV/final" --json
+python3.12 -m bench run --suite stress --odin "$FULL" --revision "$REV" --quiet-confirmed --out "out/$REV/stress"
+```
+
+| Suite | Tabs | Pairs | Reference | Candidate |
+| --- | ---: | ---: | --- | --- |
+| scale-1 | 1 | 1 | Chrome Balanced | Minimal, policy off |
+| scale-8 | 8 | 1 | Chrome Balanced | Minimal, policy off |
+| baseline | 24 | 2 | Chrome Balanced | Minimal, policy off |
+| policy | 24 | 2 | Minimal, policy off | Minimal, policy on |
+| ui | 24 | 2 | Minimal, policy on | Full, policy on |
+| final | 24 | 5 | Chrome Balanced | Full, policy on |
+| stress | 38 | 1 | Chrome Balanced | Full, policy on |
+
+The optional scale cases isolate collection and background behavior before the
+baseline. Odd pairs start with the reference. Even pairs reverse the order. Policy and UI
+checks run the same full binary with different launch switches. The 38-tab
+case stays separate. Only `final` can meet or miss the 25% target.
+
+## What counts
+
+- Each launch has an empty disposable profile, private temporary directory
+  and new loopback fixture origin. Both browsers run identical no-store pages
+  with one setup pass and no custom filtering. Chrome gets no extensions,
+  sync or debugger socket. A private pipe uses CDP. An isolated Local State
+  seeds [Chromium's enabled state 2 and Balanced level 1](https://chromium.googlesource.com/chromium/src/+/HEAD/components/performance_manager/public/user_tuning/prefs.h).
+  The live settings page must return both values before and after work.
+  Settings closes outside measurement. CDP detaches after each visit so an
+  attached debugger does not keep inactive pages alive.
+- Select t01, settle 5 seconds and run P2's two cycles in fixed 2-second slots.
+  At 24 tabs this is `[0, 96000)` ms with 384 raw points, including all returns.
+  At 38 tabs it is `[0, 152000)` ms with 608 points. A separate sampler uses
+  absolute 250 ms deadlines. P4 allows up to 100 ms of scheduling lateness or
+  enumeration time. Gaps, overruns and partial windows invalidate the series.
+- The collector uses [Darwin's per-process physical footprint](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/resource.h)
+  in bytes via `proc_pid_rusage`. It sums kernel ledger charges once per PID.
+  There is no RSS fallback or additional shared-page deduction. This is a
+  browser process total. It cannot identify every shared physical page.
+  Capture the isolated root, group, recursive descendants, same-bundle helpers
+  and tracked orphans. Check birth times for PID reuse. A disappearing helper
+  permits one complete re-enumeration. Missing access, a reused root or Chrome
+  without helpers blocks the comparison. Point sampling can miss very short
+  processes and cannot attribute system services outside the browser tree.
+- Time selection through the first verified **action**, including loading,
+  restoring, attaching and checking readiness. A readiness read alone cannot
+  finish the timer. Send each action once and only poll a declared asynchronous
+  result. P2 checks the exact origin, identity, state and protected document.
+  Background progress is read once while hidden against the previous verified
+  snapshot. The 5-second task timeout includes every step. Keep initial roles.
+  Report actual deactivations observed on return via Odin's select reply or
+  Chrome's `document.wasDiscarded` once per document. Never force discards.
+  Deactivations after a tab's final visit may go unobserved.
+- Missing work, timeout, failure, mismatched controls or protected loss blocks
+  a score. For valid trials take the median of sampled process totals, then the
+  median of trial medians per browser. Savings are
+  `100 × (1 − candidate / reference)`. Report each pair and the ranges.
+  P4's predeclared volatility rule marks a series inconclusive if either
+  browser's trial-median range exceeds 10% of its median or paired savings
+  span more than 10 percentage points. These are conservative implementation
+  choices. Each browser has 100 standby attempts in the final series.
+  Count returns at or below 250 ms. The proposed 95/100 gate remains open.
+
+Keep the entire output directory on the Mac for the lead's private return to
+Jae. `run.json` pins the schedule, host, build, library hashes and controls.
+Each `trial-NN.json` contains raw process samples and per-task records, including
+failed and pending observations, role, cycle and timing. Setup is outside
+the interval. `report.json` and `report.md` preserve the reduction and failures.
+`report` replays raw state and timing through the frozen checks, ignoring any
+old summary. A failed trial stops the series. Keep it and start a new directory
+after a fix. Exit 0 means a valid descriptive series or a passing final.
+Exit 1 means invalid, inconclusive or missed. Exit 2 signals a command,
+environment, smoke or evidence-loading failure.
+
+## Odin control interface
+
+Launch the real binary with `--bench --profile-dir <empty-path> --window minimal|full
+--policy off|on --width 1280 --height 800`. Use UTF-8 JSON lines over
+stdin/stdout, logs on stderr, one request at a time and increasing integer
+`seq`. Reply with `{"seq":1,"ok":true,"value":null}` or
+`{"seq":1,"ok":false,"error":"reason"}`. Startup allows 30 seconds, requests
+share the task deadline and quit allows 5 seconds.
+
+| `op` | Extra request fields | Successful `value` |
+| --- | --- | --- |
+| `info` | None | Object with full SHA `build`, `window`, `policy`, `width`, `height` |
+| `open` | `id`, `url`, `role`, `protection`, `reload_safe` | Null after opening and selecting the test page |
+| `select` | `id` | `{"deactivated":true}` if restoring, otherwise false |
+| `eval` | `id`, `script` | JSON string from the fixture expression in that tab without selecting it |
+| `quit` | None | Null before normal exit |

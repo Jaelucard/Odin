@@ -1,0 +1,136 @@
+{
+  "kind": "functional-only",
+  "host": "Windows",
+  "python": "3.12.13",
+  "transport": "P2 disposable headless CDP",
+  "sessions": [
+    {
+      "tabs": 1,
+      "freeze_sha256": "132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797",
+      "before": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "after": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "completed_by_phase": [
+        1,
+        1,
+        1
+      ],
+      "checks": 8
+    },
+    {
+      "tabs": 8,
+      "freeze_sha256": "132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797",
+      "before": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "after": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "completed_by_phase": [
+        8,
+        8,
+        8
+      ],
+      "checks": 53
+    },
+    {
+      "tabs": 24,
+      "freeze_sha256": "132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797",
+      "before": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "after": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "completed_by_phase": [
+        24,
+        24,
+        24
+      ],
+      "checks": 173
+    },
+    {
+      "tabs": 38,
+      "freeze_sha256": "132a9c1a3879c03128223e2db8ac20777296b0c9323841b148d0adcea0b3c797",
+      "before": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "after": {
+        "build": "Chrome/159.0.8154.60",
+        "window": "chrome",
+        "policy": "balanced",
+        "width": 1280,
+        "height": 800,
+        "memory_saver": {
+          "state": 2,
+          "aggressiveness": 1
+        }
+      },
+      "completed_by_phase": [
+        38,
+        38,
+        38
+      ],
+      "checks": 279
+    }
+  ]
+}
