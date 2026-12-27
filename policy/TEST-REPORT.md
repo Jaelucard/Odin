@@ -1,6 +1,15 @@
 # P3 verification on Jae
 
-The Windows run passed 32 behavior tests and one compile-only documentation example on 27 December 2026 UTC. Formatting, Clippy with warnings denied and Rust documentation with warnings denied also passed. The base was `d798b6536b64dd1d07d7606de578d197bc9aaa1c`. This report accompanies the tested policy sources.
+The Windows run passed 35 behavior tests (2 unit and 33 integration) and one compile-only documentation example on 27 December 2026 UTC. Formatting, Clippy with warnings denied and Rust documentation with warnings denied also passed. The acknowledgment fix builds on `6c71502457775eb6d330028ebe2718bf06574eb9`.
+
+## Acknowledgment failure during integration review
+
+The original code could return an I/O error after replacing the snapshot and removing its recovery record. Swift would then reject the independently verified page. The regression reproduced that result with a test-only error injected at the final sync, after a real rename.
+
+- [Final sync tests](src/store.rs) now verify the wire result `"consumed"` for both temporary and unloaded entries, absence on immediate reopen and rejection of duplicate events. The same injected error still prevents an unload command, a restore dispatch or a successful checkpoint.
+- [Replacement failure tests](tests/cases/recovery.rs) exercise a blocked staging write and, on Windows, an open reader that prevents replacement. The original snapshot stayed byte-for-byte intact. Cancellation and restart left the entry available for a successful retry with a newer generation.
+
+These checks cover the Rust return value and stored state. They do not exercise the Swift view. If the final sync fails after a confirmed removal, a power loss could bring the old entry back. The confirmed live view must remain open.
 
 ## What ran
 
@@ -16,7 +25,7 @@ During development, two failing tests exposed stale successes after a newer chec
 
 ## Reproduce
 
-The run used Rust and Cargo 1.101.0, `x86_64-pc-windows-gnu`, `serde` 1.0.230 and `serde_json` 1.0.157. A local copy under `policy/target/verify/policy` held the temporary Cargo lockfile. The copy included `Cargo.toml`, `README.md`, `src` and `tests`, with `shared/examples.json` at the same relative path as in the checkout. Test fixtures were disposable and synthetic. The Jae transcript is local at `policy/target/verify/checks.log`.
+The run used Rust and Cargo 1.101.0, `x86_64-pc-windows-gnu`, `serde` 1.0.230 and `serde_json` 1.0.157. A local copy under `policy/target/verify/policy` held the temporary Cargo lockfile. The copy included `Cargo.toml`, `README.md`, `src` and `tests`, with `shared/examples.json` at the same relative path as in the checkout. Test fixtures were disposable and synthetic. The Jae transcripts are local at `policy/target/verify/ack-before.log` and `policy/target/verify/ack-checks.log`.
 
 Run from the crate directory after resolving dependencies in the integration workspace or running `cargo fetch` in an isolated copy. Set `RUSTDOCFLAGS=-D warnings` for the documentation gate.
 
