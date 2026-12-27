@@ -55,4 +55,22 @@ The smoke run also creates a synthetic draft on an unconfirmed sign-in response.
 
 The compact dashboard, library, history timeline, Settings and command palette are native shell views. The default choices under review are expandable long URLs, one address following the active pane, in-window simulated profile switches and projects first. Settings can reverse URL wrapping, per-pane addresses and dashboard emphasis. Profile switching is isolated in the workspace routing method. A separate window per regular profile is not implemented.
 
-Workspace arrangement, history, commands, overrides and preferences are session-only. Live site-data isolation, restart restoration, scroll/history replay and draft recovery are unverified. The link store never captures form bodies. Simulated restore exercises a verified navigation snapshot, not real site restoration. The UI does not provide an independent automatic policy, CPU/RAM estimates, blocking, downloads, camera permissions, Reader, Find, PDF handling, import/export, a credential provider, updates or add-ons. Unsupported controls say so. The live engine contract has no page-link context menu event, so adding an unopened link is available by URL entry or dropping a URL on Visit Later.
+The [three-launch Mac workflow](../evidence/mac/16be0dc/work06.jsonl) used
+the real AppKit window, Servo and an isolated library and recovery store.
+It exercised failed 503 restores and a later successful launch, Keep running,
+deferred Keep loaded, split focus, address editing, overview and bookmarks.
+The [linked tab](../evidence/mac/16be0dc/split06.png) leads with the active
+page even when the second title is truncated.
+
+On restart, ordinary web pages return as individual tabs. Metadata includes
+URLs, titles, pins and keep choices. Workspace arrangement, group and split
+layout, the history timeline and preferences are session-only. There is no
+draft backup or scroll/history replay. A page with uncertain request provenance
+retains its address for review. Ordinary links stay saved until explicitly
+removed. Only an isolated workflow can supply trusted content confirmation.
+
+Live site-data isolation remains unverified. The UI does not provide CPU/RAM
+estimates, blocking, downloads, camera permissions, Reader, Find, PDF handling,
+import/export, a credential provider, updates or add-ons. Unsupported controls
+say so. The live engine contract has no page-link context menu event. Add an
+unopened link by URL entry or drop a URL on Visit Later.

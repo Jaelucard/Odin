@@ -1,6 +1,24 @@
 # Odin test ledger
 
-Development and integration are local to Jae. The Mac is a test destination only. No release or public distribution.
+Development and integration are local to Jae. The Mac is a test destination only.
+All commits are local. No installer or public distribution was created.
+
+## Current handoff
+
+**The [tested Mac app](README.md#open-the-tested-build) is available for disposable browsing.**
+Its [build and signature record](evidence/mac/16be0dc/build06.txt) identifies
+`16be0dcefc1b464b537623483a501e2496d64f34` and the hashes of the executable,
+both libraries and icon. Automatic unloading defaults to off. For the current
+functional evidence, see [the compatibility matrix](workload/COMPATIBILITY.md).
+For the exact test commands and the decision on RAM and responsiveness, see
+[the measurement report](bench/REPORT.md).
+
+The Mac preflight detected a locked session and an existing Chrome process.
+No valid timed pairs exist. Do not use smoke records to estimate RAM or
+latency. Recheck Chrome's hidden timer on an unlocked Mac with a fresh
+profile and normal pressure before any comparison.
+
+## Integration history
 
 | Handoff | State |
 | --- | --- |
@@ -23,4 +41,70 @@ The [second independent review](evidence/jae/reviews/29ddebe-review.txt) reprodu
 
 At `8056c92` the Linux container on Jae passed the [seven direct adapter checks](evidence/jae/servo/8056c92-fixtures/adapter.jsonl) and [all four frozen sessions](evidence/jae/servo/8056c92-sessions/adapter.jsonl) with real Servo and media. `8a27a20` distinguishes same-document URL changes from document replacement. `254a566` adds response status and per-view script error diagnostics. The fixed public sample at `a2c133d` passed [six of eight](evidence/jae/servo/a2c133d-public/adapter.jsonl). The 85-file Mac snapshot at `8056c92` verified and typechecked. The standalone diagnostic using an older bridge is incompatible with the new generation argument. Only a build with the matching library can be assessed.
 
-The 25% RAM saving at 24 tabs remains a target. No comparison is valid without the complete workload, matched Mac trials, verified Chrome Memory Saver and zero protected state loss. The Mac preflight first detected pressure, then an existing Chrome process. Leave other apps untouched.
+The [matched `8056c92` Mac build](evidence/mac/8056c92/build03.txt) then
+passed all four functional workload sizes, 7 of 8 public cases, both window
+recovery checks and a workflow with real disk state. The public MDN page passed
+its DOM checks but emitted an exception. Its cause is unknown. One dormant
+page returned from a real deactivation in a 24-tab run. The local tests
+deliberately exercise failed loads separately from successful pages.
+
+A third independent review found three defects at `702ff55`. Refused
+history requests could hide intervening edits, a failed restore could retain
+GET permission after editing, and activating the second split pane could
+change the durable selection. The [portable regressions](evidence/jae/2b205c4/swift-linux.txt)
+and [Windows checks](evidence/jae/2b205c4/windows.txt) passed after repair.
+Both native windows passed [input](evidence/mac/2b205c4/full05.jsonl) and
+[recovery](evidence/mac/2b205c4/rec05.jsonl) checks on `2b205c4`. The earlier
+[formatting and runner failure](evidence/jae/9f8d0aa/windows.txt) remains in
+the record alongside the [corrected run](evidence/jae/669c62e/windows.txt).
+
+The [first split capture](evidence/mac/2b205c4/split05.png) showed the left
+page first in the selected tab while the right page had focus. At `16be0dc`
+the [actual button](evidence/mac/16be0dc/work06.jsonl) led with the active
+page in both directions without swapping the panes. The
+[corrected image](evidence/mac/16be0dc/split06.png) and
+[72-attempt full run](evidence/mac/16be0dc/on06-24.json) are preserved.
+The later [Darwin API test](evidence/mac/f926b76/collector-01.txt) checked
+real process attribution using two owned Python processes. `ef38625` added
+offline replay for functional records, including independent validation of
+every action and the final inventories.
+
+The [unclassified run](evidence/mac/a274a48/ordinary07.jsonl) at `a274a48`
+then tested the normal GET rules against a local site without trusting
+the fixture manifest for classification. Real form submission counts stayed
+at one GET and one POST across restart even with Keep running. The edited
+page, both form responses and the saved link remained available as addresses.
+Only a verified GET selected at exit and a separate Keep running GET started
+automatically. The deferred link waited for selection. Neither the typed
+draft nor the POST value appeared in the two metadata files.
+
+Jae retained [Windows tests](evidence/jae/a274a48/windows.txt),
+[portable Swift checks](evidence/jae/a274a48/swift-linux.txt),
+[the first 12 offline Mac replays](evidence/jae/a274a48/mac-replay-06.txt),
+[eight real Linux adapter checks](evidence/jae/servo/a274a48-fixtures/adapter.jsonl)
+and [four Linux sessions](evidence/jae/servo/a274a48-sessions/adapter.jsonl).
+The Linux media runs advanced their playheads but reported ALSA and
+GStreamer diagnostics. The [Mac ordinary-page run](evidence/mac/a274a48/ordinary07.txt)
+reported an OpenGL texture warning. Keep these limitations with the results.
+
+## Open boundaries
+
+- The regular profile has local library and recovery files. No private or
+  multi-profile live session is enabled. Simulation is labelled. The engine
+  runs in process. Keep real credentials and sensitive work out of the app.
+- Typed text is protected while a view is live. It is not backed up. Only
+  confirmed browser GETs qualify for automatic restart. Unknown content cannot
+  authorize pressure release or consumption of an unverified saved link.
+- Native AppKit role and press checks passed in simulation. A later
+  [foreground rerun](evidence/mac/2b205c4/smoke05-blocked.txt) could not
+  acquire a key window while locked. Actual VoiceOver announcements and web
+  content accessibility remain unverified. Follow the [manual checks](ui/README.md)
+  in an interactive Mac session.
+- The live adapter does not guarantee suspension or synchronous release of
+  memory. macOS 14 and Intel compatibility were not tested. A texture warning
+  occurred on the Mac and audio output was unavailable in the Linux container.
+  Document and media progress checks do not establish visual fidelity or audible
+  playback on every page.
+- The reversible defaults are expandable long URLs, one address following
+  the active pane, in-window simulated profile changes and projects first.
+  The proposed 95 of 100 standby returns within 250 ms remains undecided.
