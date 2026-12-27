@@ -1,0 +1,50 @@
+# Odin product window
+
+The integration target is macOS 14 or later in Swift 5 language mode. Compile `ui/*.swift` with the lead's launcher, `shared/Browser.swift` and the chosen engine. This folder supplies no app entry point, package configuration, engine dependency or network service.
+
+## Integration
+
+- `ProductWindowController(engine: engine)` starts on a dashboard with a focused address field. The caller owns the controller. `openExternalURL(_:)` sends an HTTP(S) link to the last active regular workspace. Registration as a system browser is outside this shell.
+- `ProductWindowController(engine: SimulatedBrowserEngine())` opts into synthetic pages, demo projects, a simulation badge and test controls. The private simulation runs a separate engine and window with its own ephemeral identity. No additional live profile or private browsing is enabled.
+- `--bench` starts with zero pages and no library, history, samples or shell persistence. The runner calls `benchOpen(key:url:)` for each distinct test key and `benchSelect(key:)` to return. A same-generation unsolicited successful unload preserves the URL. Selecting it sends restore with the next generation, followed by select.
+- Assign `confirmArchive` on the main actor to a synchronous throwing callback taking the source key, generation and URL. The shell commits a versioned link and checks the readback first. Only a positive confirmation for the still-current, unprotected source permits closing it. Nil, rejection, failed write, split or a concurrent state change keeps the original open. The shell never sends a live unload.
+- Assign `confirmReopen` to verify the intended live document for the target key, generation and URL. Exact successful navigation, owning profile, entry ID and positive content verification are all required to remove a temporary entry. Failed, ambiguous, stale, unexpected and unchecked results keep the record. An existing duplicate keeps its record too. A live duplicate offers a separate copy.
+- `onKeepChange` receives the key, generation and one of `automatic`, `keep_loaded`, `keep_running`. The local indicator changes only on confirmation. Pinning is independent.
+- The regular prototype stores link records in `Application Support/Odin/TestShell/test/library-v1.json`. The initializer accepting `libraryStore:` allows a test-specific implementation. Each simulation uses its own temporary directory. Private and benchmark modes do not instantiate the persistent library. Link records may include visited URLs, titles and navigation hints. Use synthetic data only.
+
+## Checks on Jae
+
+Run `sh ui/tests/run.sh` from the repository root in a Swift environment. On Windows with the already available local Swift image, the offline command is
+
+```powershell
+docker run --rm --network none --mount "type=bind,source=$PWD,target=/src,readonly" -w /src swift:6.2.3-noble sh ui/tests/run.sh
+```
+
+The runner parses every UI source, then compiles and runs the production Foundation model and simulated engine against the shared contract in a temporary directory. It checks benchmark identity and command sequencing, stale generations, failed restores and writes, library retention, profile scoping, 24 and 38 tabs, cleanup, split visibility, overview safety and layout thresholds. A Linux parse cannot check AppKit symbols or native input.
+
+## Checks for the lead's Mac tester
+
+From the integrated checkout, run the existing simulation build command and use a fresh directory for optional content-view screenshots.
+
+```sh
+bash scripts/build-macos.sh simulation
+revision="$(git rev-parse HEAD)"   # use the value from REVISION in a source snapshot
+ODIN_EVIDENCE_DIR="$(mktemp -d)" "out/$revision/simulation/Odin.app/Contents/MacOS/Odin" --simulate --ui-smoke
+```
+
+The explicit smoke path prints a single `ODIN_UI_SMOKE` JSON result and leaves its synthetic window open. Require `passed: true` and inspect individual failures. When the environment variable is set to a fresh absolute directory, it also reports PNG paths for the dashboard, split, palette, failed restore, narrow 24-tab lane and 24-tab overview. It renders the app content view only. Existing PNGs are never overwritten. The traffic lights and OS title-bar controls are outside these captures.
+
+Use the Simulation menu for fresh 24/38-tab windows, a private simulation, ageing background pages, protected unload attempts and failure injection. Check ordinary controls with pointer and keyboard.
+
+1. Use ⌘L and ⌘T to enter two test URLs. Type into each simulated draft field and click the test counter. Switch with Control-Tab or ⌥⌘←/→. Verify independent input. Exercise ⌘[ and ⌘], ⌘R, ⌘W, ⌘1 through ⌘9, drag reordering, group folding and the workspace strip.
+2. Use ⇧⌘S to link two unpinned pages, ⌥⌘P to change the active pane and ⌥⌘D to focus the divider. Resize with arrows and centre with Return. Check the 320 pt library overlay below 1050 pt and the single-pane switcher below 730 pt. Widen again and verify the retained ratio.
+3. Open ⇧⌘P for local commands and ⇧⌘O for overview. Switch layouts with ⌘1 through ⌘4, move with arrows and Return, then Escape back to the opener. A hidden or unloaded page must receive no surface lookup, select or restore. Only already-mounted ready views can be snapshotted.
+4. Use ⇧⌘D to save a page, ⌥⌘S for the sidebar and ⌥⌘B for the library. Inject a failed save or unexpected sign-in and verify retention. Check temporary and permanent entries, pinning the sidebar, folders, tags, cleanup dismissal, exclusions and bulk link saving.
+5. With VoiceOver, inspect button names, selected tabs, folded groups, focus, divider increment/decrement actions, failure diagnostics and non-focus-stealing notices. Inspect high-contrast appearance at narrow and wide sizes. No animation is required.
+6. In a separate live integration run, verify two disposable Servo fixtures accept independent click, typing, scrolling and resize input. Verify the managed policy against its own durable store and real event ordering before drawing any memory or recovery conclusions.
+
+## Scope and open choices
+
+The compact dashboard, library, history timeline, Settings and command palette are native shell views. The default choices under review are expandable long URLs, one address following the active pane, in-window simulated profile switches and projects first. Settings can reverse URL wrapping, per-pane addresses and dashboard emphasis. Profile switching is isolated in the workspace routing method. A separate window per regular profile is not implemented.
+
+Workspace arrangement, history, commands, overrides and preferences are session-only. Live site-data isolation, restart restoration, scroll/history replay and draft recovery are unverified. The link store never captures form bodies. Simulated restore exercises a verified navigation snapshot, not real site restoration. The UI does not provide an independent automatic policy, CPU/RAM estimates, blocking, downloads, camera permissions, Reader, Find, PDF handling, import/export, a credential provider, updates or add-ons. Unsupported controls say so. The live engine contract has no page-link context menu event, so adding an unopened link is available by URL entry or dropping a URL on Visit Later.
