@@ -1,0 +1,487 @@
+{
+  "workload_version": "1",
+  "settle_ms": 5000,
+  "slot_ms": 2000,
+  "cycles": 2,
+  "sessions": {
+    "1": ["t01"],
+    "8": ["t01", "t02", "t03", "t04", "t05", "t06", "t07", "t08"],
+    "24": ["t01", "t02", "t03", "t04", "t05", "t06", "t07", "t08", "t09", "t10", "t11", "t12", "t13", "t14", "t15", "t16", "t17", "t18", "t19", "t20", "t21", "t22", "t23", "t24"],
+    "38": ["t01", "t02", "t03", "t04", "t05", "t06", "t07", "t08", "t09", "t10", "t11", "t12", "t13", "t14", "t15", "t16", "t17", "t18", "t19", "t20", "t21", "t22", "t23", "t24", "t25", "t26", "t27", "t28", "t29", "t30", "t31", "t32", "t33", "t34", "t35", "t36", "t37", "t38"]
+  },
+  "tasks": [
+    {
+      "id": "t01", "role": "active", "page": "/page/t01", "kind": "draft",
+      "protected": true, "protection": ["unsaved"], "reload_safe": false,
+      "setup": [
+        {"op": "input", "target": "#draft", "value": "Atlas plan", "expected": {"status": "Editing", "draft": "Atlas plan", "preview": ""}}
+      ],
+      "actions": [
+        {"op": "click", "target": "#review", "expected": {"status": "Reviewing", "draft": "Atlas plan", "preview": "Atlas plan"}},
+        {"op": "click", "target": "#edit"}
+      ],
+      "at_ms": 0, "timeout_ms": 5000,
+      "expected": {"id": "t01", "path": "/page/t01", "status": "Editing", "draft": "Atlas plan", "preview": ""},
+      "check": "state"
+    },
+    {
+      "id": "t02", "role": "active", "page": "/page/t02", "kind": "route",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#open", "expected": {"path": "/page/t02?view=map#stop", "status": "Map", "heading": "Summit"}},
+        {"op": "click", "target": "#back", "poll": true}
+      ],
+      "at_ms": 2000, "timeout_ms": 5000,
+      "expected": {"id": "t02", "path": "/page/t02", "heading": "Index", "status": "Index"},
+      "check": "state"
+    },
+    {
+      "id": "t03", "role": "active", "page": "/page/t03", "kind": "journal",
+      "protected": true, "protection": ["uncertain"], "reload_safe": false,
+      "setup": [
+        {"op": "scroll", "value": 960, "poll": true, "expected": {"y": 960, "sections": 90, "status": "Ready", "mark": ""}}
+      ],
+      "actions": [
+        {"op": "click", "target": "#mark", "expected": {"status": "Marked", "y": 960, "mark": "960", "sections": 90}},
+        {"op": "scroll", "value": 1760, "poll": true, "expected": {"y": 1760, "sections": 90, "status": "Marked", "mark": "960"}},
+        {"op": "click", "target": "#clear", "expected": {"status": "Ready", "mark": "", "y": 1760}},
+        {"op": "scroll", "value": 960, "poll": true}
+      ],
+      "at_ms": 4000, "timeout_ms": 5000,
+      "expected": {"id": "t03", "path": "/page/t03", "y": 960, "sections": 90, "status": "Ready", "mark": ""},
+      "check": "state"
+    },
+    {
+      "id": "t04", "role": "active", "page": "/page/t04", "kind": "filter",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "input", "target": "#query", "value": "beac", "expected": {"status": "Filtered", "query": "beac", "items": "Beacon"}},
+        {"op": "click", "target": "#reset"}
+      ],
+      "at_ms": 6000, "timeout_ms": 5000,
+      "expected": {"id": "t04", "path": "/page/t04", "status": "Ready", "query": "", "items": "Map,Beacon,Compass,Lamp"},
+      "check": "state"
+    },
+    {
+      "id": "t05", "role": "active", "page": "/page/t05", "kind": "retry",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#load", "poll": true, "expected": {"status": "Unavailable", "code": 503, "result": "Maintenance"}},
+        {"op": "click", "target": "#retry", "poll": true}
+      ],
+      "at_ms": 8000, "timeout_ms": 5000,
+      "expected": {"id": "t05", "path": "/page/t05", "status": "Loaded", "code": 200, "result": "Gate 4"},
+      "check": "state"
+    },
+    {
+      "id": "t06", "role": "background", "page": "/page/t06", "kind": "timer",
+      "protected": true, "protection": ["keepRunning"], "reload_safe": false,
+      "setup": [
+        {"op": "click", "target": "#start", "poll": true, "expected": {"status": "Running"}}
+      ],
+      "actions": [
+        {"op": "progress"}
+      ],
+      "at_ms": 10000, "timeout_ms": 5000,
+      "expected": {"id": "t06", "path": "/page/t06", "status": "Running", "hidden": true},
+      "check": "state"
+    },
+    {
+      "id": "t07", "role": "background", "page": "/page/t07", "kind": "media",
+      "protected": true, "protection": ["media"], "reload_safe": false,
+      "setup": [
+        {"op": "click", "target": "#start", "poll": true, "expected": {"status": "Playing", "playing": true, "muted": false, "mediaPath": "/silence.wav"}}
+      ],
+      "actions": [
+        {"op": "progress"}
+      ],
+      "at_ms": 12000, "timeout_ms": 5000,
+      "expected": {"id": "t07", "path": "/page/t07", "status": "Playing", "playing": true, "muted": false, "mediaPath": "/silence.wav", "hidden": true},
+      "check": "state"
+    },
+    {
+      "id": "t08", "role": "background", "page": "/page/t08", "kind": "transfer",
+      "protected": true, "protection": ["transfer"], "reload_safe": false,
+      "setup": [
+        {"op": "click", "target": "#start", "poll": true, "expected": {"status": "Receiving"}}
+      ],
+      "actions": [
+        {"op": "progress"}
+      ],
+      "at_ms": 14000, "timeout_ms": 5000,
+      "expected": {"id": "t08", "path": "/page/t08", "status": "Receiving", "hidden": true},
+      "check": "state"
+    },
+    {
+      "id": "t09", "role": "standby", "page": "/page/t09", "kind": "journal",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "scroll", "value": 1480, "poll": true, "expected": {"y": 1480, "sections": 90, "status": "Ready", "mark": ""}},
+        {"op": "click", "target": "#mark", "expected": {"status": "Marked", "mark": "1480", "y": 1480, "sections": 90}},
+        {"op": "click", "target": "#clear", "expected": {"status": "Ready", "mark": "", "y": 1480}},
+        {"op": "scroll", "value": 0, "poll": true}
+      ],
+      "at_ms": 16000, "timeout_ms": 5000,
+      "expected": {"id": "t09", "path": "/page/t09", "y": 0, "sections": 90, "status": "Ready", "mark": ""},
+      "check": "state"
+    },
+    {
+      "id": "t10", "role": "standby", "page": "/page/t10", "kind": "quote",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "input", "target": "#quantity", "value": "4", "expected": {"status": "Quoted", "quantity": "4", "total": 28}},
+        {"op": "click", "target": "#reset"}
+      ],
+      "at_ms": 18000, "timeout_ms": 5000,
+      "expected": {"id": "t10", "path": "/page/t10", "status": "Quoted", "quantity": "1", "total": 7},
+      "check": "state"
+    },
+    {
+      "id": "t11", "role": "standby", "page": "/page/t11", "kind": "route",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#open", "expected": {"path": "/page/t11?view=map#stop", "status": "Map", "heading": "Jetty"}},
+        {"op": "click", "target": "#back", "poll": true}
+      ],
+      "at_ms": 20000, "timeout_ms": 5000,
+      "expected": {"id": "t11", "path": "/page/t11", "heading": "Index", "status": "Index"},
+      "check": "state"
+    },
+    {
+      "id": "t12", "role": "standby", "page": "/page/t12", "kind": "fetch",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#load", "poll": true, "expected": {"status": "Loaded", "code": 200, "result": "Clear"}},
+        {"op": "click", "target": "#clear"}
+      ],
+      "at_ms": 22000, "timeout_ms": 5000,
+      "expected": {"id": "t12", "path": "/page/t12", "status": "Ready", "code": 0, "result": ""},
+      "check": "state"
+    },
+    {
+      "id": "t13", "role": "standby", "page": "/page/t13", "kind": "seats",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#seat1", "expected": {"status": "Selected", "seat": "C7", "selected": true}},
+        {"op": "click", "target": "#seat1"}
+      ],
+      "at_ms": 24000, "timeout_ms": 5000,
+      "expected": {"id": "t13", "path": "/page/t13", "status": "Ready", "seat": "", "selected": false},
+      "check": "state"
+    },
+    {
+      "id": "t14", "role": "standby", "page": "/page/t14", "kind": "details",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#toggle", "expected": {"status": "Ready", "open": true, "text": "Platform 5"}},
+        {"op": "click", "target": "#toggle"}
+      ],
+      "at_ms": 26000, "timeout_ms": 5000,
+      "expected": {"id": "t14", "path": "/page/t14", "status": "Ready", "open": false, "text": "Platform 5"},
+      "check": "state"
+    },
+    {
+      "id": "t15", "role": "standby", "page": "/page/t15", "kind": "filter",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "input", "target": "#query", "value": "lov", "expected": {"status": "Filtered", "query": "lov", "items": "Gloves"}},
+        {"op": "click", "target": "#reset"}
+      ],
+      "at_ms": 28000, "timeout_ms": 5000,
+      "expected": {"id": "t15", "path": "/page/t15", "status": "Ready", "query": "", "items": "Rope,Gloves,Stove,Flask"},
+      "check": "state"
+    },
+    {
+      "id": "t16", "role": "standby", "page": "/page/t16", "kind": "canvas",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#paint", "expected": {"status": "Painted", "pixel": "36,154,112,255"}},
+        {"op": "click", "target": "#clear"}
+      ],
+      "at_ms": 30000, "timeout_ms": 5000,
+      "expected": {"id": "t16", "path": "/page/t16", "status": "Ready", "pixel": "0,0,0,0"},
+      "check": "state"
+    },
+    {
+      "id": "t17", "role": "standby", "page": "/page/t17", "kind": "map",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#detour", "expected": {"status": "Detour", "points": "5,40 50,70 95,40"}},
+        {"op": "click", "target": "#reset"}
+      ],
+      "at_ms": 32000, "timeout_ms": 5000,
+      "expected": {"id": "t17", "path": "/page/t17", "status": "Direct", "points": "5,40 95,40"},
+      "check": "state"
+    },
+    {
+      "id": "t18", "role": "standby", "page": "/page/t18", "kind": "sort",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#sort", "expected": {"status": "Sorted", "items": "Cloud,Fog,Rain,Wind"}},
+        {"op": "click", "target": "#reset"}
+      ],
+      "at_ms": 34000, "timeout_ms": 5000,
+      "expected": {"id": "t18", "path": "/page/t18", "status": "Ready", "items": "Wind,Cloud,Fog,Rain"},
+      "check": "state"
+    },
+    {
+      "id": "t19", "role": "dormant", "page": "/page/t19", "kind": "journal",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "scroll", "value": 2310, "poll": true, "expected": {"y": 2310, "sections": 90, "status": "Ready", "mark": ""}},
+        {"op": "click", "target": "#mark", "expected": {"status": "Marked", "mark": "2310", "y": 2310, "sections": 90}},
+        {"op": "click", "target": "#clear", "expected": {"status": "Ready", "mark": "", "y": 2310}},
+        {"op": "scroll", "value": 0, "poll": true}
+      ],
+      "at_ms": 36000, "timeout_ms": 5000,
+      "expected": {"id": "t19", "path": "/page/t19", "y": 0, "sections": 90, "status": "Ready", "mark": ""},
+      "check": "state"
+    },
+    {
+      "id": "t20", "role": "dormant", "page": "/page/t20", "kind": "quote",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "input", "target": "#quantity", "value": "3", "expected": {"status": "Quoted", "quantity": "3", "total": 39}},
+        {"op": "click", "target": "#reset"}
+      ],
+      "at_ms": 38000, "timeout_ms": 5000,
+      "expected": {"id": "t20", "path": "/page/t20", "status": "Quoted", "quantity": "1", "total": 13},
+      "check": "state"
+    },
+    {
+      "id": "t21", "role": "dormant", "page": "/page/t21", "kind": "details",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#toggle", "expected": {"status": "Ready", "open": true, "text": "Shelf 8"}},
+        {"op": "click", "target": "#toggle"}
+      ],
+      "at_ms": 40000, "timeout_ms": 5000,
+      "expected": {"id": "t21", "path": "/page/t21", "status": "Ready", "open": false, "text": "Shelf 8"},
+      "check": "state"
+    },
+    {
+      "id": "t22", "role": "dormant", "page": "/page/t22", "kind": "seats",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#seat1", "expected": {"status": "Selected", "seat": "A4", "selected": true}},
+        {"op": "click", "target": "#seat1"}
+      ],
+      "at_ms": 42000, "timeout_ms": 5000,
+      "expected": {"id": "t22", "path": "/page/t22", "status": "Ready", "seat": "", "selected": false},
+      "check": "state"
+    },
+    {
+      "id": "t23", "role": "dormant", "page": "/page/t23", "kind": "fetch",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#load", "poll": true, "expected": {"status": "Loaded", "code": 200, "result": "Lagoon"}},
+        {"op": "click", "target": "#clear"}
+      ],
+      "at_ms": 44000, "timeout_ms": 5000,
+      "expected": {"id": "t23", "path": "/page/t23", "status": "Ready", "code": 0, "result": ""},
+      "check": "state"
+    },
+    {
+      "id": "t24", "role": "dormant", "page": "/page/t24", "kind": "map",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#detour", "expected": {"status": "Detour", "points": "5,40 50,30 95,40"}},
+        {"op": "click", "target": "#reset"}
+      ],
+      "at_ms": 46000, "timeout_ms": 5000,
+      "expected": {"id": "t24", "path": "/page/t24", "status": "Direct", "points": "5,40 95,40"},
+      "check": "state"
+    },
+    {
+      "id": "t25", "role": "dormant", "page": "/page/t25", "kind": "route",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#open", "expected": {"path": "/page/t25?view=map#stop", "status": "Map", "heading": "Bridge"}},
+        {"op": "click", "target": "#back", "poll": true}
+      ],
+      "at_ms": 48000, "timeout_ms": 5000,
+      "expected": {"id": "t25", "path": "/page/t25", "heading": "Index", "status": "Index"},
+      "check": "state"
+    },
+    {
+      "id": "t26", "role": "dormant", "page": "/page/t26", "kind": "canvas",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#paint", "expected": {"status": "Painted", "pixel": "24,80,190,255"}},
+        {"op": "click", "target": "#clear"}
+      ],
+      "at_ms": 50000, "timeout_ms": 5000,
+      "expected": {"id": "t26", "path": "/page/t26", "status": "Ready", "pixel": "0,0,0,0"},
+      "check": "state"
+    },
+    {
+      "id": "t27", "role": "dormant", "page": "/page/t27", "kind": "filter",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "input", "target": "#query", "value": "ced", "expected": {"status": "Filtered", "query": "ced", "items": "Cedar"}},
+        {"op": "click", "target": "#reset"}
+      ],
+      "at_ms": 52000, "timeout_ms": 5000,
+      "expected": {"id": "t27", "path": "/page/t27", "status": "Ready", "query": "", "items": "Pine,Cedar,Ash,Birch"},
+      "check": "state"
+    },
+    {
+      "id": "t28", "role": "dormant", "page": "/page/t28", "kind": "sort",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#sort", "expected": {"status": "Sorted", "items": "Cord,Flint,Mug,Tent"}},
+        {"op": "click", "target": "#reset"}
+      ],
+      "at_ms": 54000, "timeout_ms": 5000,
+      "expected": {"id": "t28", "path": "/page/t28", "status": "Ready", "items": "Tent,Flint,Mug,Cord"},
+      "check": "state"
+    },
+    {
+      "id": "t29", "role": "dormant", "page": "/page/t29", "kind": "journal",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "scroll", "value": 3450, "poll": true, "expected": {"y": 3450, "sections": 90, "status": "Ready", "mark": ""}},
+        {"op": "click", "target": "#mark", "expected": {"status": "Marked", "mark": "3450", "y": 3450, "sections": 90}},
+        {"op": "click", "target": "#clear", "expected": {"status": "Ready", "mark": "", "y": 3450}},
+        {"op": "scroll", "value": 0, "poll": true}
+      ],
+      "at_ms": 56000, "timeout_ms": 5000,
+      "expected": {"id": "t29", "path": "/page/t29", "y": 0, "sections": 90, "status": "Ready", "mark": ""},
+      "check": "state"
+    },
+    {
+      "id": "t30", "role": "dormant", "page": "/page/t30", "kind": "quote",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "input", "target": "#quantity", "value": "5", "expected": {"status": "Quoted", "quantity": "5", "total": 95}},
+        {"op": "click", "target": "#reset"}
+      ],
+      "at_ms": 58000, "timeout_ms": 5000,
+      "expected": {"id": "t30", "path": "/page/t30", "status": "Quoted", "quantity": "1", "total": 19},
+      "check": "state"
+    },
+    {
+      "id": "t31", "role": "dormant", "page": "/page/t31", "kind": "seats",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#seat1", "expected": {"status": "Selected", "seat": "D6", "selected": true}},
+        {"op": "click", "target": "#seat1"}
+      ],
+      "at_ms": 60000, "timeout_ms": 5000,
+      "expected": {"id": "t31", "path": "/page/t31", "status": "Ready", "seat": "", "selected": false},
+      "check": "state"
+    },
+    {
+      "id": "t32", "role": "dormant", "page": "/page/t32", "kind": "details",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#toggle", "expected": {"status": "Ready", "open": true, "text": "Volume 3"}},
+        {"op": "click", "target": "#toggle"}
+      ],
+      "at_ms": 62000, "timeout_ms": 5000,
+      "expected": {"id": "t32", "path": "/page/t32", "status": "Ready", "open": false, "text": "Volume 3"},
+      "check": "state"
+    },
+    {
+      "id": "t33", "role": "dormant", "page": "/page/t33", "kind": "fetch",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#load", "poll": true, "expected": {"status": "Loaded", "code": 200, "result": "Oak"}},
+        {"op": "click", "target": "#clear"}
+      ],
+      "at_ms": 64000, "timeout_ms": 5000,
+      "expected": {"id": "t33", "path": "/page/t33", "status": "Ready", "code": 0, "result": ""},
+      "check": "state"
+    },
+    {
+      "id": "t34", "role": "dormant", "page": "/page/t34", "kind": "map",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#detour", "expected": {"status": "Detour", "points": "5,40 50,45 95,40"}},
+        {"op": "click", "target": "#reset"}
+      ],
+      "at_ms": 66000, "timeout_ms": 5000,
+      "expected": {"id": "t34", "path": "/page/t34", "status": "Direct", "points": "5,40 95,40"},
+      "check": "state"
+    },
+    {
+      "id": "t35", "role": "dormant", "page": "/page/t35", "kind": "canvas",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#paint", "expected": {"status": "Painted", "pixel": "222,105,35,255"}},
+        {"op": "click", "target": "#clear"}
+      ],
+      "at_ms": 68000, "timeout_ms": 5000,
+      "expected": {"id": "t35", "path": "/page/t35", "status": "Ready", "pixel": "0,0,0,0"},
+      "check": "state"
+    },
+    {
+      "id": "t36", "role": "dormant", "page": "/page/t36", "kind": "route",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#open", "expected": {"path": "/page/t36?view=map#stop", "status": "Map", "heading": "Lookout"}},
+        {"op": "click", "target": "#back", "poll": true}
+      ],
+      "at_ms": 70000, "timeout_ms": 5000,
+      "expected": {"id": "t36", "path": "/page/t36", "heading": "Index", "status": "Index"},
+      "check": "state"
+    },
+    {
+      "id": "t37", "role": "dormant", "page": "/page/t37", "kind": "journal",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "scroll", "value": 4560, "poll": true, "expected": {"y": 4560, "sections": 90, "status": "Ready", "mark": ""}},
+        {"op": "click", "target": "#mark", "expected": {"status": "Marked", "mark": "4560", "y": 4560, "sections": 90}},
+        {"op": "click", "target": "#clear", "expected": {"status": "Ready", "mark": "", "y": 4560}},
+        {"op": "scroll", "value": 0, "poll": true}
+      ],
+      "at_ms": 72000, "timeout_ms": 5000,
+      "expected": {"id": "t37", "path": "/page/t37", "y": 0, "sections": 90, "status": "Ready", "mark": ""},
+      "check": "state"
+    },
+    {
+      "id": "t38", "role": "dormant", "page": "/page/t38", "kind": "sort",
+      "protected": false, "protection": [], "reload_safe": true,
+      "setup": [],
+      "actions": [
+        {"op": "click", "target": "#sort", "expected": {"status": "Sorted", "items": "Bear,Elk,Fox,Wolf"}},
+        {"op": "click", "target": "#reset"}
+      ],
+      "at_ms": 74000, "timeout_ms": 5000,
+      "expected": {"id": "t38", "path": "/page/t38", "status": "Ready", "items": "Wolf,Elk,Fox,Bear"},
+      "check": "state"
+    }
+  ]
+}

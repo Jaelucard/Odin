@@ -1,0 +1,10 @@
+{
+  "workload_version": "1",
+  "sha256": {
+    "driver.py": "2f485db859a095c9ba6b1511591263287f59ffcce15bf19179b5e8885d65ce31",
+    "fixtures.py": "0f2a30e65b1c129e826b9838c3dcfb35043ec0f6cac6b3694d9961bf4568f1fd",
+    "manifest.json": "57976afc77d02953c9ff540ef9099273c40d7c7f90ea34c6a8536a7c6b186294",
+    "page.js": "d3970364a34fb2e060dc15d8f8b65e4d8240a6463f347756c968d68b008eb96d",
+    "server.py": "eb34a29408acefa305e4209c53d8219d6838d13e632be1becc8ec212c89471cb"
+  }
+}
