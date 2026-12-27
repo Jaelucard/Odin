@@ -1,0 +1,23 @@
+{
+  "workload_version": "1-dev",
+  "settle_ms": 5000,
+  "slot_ms": 2000,
+  "cycles": 2,
+  "sessions": {"1": ["t01"]},
+  "tasks": [
+    {
+      "id": "t01", "role": "active", "page": "/page/t01", "kind": "draft",
+      "protected": true, "protection": ["unsaved"], "reload_safe": false,
+      "setup": [
+        {"op": "input", "target": "#draft", "value": "Atlas plan", "expected": {"status": "Editing", "draft": "Atlas plan"}}
+      ],
+      "actions": [
+        {"op": "click", "target": "#review", "expected": {"status": "Reviewing", "draft": "Atlas plan", "preview": "Atlas plan"}},
+        {"op": "click", "target": "#edit"}
+      ],
+      "at_ms": 0, "timeout_ms": 5000,
+      "expected": {"id": "t01", "path": "/page/t01", "status": "Editing", "draft": "Atlas plan", "preview": ""},
+      "check": "state"
+    }
+  ]
+}
