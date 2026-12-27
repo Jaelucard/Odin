@@ -1,0 +1,174 @@
+from copy import deepcopy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from bench.__main__ import save
+from bench.protocol import strict_json
+from bench.report import compare, markdown, replay
+from bench.validate import validate_trial
+from .controls import metadata, series, workload
+
+
+class PairedReports(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.w = workload()
+        cls.run_data = metadata(cls.w)
+        cls.trials = series(cls.w, cls.run_data, [1000, 960, 1020, 980, 1010],
+                            [750, 720, 755, 746, 752])
+
+    def test_alternating_pairs_and_ratio_of_medians(self):
+        result = compare(self.run_data, self.w, self.trials)
+        self.assertEqual(result["status"], "pass", result["errors"])
+        self.assertEqual(result["savings_pct"], 25)
+        self.assertEqual(result["summary"]["full-on"]["range_bytes"], [720, 755])
+        self.assertEqual(result["summary"]["chrome"]["median_bytes"], 1000)
+        self.assertEqual(result["summary"]["full-on"]["median_bytes"], 750)
+        self.assertEqual(result["summary"]["full-on"]["standby"],
+                         {"attempts": 100, "within_250_ms": 100, "median_ms": 250,
+                          "range_ms": [250, 250], "timeouts": 0})
+        self.assertEqual([pair["order"][0] for pair in result["pairs"]],
+                         ["chrome", "full-on", "chrome", "full-on", "chrome"])
+        self.assertAlmostEqual(result["pairs"][2]["savings_pct"], 100 * (1 - 755 / 1020))
+        self.assertIn("100/100", markdown(result))
+
+    def test_not_pooled_samples_or_median_of_percentages(self):
+        # 191 very low observations per trial shift the pooled median toward
+        # the first candidate. Each of the five trial medians remains unchanged.
+        def skew(value):
+            return iter([100] * 191 + [value] * 193).__next__
+
+        trials = series(self.w, self.run_data, [980, 980, 1000, 1020, 1020],
+                        [skew(v) for v in (730, 745, 760, 750, 760)])
+        result = compare(self.run_data, self.w, trials)
+        self.assertEqual(result["summary"]["full-on"]["median_bytes"], 750)
+        self.assertEqual(result["savings_pct"], 25)
+        self.assertNotAlmostEqual(sorted(p["savings_pct"] for p in result["pairs"])[2], 25)
+
+    def test_miss_volatile_and_descriptive(self):
+        def report(odin):
+            return compare(self.run_data, self.w, series(self.w, self.run_data, [1000] * 5, odin))
+
+        self.assertEqual(report([751] * 5)["status"], "miss")
+        volatile = report([600, 740, 750, 740, 770])
+        self.assertEqual(volatile["status"], "inconclusive")
+        self.assertGreater(volatile["savings_pct"], 25)
+        self.assertTrue(volatile["volatility"])
+        for suite, size, count in (("scale-1", 1, 1), ("scale-8", 8, 1), ("baseline", 24, 2),
+                                   ("ui", 24, 2), ("policy", 24, 2), ("stress", 38, 1)):
+            w = workload(size)
+            run = metadata(w, suite)
+            trials = series(w, run, [1000] * count, [500] * count)
+            result = compare(run, w, trials)
+            self.assertEqual(result["status"], "descriptive", result["errors"])
+            self.assertIn(suite, markdown(result))
+
+    def test_subthreshold_standby_is_reported_but_is_not_a_gate(self):
+        trials = deepcopy(self.trials)
+        for trial in trials:
+            for row in trial["results"]:
+                if row["role"] == "standby" and row["cycle"]:
+                    row["timings_ms"].update(resume=251, total=251)
+                    row["steps"][1]["elapsed_ms"] = 251
+        result = compare(self.run_data, self.w, trials)
+        self.assertEqual(result["summary"]["full-on"]["standby"]["within_250_ms"], 0)
+        self.assertEqual(result["status"], "pass")
+
+    def test_deliberate_failures_cannot_pass_even_with_favorable_memory(self):
+        for mutate in (
+            lambda t: t["results"][32].update(outcome="timeout"),
+            lambda t: t["results"][24].update(outcome="state_failure", state_failure=True,
+                                               protected_failure=True),
+            lambda t: t["results"][24]["steps"][-1]["state"].update(status="lost"),
+            lambda t: t["results"][24]["steps"][0]["state"].update(document=2),
+            lambda t: t["results"][29]["steps"][0]["state"].update(progress=0),
+            lambda t: t["results"].pop(8),
+            lambda t: t.update(status="failed", error="native failure"),
+        ):
+            trial = deepcopy(self.trials[1])
+            mutate(trial)
+            result = compare(self.run_data, self.w, [self.trials[0], trial, *self.trials[2:]])
+            self.assertEqual(result["status"], "invalid")
+            self.assertNotIn("savings_pct", result)
+        trial = deepcopy(self.trials[1])
+        trial["results"][32].update(outcome="timeout", protected_failure=False)
+        trial["results"][24].update(outcome="state_failure", state_failure=True, protected_failure=True)
+        trial["results"].pop()
+        partial = compare(self.run_data, self.w, [self.trials[0], trial])
+        stat = partial["trials"][1]
+        self.assertEqual((stat["standby"]["attempts"], stat["standby"]["within_250_ms"],
+                          stat["standby"]["timeouts"]), (20, 19, 1))
+        self.assertEqual((stat["state_failures"], stat["protected_failures"]), (1, 1))
+        self.assertEqual(stat["missing"], ["2/t24"])
+        self.assertIn("No comparison", markdown(partial))
+
+    def test_reject_individual_result_and_raw_trace_corruption(self):
+        # A success label is never an assertion that data can bypass.
+        for label, mutate in {
+            "duplicate": lambda t: t["results"].__setitem__(10, t["results"][9]),
+            "role": lambda t: t["results"][32].update(role="active"),
+            "build": lambda t: t["results"][32].update(build="other"),
+            "version": lambda t: t["results"][32].update(workload_version="other"),
+            "malformed": lambda t: t["results"][32]["timings_ms"].update(resume=False),
+            "infinite": lambda t: t["results"][32]["timings_ms"].update(total=float("inf")),
+            "late": lambda t: t["results"][32]["timings_ms"].update(total=5000),
+            "wrong action": lambda t: t["results"][32]["steps"].pop(),
+            "wrong page": lambda t: t["results"][32]["steps"][1]["state"].update(id="t10"),
+            "wrong origin": lambda t: t["results"][32]["steps"][1]["state"].update(origin="other"),
+            "foreign sample": lambda t: t["results"][32]["samples"][0].update(bytes=1),
+            "bad deadline": lambda t: t["results"][24].update(started_ms=101),
+            "late samples": lambda t: t["samples"][0].update(at_ms=101),
+            "missing samples": lambda t: t["samples"].pop(),
+            "missing helper": lambda t: t["samples"][0]["processes"].pop(),
+            "duplicate PID": lambda t: t["samples"][0]["processes"][1].update(pid=10),
+            "unattributed": lambda t: t["samples"][0]["processes"][1].update(source="tracked"),
+            "wrong total": lambda t: t["samples"][0].update(bytes=999999),
+            "pressure": lambda t: t["samples"][1].update(pressure=2),
+            "power": lambda t: t["power_after"].update(source="battery"),
+            "different host": lambda t: t["host"].update(model="other"),
+            "memory saver off": lambda t: t["info"]["memory_saver"].update(state=0),
+            "memory saver changed": lambda t: t["after"]["memory_saver"].update(aggressiveness=2),
+            "width": lambda t: t["info"].update(width=1279),
+            "short interval": lambda t: t.update(interval_end_ns=t["interval_start_ns"] + 1),
+        }.items():
+            with self.subTest(label=label):
+                trial = deepcopy(self.trials[0])
+                mutate(trial)
+                with self.assertRaises(ValueError):
+                    validate_trial(trial, self.run_data["order"][0], self.run_data, self.w)
+
+    def test_reject_overlap_extra_missing_mixed_and_mistagged(self):
+        for trials in (self.trials[:-1], self.trials + [self.trials[0]],
+                       self.trials[::-1], [None, *self.trials[1:]]):
+            self.assertEqual(compare(self.run_data, self.w, trials)["status"], "invalid")
+        for change in ({"run_id": "other"}, {"begin_ns": 1},
+                       {"power_before": {"source": "battery"}, "power_after": {"source": "battery"}}):
+            altered = [self.trials[0], {**self.trials[1], **change}, *self.trials[2:]]
+            self.assertEqual(compare(self.run_data, self.w, altered)["status"], "invalid")
+        for change in ({"kind": "functional-only"}, {"host": {"system": "Windows"}},
+                       {"quiet_confirmed": False}, {"controls": {}}, {"order": []}):
+            with self.assertRaises(ValueError):
+                compare(self.run_data | change, self.w, self.trials)
+
+    def test_replay_from_disk_uses_raw_files_not_stale_report(self):
+        with tempfile.TemporaryDirectory() as folder, patch(
+                "bench.report.Workload.load", return_value=self.w):
+            root = Path(folder)
+            save(root / "run.json", self.run_data)
+            save(root / "report.json", {"status": "pass"})
+            for n, trial in enumerate(self.trials, 1):
+                save(root / f"trial-{n:02}.json", trial)
+            self.assertEqual(replay(root)["status"], "pass")
+            invalid = deepcopy(self.trials[3])
+            invalid["results"][0]["steps"][0]["state"]["id"] = "wrong"
+            (root / "trial-04.json").write_text(json.dumps(invalid), encoding="utf-8")
+            self.assertEqual(replay(root)["status"], "invalid")
+            save(root / "trial-extra.json", {})
+            with self.assertRaises(ValueError):
+                replay(root)
+        for bad in ('{"x":1,"x":2}', '{"x":NaN}', '{"x":Infinity}'):
+            with self.assertRaises(ValueError):
+                strict_json(bad)

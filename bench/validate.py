@@ -1,0 +1,197 @@
+"""Recompute acceptance from each raw trial and P2's independent action oracle."""
+
+import math
+import re
+
+from .protocol import (
+    HEIGHT, SAMPLE_MS, SAVER, SUITES, TOLERANCE_MS, WIDTH, canonical, integer,
+    order, require, slot_samples,
+)
+from .trial import actions_for, can_poll, state_errors
+
+
+def number(value):
+    return type(value) in (float, int) and math.isfinite(value) and value >= 0
+
+
+def validate_run(run, w):
+    require(run["schema"] == 1 and run["kind"] == "native" and run["quiet_confirmed"] is True,
+            "not a confirmed native run")
+    require(re.fullmatch(r"[0-9a-f]{32}", run["run_id"]), "missing series identity")
+    require(re.fullmatch(r"[0-9a-f]{40}", run["revision"]), "missing full source revision")
+    host = run["host"]
+    require(host["system"] == "Darwin" and host["model"] and host["arch"] and host["os"]
+            and integer(host["ram"], 1) and re.fullmatch(r"[0-9a-f]{64}", host["boot"]),
+            "missing native host identity")
+    require(canonical(run["controls"]) == canonical(w.controls()), "workload or controls changed")
+    require(len(w.tasks) == SUITES[run["suite"]][0] and not w.version.endswith("-dev"),
+            "wrong or unfrozen workload")
+    require(canonical(run["order"]) == canonical(list(order(run["suite"]))),
+            "wrong pair count or order")
+    for app in ("chrome", "odin") if "chrome" in SUITES[run["suite"]] else ("odin",):
+        require(re.fullmatch(r"[0-9a-f]{64}", run["binaries"][app]), f"missing {app} binary hash")
+    require(run["components"]["manifest.json"] == w.driver.MANIFEST_SHA256
+            and all(re.fullmatch(r"[0-9a-f]{64}", h) for h in run["components"].values()),
+            "missing or mismatched Odin bundle components")
+
+
+def validate_info(info, variant, revision, timed=True):
+    require(info["width"] == WIDTH and info["height"] == HEIGHT, "window dimensions changed")
+    if variant == "chrome":
+        require(isinstance(info["build"], str) and info["build"].startswith("Chrome/"),
+                "missing Chrome version")
+        if timed:
+            require(canonical(info["memory_saver"]) == canonical(SAVER)
+                    and info["policy"] == "balanced", "unverified Chrome Memory Saver Balanced")
+    else:
+        window, policy = variant.split("-")
+        require(info["build"] == revision and info["window"] == window and info["policy"] == policy,
+                "wrong Odin build, window or policy")
+
+
+def validate_samples(trial, w):
+    pid = trial["pid"]
+    require(integer(pid, 1), "invalid browser PID")
+    samples = trial["samples"]
+    require(len(samples) == w.duration_ms // SAMPLE_MS, "missing or excess memory samples")
+    previous = {}
+    for i, sample in enumerate(samples):
+        require(number(sample["at_ms"]) and 0 <= sample["at_ms"] - i * SAMPLE_MS <= TOLERANCE_MS
+                and number(sample["took_ms"]) and sample["took_ms"] <= TOLERANCE_MS,
+                f"missed sample window {i}")
+        require(integer(sample["pressure"]) and sample["pressure"] == 1, "unexpected pressure")
+        require(integer(sample["bytes"], 1), "invalid total bytes")
+        rows = sample["processes"]
+        by_pid = {row["pid"]: row for row in rows}
+        require(len(rows) == len(by_pid) and pid in by_pid, "duplicate PID or missing root")
+        if trial["variant"] == "chrome":
+            require(len(rows) > 1, "Chrome helpers missing")
+        root = by_pid[pid]
+        require(root["source"] == "root" and root["pgid"] == pid
+                and (not previous or root["start"] == previous[pid]), "browser root changed")
+        # Validate the chain of attribution as well as the numeric total.
+        anchored = {pid}
+        for row in rows:
+            p, start = row["pid"], row["start"]
+            require(integer(p, 1) and integer(row["ppid"]) and integer(row["pgid"])
+                    and integer(row["bytes"], 1) and integer(start, 1)
+                    and start >= root["start"], "invalid process evidence")
+            if p == pid:
+                continue
+            match row["source"]:
+                case "group":
+                    require(row["pgid"] == pid, "wrong process group")
+                case "tracked":
+                    require(previous.get(p) == start, "stale helper identity")
+                case "bundle":
+                    require(row["name"] != root["name"], "competing browser root")
+                case "child":
+                    continue
+                case _:
+                    raise ValueError("invalid process attribution")
+            anchored.add(p)
+        while descendants := {p for p, row in by_pid.items()
+                              if p not in anchored and row["ppid"] in anchored}:
+            anchored.update(descendants)
+        require(anchored == by_pid.keys(), "unattributed helper")
+        require(sum(row["bytes"] for row in rows) == sample["bytes"], "process sum mismatch")
+        previous = {p: row["start"] for p, row in by_pid.items()}
+
+
+def validate_result(result, task, cycle, offset, trial, w, previous):
+    """Replay one attempt in order. Pass only the most recent verified tab state forward."""
+    tab = task["id"]
+    selected = cycle > 0 and task["role"] != "background"
+    require(result["id"] == tab and integer(result["cycle"]) and result["cycle"] == cycle
+            and result["role"] == task["role"], f"{tab}: wrong task, role or cycle")
+    require(result["workload_version"] == w.version and result["build"] == trial["info"]["build"],
+            f"{tab}: wrong build or workload")
+    require(result["outcome"] == "success" and result["state_failure"] is False
+            and result["protected_failure"] is False and not result.get("reason"),
+            f"{tab}: {result['outcome']} {result.get('reason', '')}")
+    require(result["selected"] is selected, f"{tab}: invalid selection")
+    deactivated = result["deactivated"]
+    require(type(deactivated) is bool or (not selected and deactivated is None),
+            f"{tab}: no deactivation evidence")
+    require(not (task["protected"] and deactivated), f"{tab}: protected tab deactivated")
+    total = result["timings_ms"]["total"]
+    require(number(total) and total < task["timeout_ms"], f"{tab}: invalid total or timeout")
+    if cycle:
+        require(integer(result["scheduled_ms"]) and result["scheduled_ms"] == offset
+                and number(result["started_ms"]) and 0 <= result["started_ms"] - offset <= TOLERANCE_MS
+                and result["started_ms"] + total <= w.duration_ms, f"{tab}: wrong working interval")
+        expected_samples = slot_samples(trial["samples"], offset, w.data["slot_ms"])
+        require(canonical(result["samples"]) == canonical(expected_samples),
+                f"{tab}: raw samples do not match task")
+    else:
+        require(result["scheduled_ms"] is None and result["started_ms"] is None
+                and result["samples"] == [], f"{tab}: setup included in working interval")
+    actions = actions_for(task, cycle)
+    require(len(result["steps"]) == len(actions), f"{tab}: missing or extra action")
+    last, resume = 0, None
+    for action, step in zip(actions, result["steps"], strict=True):
+        require(step["op"] == (action["op"] if action else "read"), f"{tab}: wrong action")
+        require(isinstance(step["pending"], list), f"{tab}: missing poll history")
+        for observed in step["pending"]:
+            pending = observed["state"]
+            mismatches = state_errors(w, task, cycle, action, pending, previous, trial["origin"])
+            require(mismatches and mismatches == observed["errors"] and
+                    can_poll(task, cycle, action, pending, previous, trial["origin"]),
+                    f"{tab}: unexpected polling")
+            require(number(observed["elapsed_ms"]) and last <= observed["elapsed_ms"] <= total,
+                    f"{tab}: inconsistent poll timing")
+            last = observed["elapsed_ms"]
+        elapsed = step["elapsed_ms"]
+        require(number(elapsed) and last <= elapsed <= total, f"{tab}: invalid action time")
+        state = step["state"]
+        errors = state_errors(w, task, cycle, action, state, previous, trial["origin"])
+        require(not errors and step["errors"] == [], f"{tab} {step['op']}: {', '.join(errors)}")
+        if action is not None or not cycle:
+            previous = state
+            if selected and resume is None:
+                resume = elapsed
+        last = elapsed
+    observed = result["timings_ms"]["resume"]
+    require((number(observed) if selected else observed is None) and observed == resume,
+            f"{tab}: resume does not end at first successful action")
+    return state
+
+
+def validate_trial(trial, expected, run, w):
+    require(all(trial[key] == value for key, value in expected.items())
+            and trial["run_id"] == run["run_id"], "mixed series, pair or order")
+    require(trial["status"] == "complete" and not trial.get("error"), "trial did not complete")
+    require(trial["host"] == run["host"], "machine or boot changed")
+    require(re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}", trial["origin"]),
+            "nonlocal fixture origin")
+    app = "chrome" if trial["variant"] == "chrome" else "odin"
+    require(trial["binary_sha256"] == run["binaries"][app], "executable changed")
+    if app == "odin":
+        require(trial["components"] == run["components"], "Odin bundle components changed")
+    validate_info(trial["info"], trial["variant"], run["revision"])
+    require(canonical(trial["info"]) == canonical(trial["after"]), "browser settings changed")
+    require(trial["power_before"] == trial["power_after"]
+            and trial["power_before"]["source"] in {"AC", "battery"}, "power conditions changed")
+    require(trial["focus"] == w.tasks[0]["id"], "wrong initial selection")
+    require(trial["focus_deactivated"] is False or
+            (app == "chrome" and trial["focus_deactivated"] is None),
+            "unverified or deactivated protected initial selection")
+    start, end = trial["interval_start_ns"], trial["interval_end_ns"]
+    require(all(integer(trial[k], 1) for k in ("begin_ns", "end_ns", "interval_start_ns",
+                                               "interval_end_ns", "setup_end_ns")),
+            "missing monotonic clock evidence")
+    require(trial["begin_ns"] < trial["setup_end_ns"] < start < end <= trial["end_ns"]
+            and abs(start - trial["setup_end_ns"] - w.data["settle_ms"] * 1_000_000) <= 10
+            and 0 <= end - start - w.duration_ms * 1_000_000 <= TOLERANCE_MS * 1_000_000,
+            "invalid settle period or sampling window")
+    validate_samples(trial, w)
+    previous = {}
+    planned = [(0, t, None) for t in w.tasks] + list(w.schedule())
+    require(len(trial["results"]) == len(planned), "missing or duplicate task attempts")
+    last_end = 0
+    for result, (cycle, task, offset) in zip(trial["results"], planned, strict=True):
+        tab = task["id"]
+        previous[tab] = validate_result(result, task, cycle, offset, trial, w, previous.get(tab))
+        if cycle:
+            require(result["started_ms"] + 0.000001 >= last_end, "overlapping actions")
+            last_end = result["started_ms"] + result["timings_ms"]["total"]
