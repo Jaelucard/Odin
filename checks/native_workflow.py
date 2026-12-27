@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import time
 
 from bench.__main__ import exclusive
@@ -62,7 +63,14 @@ def exercise(win, refuse):
     require(all(p["mounted"] and p["visible"] for p in split["pages"]), "both panes must be visible")
     require([p["id"] for p in split["pages"] if p["focused"]] == ["t01"], "wrong pane has focus")
     win.value("t01", "draft", "unsaved")
-    win.select("t04")
+    win.frame("t01", workspace=True)
+    win.op("shortcut", id="t01", text="address")
+    snapshot(win, "address-selected", lambda w: w["editingAddress"] and w["address"] == win.origin + "/page/t01")
+    win.op("shortcut", id="t01", text="cancel")
+    snapshot(win, "draft-refocused", lambda w: not w["editingAddress"] and pages(w)["t01"]["focused"])
+    win.op("shortcut", id="t01", text="pane")
+    snapshot(win, "peer-focus", lambda w: w["current"] == "t04" and pages(w)["t04"]["focused"] and
+             w["address"] == win.origin + "/page/t04")
     win.value("t04", "query", "a")
     win.op("resize", width=650, height=560)
     snapshot(win, "collapsed", lambda w: w["split"] and w["current"] == "t04" and
@@ -109,10 +117,29 @@ def exercise(win, refuse):
     snapshot(win, "before-restart")
 
 
-def resumed(win):
+def failed_restart(win):
+    def failed(w):
+        index = pages(w)
+        return (w["current"] == "t24" and index["t24"]["load"] == "Failed" and
+                bool(index["t24"]["failure"]) and index["t21"]["load"] == "Loaded")
+
+    initial = snapshot(win, "restart-503", failed)
+    selected = pages(initial)["t24"]
+    require(selected["url"] == win.origin + "/page/t24", "fallback replaced the saved address")
+    require(pages(initial)["t20"]["load"] == "Unloaded", "failed restart woke a deferred tab")
+    require(len(initial["links"]) == 1, "failed restart changed the library")
+    win.op("restart-retry", id="t24")
+    retry = snapshot(win, "restart-retry-503", lambda w:
+                     failed(w) and pages(w)["t24"]["generation"] == selected["generation"] + 1)
+    require(pages(retry)["t24"]["url"] == selected["url"], "Retry replaced the saved address")
+    return pages(retry)["t24"]["generation"]
+
+
+def resumed(win, last_attempt):
     ws = snapshot(win, "resumed", lambda w: w["current"] == "t24" and
                   all(pages(w)[tab]["load"] == "Loaded" for tab in ("t21", "t24")))
     index = pages(ws)
+    require(index["t24"]["generation"] == last_attempt + 1, "a failed reservation was reused or lost")
     require(set(p["id"] for p in ws["pages"] if p["load"] == "Loaded") == {"t21", "t24"},
             "a deferred tab was loaded on restart")
     require(index["t20"]["load"] == "Unloaded" and index["t20"]["keep"] == "keep_loaded",
@@ -125,6 +152,12 @@ def resumed(win):
     require(sorted(r["id"] for r in inventory) == ["t21", "t24"], "unexpected renderer after restart")
     for tab in ("t24", "t21"):
         win.ready(tab)
+    win.op("shortcut", id="t24", text="overview")
+    snapshot(win, "overview-shown", lambda w: w["switcher"])
+    require(sorted(win.op("inventory"), key=lambda r: r["id"]) == sorted(inventory, key=lambda r: r["id"]),
+            "opening overview woke or replaced a tab")
+    win.op("shortcut", id="t24", text="cancel")
+    snapshot(win, "overview-closed", lambda w: not w["switcher"] and pages(w)["t24"]["focused"])
     win.select("t20", reloaded=True)
     win.ready("t20")
     snapshot(win, "first-activation")
@@ -137,22 +170,30 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     tasks = {task["id"]: task for task in Workload.load(24).tasks}
-    with exclusive(), site() as (origin, refuse), tempfile.TemporaryDirectory(prefix="odin-workflow-") as temp:
+    restart_fault = threading.Event()
+    with (exclusive(), site(restart_fault=restart_fault) as (origin, refuse),
+          tempfile.TemporaryDirectory(prefix="odin-workflow-") as temp):
         args.out.mkdir(parents=True, exist_ok=False)
         with (args.out / "workflow.jsonl").open("x", encoding="utf-8") as stream:
             def record(step, data):
                 print(json.dumps(dict(kind="untimed-workflow", revision=args.revision, step=step, value=data),
                                  allow_nan=False, separators=(",", ":")), file=stream, flush=True)
             try:
-                for resume in (False, True):
-                    with product(args.odin, args.revision, Path(temp), origin, resume, record) as driver:
+                for stage in ("initial", "offline", "recovered"):
+                    if stage == "offline":
+                        restart_fault.set()
+                    else:
+                        restart_fault.clear()
+                    with product(args.odin, args.revision, Path(temp), origin, stage != "initial", record) as driver:
                         win = Window(driver, tasks, origin, record, args.out)
-                        if resume:
-                            resumed(win)
-                        else:
+                        if stage == "initial":
                             exercise(win, refuse)
+                        elif stage == "offline":
+                            last_attempt = failed_restart(win)
+                        else:
+                            resumed(win, last_attempt)
                 record("passed", True)
-                print("PASS live split, protected draft, Visit Later retry, restart and lazy activation")
+                print("PASS live split, shortcuts, protected draft, Visit Later retry, offline restart, overview and lazy activation")
             except Exception as error:
                 record("failure", f"{type(error).__name__}: {error}")
                 raise

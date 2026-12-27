@@ -246,14 +246,29 @@ final class ControlPipe {
                 finish(["attached": view.window === window, "focused": window.firstResponder === view,
                         "width": view.bounds.width, "height": view.bounds.height] as [String: Any])
                 return
-            case "frame":
+            case "frame", "workspace-frame":
                 // Explicit untimed test only. Capture this app's own fixture view,
                 // never the desktop, other windows, or a normal browsing session.
                 guard tab.visible, session.confirms(key, generation: tab.generation, url: tab.url),
-                      let view = engine.surface(for: key), view.window === window,
-                      !view.isHiddenOrHasHiddenAncestor, !view.bounds.isEmpty,
-                      let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+                      let surface = engine.surface(for: key), surface.window === window,
+                      !surface.isHiddenOrHasHiddenAncestor, !surface.bounds.isEmpty
                 else { throw LaunchError("No verified visible fixture") }
+                let view: NSView
+                if r.op == "workspace-frame" {
+                    #if PRODUCT
+                    guard options.mode == .workflow, let shell = host as? ProductWindowController,
+                          shell.state.current?.key == key, shell.state.visible.allSatisfy({ page in
+                              session.confirms(page.key, generation: page.generation, url: page.url)
+                          }) else { throw LaunchError("Only visible, verified workflow fixtures can be captured") }
+                    view = shell.board
+                    #else
+                    throw LaunchError("A product window is required")
+                    #endif
+                } else { view = surface }
+                view.layoutSubtreeIfNeeded()
+                view.displayIfNeeded()
+                guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+                else { throw LaunchError("No fixture image") }
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 guard let png = bitmap.representation(using: .png, properties: [:]),
                       png.count < 2_900_000 else { throw LaunchError("Invalid fixture frame") }

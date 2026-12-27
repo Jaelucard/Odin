@@ -20,7 +20,31 @@ extension ProductWindowController {
             return ["pages": pages, "current": state.current?.key.tab ?? "",
                     "links": state.entries.map { ["id": $0.id.uuidString, "url": $0.url] },
                     "split": state.currentTab?.split ?? false,
+                    "address": address.stringValue, "editingAddress": address.currentEditor() != nil,
+                    "switcher": switcher != nil,
                     "notice": state.notice?.text ?? ""] as [String: Any]
+        case "shortcut":
+            guard let window, let key, state.current?.key == key else { throw LaunchError("Wrong keyboard target") }
+            let chars: String, code: UInt16, flags: NSEvent.ModifierFlags
+            switch text {
+            case "address": (chars, code, flags) = ("l", 37, .command)
+            case "pane": (chars, code, flags) = ("p", 35, [.command, .option])
+            case "overview": (chars, code, flags) = ("o", 31, [.command, .shift])
+            case "cancel": (chars, code, flags) = ("\u{1b}", 53, [])
+            default: throw LaunchError("Unsupported fixture shortcut")
+            }
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)
+            else { throw LaunchError("No fixture key event") }
+            if flags.isEmpty { window.sendEvent(event) }
+            else if !window.performKeyEquivalent(with: event) { throw LaunchError("Shortcut was not handled") }
+            return state.current?.key.tab ?? ""
+        case "restart-retry":
+            guard let page = state.current, page.key == key, page.needsRestore, page.load == .failed else {
+                throw LaunchError("No failed restart for this tab")
+            }
+            state.retry(page)
         case "split":
             guard let key, state.locate(key) != nil else { throw LaunchError("Missing peer") }
             state.split(with: key)

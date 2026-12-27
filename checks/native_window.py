@@ -17,14 +17,15 @@ from workload.server import FixtureServer, Handler
 
 
 @contextmanager
-def site():
+def site(*, restart_fault=None):
     # Deliberate failure injection only in this functional suite. Frozen workload
     # content, fixture server and benchmark sessions remain unchanged.
     refuse = threading.Event()
 
     class Fault(Handler):
         def do_GET(self):
-            if refuse.is_set() and self.path == "/page/t19":
+            if ((refuse.is_set() and self.path == "/page/t19") or
+                    (restart_fault is not None and restart_fault.is_set() and self.path == "/page/t24")):
                 self.reply(b"<!doctype html><title>Unavailable</title><p>Offline</p>",
                            "text/html; charset=utf-8", 503)
             else:
@@ -107,15 +108,16 @@ class Window:
         self.record("input", state)
         return state
 
-    def frame(self, tab):
-        image = until(lambda: self.op("frame", id=tab), lambda v: v["ink"] > 20,
+    def frame(self, tab, *, workspace=False):
+        operation = "workspace-frame" if workspace else "frame"
+        image = until(lambda: self.op(operation, id=tab), lambda v: v["ink"] > 20,
                       "expected foreground ink in AppKit frame")
         png = base64.b64decode(image.pop("png"), validate=True)
         require(png.startswith(b"\x89PNG\r\n\x1a\n"), "missing PNG")
-        path = self.out / (tab + ".png")
+        path = self.out / (("workspace-" if workspace else "") + tab + ".png")
         with path.open("xb") as output:
             output.write(png)
-        self.record("frame", dict(id=tab, sha256=sha256(png).hexdigest(), **image))
+        self.record(operation, dict(id=tab, sha256=sha256(png).hexdigest(), **image))
 
     def input(self):
         a = self.open("t01")

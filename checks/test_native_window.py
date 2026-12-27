@@ -1,5 +1,6 @@
 """Portable checks on the real failure-injection server, with no web browser."""
 from http.client import HTTPConnection
+import threading
 import unittest
 from urllib.parse import urlsplit
 
@@ -8,6 +9,18 @@ from .native_window import site
 
 
 class WindowFixture(unittest.TestCase):
+    def test_restart_injection_is_independent_of_the_visit_later_fault(self):
+        restart_fault = threading.Event()
+        with site(restart_fault=restart_fault) as (origin, archive_fault):
+            restart_fault.set()
+            self.assertEqual(self.get(origin, "/page/t24")[0], 503)
+            self.assertEqual(self.get(origin, "/page/t19")[0], 200)
+            self.assertEqual(self.get(origin, "/page/t21")[0], 200)
+            archive_fault.set()
+            restart_fault.clear()
+            self.assertEqual(self.get(origin, "/page/t19")[0], 503)
+            self.assertEqual(self.get(origin, "/page/t24")[0], 200)
+
     def get(self, origin, path):
         with self.subTest(path=path):
             client = HTTPConnection(urlsplit(origin).netloc, timeout=5)
