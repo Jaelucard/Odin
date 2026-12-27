@@ -1,0 +1,4 @@
+atomic PASS
+file PASS
+directory-open Error Domain=NSCocoaErrorDomain Code=4 "The file “out” doesn’t exist." UserInfo={NSFilePath=/Users/eaj/.t3/projects/odin/native-test/snapshots/29ddebee3683da4f18deef4d51bd79e211de1e12/out, NSUnderlyingError=0x110b995b0 {Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory"}}
+POSIX directory fsync 0 0
