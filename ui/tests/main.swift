@@ -216,6 +216,21 @@ private func librarySafety() throws {
     expect(!live.receive(PageEvent(command: foreign, outcome: .succeeded, url: firstURL)), "Wrong profile cannot consume")
     live.receive(PageEvent(command: success, outcome: .succeeded, url: firstURL))
     expect(store.disk.isEmpty && live.entries.isEmpty && !live.sidebar, "Consume exactly once after confirmation")
+    let removed = session()
+    removed.confirmReopen = { _, _, _ in false }
+    expect(removed.saveLink(firstURL), "Save a link for an unconfirmed reopen")
+    let removedID = removed.entries[0].id
+    removed.reopen(removedID)
+    let initialAttempt = navigation(removed, .open)
+    removed.receive(PageEvent(command: initialAttempt, outcome: .succeeded, url: firstURL))
+    let edited = removed.current!
+    expect(edited.failure != nil && edited.load == .ready, "Unconfirmed live page has a retry notice")
+    removed.removeEntry(removedID)
+    expect(edited.savedID == nil && edited.failure == nil && removed.notice == nil, "Removing a link clears stale Retry")
+    removed.retry(edited)
+    expect(edited.generation == initialAttempt.generation &&
+           !removed.flushCommands().contains { [.navigate, .open, .reload].contains($0.kind) },
+           "A delayed Retry cannot replace a ready page once its entry is gone")
     let model = session()
     expect(model.saveLink(secondURL), "Add unopened URL")
     expect(model.flushCommands().isEmpty, "Save link does not navigate")

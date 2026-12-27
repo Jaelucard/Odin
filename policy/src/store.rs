@@ -410,22 +410,28 @@ impl Store {
     /// A user selected a deferred session shell. Start just that page and
     /// atomically checkpoint the selection and its new generation.
     pub fn activate(&mut self, key: &PageKey) -> Result<PageCommand, Error> {
+        self.activate_at(key, self.next_generation(key)?)
+    }
+
+    /// Reserve a specific UI attempt before dispatch. A failed disk write can
+    /// leave gaps in the UI sequence. Never reissue an older generation.
+    pub fn activate_at(&mut self, key: &PageKey, generation: u64) -> Result<PageCommand, Error> {
         self.check(key)?;
-        self.start_session_pages(Some(key))?
+        self.start_session_pages(Some((key, generation)))?
             .pop()
             .ok_or(Error::Missing)
     }
 
     fn start_session_pages(
         &mut self,
-        activation: Option<&PageKey>,
+        activation: Option<(&PageKey, u64)>,
     ) -> Result<Vec<PageCommand>, Error> {
         let mut next = self.state.clone();
         let mut starts = vec![];
         for page in &mut next.session.pages {
             let record = &mut page.record;
             let wanted = match activation {
-                Some(key) => key == &record.key,
+                Some((key, _)) => key == &record.key,
                 None => {
                     self.state.session.selected.as_ref() == Some(&record.key)
                         || self.state.session.rules.resolve(&record.url, page.keep)
@@ -441,13 +447,18 @@ impl Store {
                 }
                 continue;
             }
-            record.generation = self.next_generation(&record.key)?;
+            let next_generation = self.next_generation(&record.key)?;
+            record.generation = match activation {
+                Some((_, requested)) if requested < next_generation => return Err(Error::Stale),
+                Some((_, requested)) => requested,
+                None => next_generation,
+            };
             next.generations
                 .insert(record.key.tab.clone(), record.generation);
             starts.push(record.restore(&record.key, record.generation));
         }
         if !starts.is_empty() {
-            if let Some(key) = activation {
+            if let Some((key, _)) = activation {
                 next.session.selected = Some(key.clone());
                 self.cancel(key);
             }

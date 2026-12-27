@@ -10,6 +10,23 @@ fn session_for(id: usize) -> Session {
 }
 
 #[test]
+fn each_session_retry_reserves_its_own_generation_before_dispatch() {
+    let scratch = Scratch::new();
+    let mut store = scratch.store();
+    store.save_session(session_for(1)).unwrap();
+    assert_eq!(store.restart().unwrap()[0].generation, 2);
+    assert!(matches!(store.activate_at(&key(1), 2), Err(Error::Stale)));
+    let command = store.activate_at(&key(1), 4).unwrap();
+    assert_eq!(command.generation, 4);
+    drop(store);
+    let mut reopened = scratch.store();
+    assert!(matches!(reopened.activate_at(&key(1), 3), Err(Error::Stale)));
+    let next = reopened.restart().unwrap();
+    assert_eq!(next[0].generation, 5);
+    assert_eq!(next[0].url, command.url);
+}
+
+#[test]
 fn process_exit_after_dispatch_leaves_a_retryable_record_and_releases_the_lock() {
     const CHILD: &str = "ODIN_SYNTHETIC_CRASH_FIXTURE";
     if let Some(directory) = std::env::var_os(CHILD) {

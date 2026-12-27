@@ -1,5 +1,18 @@
 // Swift product state, real on-disk policy and library, deterministic page replies.
 import Foundation
+#if canImport(AppKit)
+import AppKit
+#endif
+
+@MainActor
+private final class PendingRenderer: BrowserEngine {
+    var onEvent: ((PageEvent) -> Void)?
+    var sent: [PageCommand] = []
+    #if canImport(AppKit)
+    func surface(for key: PageKey) -> NSView? { nil }
+    #endif
+    func send(_ command: PageCommand) { sent.append(command) }
+}
 
 @main
 private enum RestoredWindow {
@@ -76,5 +89,52 @@ private enum RestoredWindow {
         let remaining = try library.load()
         precondition(remaining.isEmpty && state.current?.load == .ready)
         print("PASS verified reopen in a fresh tab consumes only its temporary library record")
+        second.stop()
+        try interruption(root.appendingPathComponent("interruption"), origin: origin)
+    }
+
+    @MainActor static func interruption(_ root: URL, origin: String) throws {
+        let key = PageKey(profile: "test", tab: "t24")
+        let original = origin + "/page/t24"
+        let setup = try DiskRecovery(root: root, enabled: false)
+        var tab = PolicyTab(key: key, generation: 1, url: original, title: "Saved")
+        tab.navigation = "get"
+        try setup.checkpoint([tab], selected: key)
+        setup.stop()
+        for generation: UInt64 in [2, 3, 4, 6] {
+            let disk = try DiskRecovery(root: root, enabled: false)
+            defer { disk.stop() }
+            let browser = ProductSession(simulated: false, libraryStore: nil)
+            let live = LiveSession(state: browser, disk: disk, origin: origin) { _, _, _ in false }
+            let renderer = PendingRenderer()
+            let managed = ManagedEngine(engine: renderer, recovery: disk, automatic: false) { _, _, _ in }
+            managed.onEvent = { _ = browser.receive($0) }
+            managed.authorizeRestart = { try live.authorize($0) }
+            try live.resume()
+            let page = browser.current!
+            for command in browser.flushCommands() { managed.send(command) }
+            guard let attempt = renderer.sent.first(where: { $0.kind == .restore }) else {
+                preconditionFailure("a failed or interrupted GET must still be recoverable")
+            }
+            precondition(attempt.generation == generation && attempt.url == original && page.title == "Saved")
+            if generation == 2 {
+                renderer.onEvent?(PageEvent(command: attempt, outcome: .updated,
+                                            url: origin + "/page/interstitial", title: "Redirect"))
+                precondition(page.url != original)
+                try live.checkpoint()
+            } else if generation == 3 || generation == 4 {
+                renderer.onEvent?(PageEvent(command: attempt, outcome: .failed, detail: "Offline"))
+                precondition(page.load == .failed)
+                if generation == 3 { live.finish() }
+                else {
+                    browser.retry(page)
+                    for command in browser.flushCommands() { managed.send(command) }
+                    let retry = renderer.sent.last(where: { $0.kind == .restore })
+                    precondition(retry?.generation == 5 && retry?.url == original)
+                    // Interrupt before any subsequent session checkpoint.
+                }
+            }
+        }
+        print("PASS preserve original GET through redirect, offline quit and interruption after retry dispatch")
     }
 }

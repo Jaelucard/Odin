@@ -81,8 +81,10 @@ final class DiskRecovery: RecoveryPort {
         return try JSONDecoder().decode(RestartPlan.self, from: JSONSerialization.data(withJSONObject: reply))
     }
 
-    func activate(_ key: PageKey) throws -> PageCommand {
-        let reply = try Self.call(["op": "activate", "key": encode(key)])
+    func activate(_ key: PageKey, generation: UInt64? = nil) throws -> PageCommand {
+        var request: [String: Any] = ["op": "activate", "key": try encode(key)]
+        if let generation { request["generation"] = generation }
+        let reply = try Self.call(request)
         return try JSONDecoder().decode(PageCommand.self, from: JSONSerialization.data(withJSONObject: reply))
     }
 

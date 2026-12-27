@@ -113,21 +113,23 @@ final class ManagedEngine: BrowserEngine {
                 return
             }
             if restoring.remove(key) != nil { recovery?.cancel(key) }
-            if c.kind == .restore && tab.generation == 0 {
-                do { try authorizeRestart?(c) }
-                catch { reject(c, error.localizedDescription); return }
-            }
             if let isolated, let url = c.url,
                let task = isolated.tasks.first(where: { url == isolated.origin + $0.page }) {
                 known[key] = task
                 intended[key] = url
             }
-            if c.kind == .restore && savedReleases.contains(key) {
+            if c.kind == .restore {
                 do {
-                    guard try recovery?.authorize(c) == true else { throw LaunchError("Restore mismatch") }
-                    restoring.insert(key)
+                    if savedReleases.contains(key) {
+                        guard try recovery?.authorize(c) == true else { throw LaunchError("Restore mismatch") }
+                        restoring.insert(key)
+                    } else {
+                        guard let authorizeRestart else { throw LaunchError("Missing session reservation") }
+                        try authorizeRestart(c)
+                    }
                 } catch {
                     recovery?.cancel(key)
+                    guard tab.generation != 0 else { reject(c, error.localizedDescription); return }
                     retainedGeneration[key] = retainedGeneration[key] ?? tab.generation
                     tab.generation = c.generation
                     tab.load = "failed"

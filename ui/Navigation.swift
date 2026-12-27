@@ -103,7 +103,7 @@ extension ProductSession {
         page.failure = nil
         if let url = url {
             page.url = url
-            if page.savedID == nil { page.title = page.host }
+            if page.savedID == nil && kind != .restore { page.title = page.host }
         }
         let command = PageCommand(kind: kind, key: page.key, generation: page.generation, url: url)
         page.pending = command
@@ -120,6 +120,9 @@ extension ProductSession {
             openSaved(item, replacingAttempt: page)
             return
         }
+        // A delayed Retry action must not reload a live document after its
+        // saved link was removed, even if a different link now has that URL.
+        guard page.load != .ready else { return }
         guard page.protections.isEmpty else {
             inform("Retry paused to protect work in this tab.")
             return

@@ -187,7 +187,11 @@ extension ProductSession {
     func removeEntry(_ id: UUID) {
         guard entries.contains(where: { $0.id == id }) else { return }
         if persist(records.filter { $0.id != id }) {
-            for page in profilePages where page.savedID == id { page.savedID = nil }
+            for page in profilePages where page.savedID == id {
+                page.savedID = nil
+                if page.load == .ready { page.failure = nil }
+                if case .retry(let key) = notice?.action, key == page.key { notice = nil }
+            }
         }
     }
 

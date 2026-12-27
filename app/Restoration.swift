@@ -11,7 +11,10 @@ final class LiveSession {
     private let canReplay: CanReplay
     private let origin: String?
     private var starts = [PageKey: PageCommand]()
-    private var deferred = Set<PageKey>()
+    // Keep the confirmed GET and its original title throughout an interrupted
+    // or failed restore. A redirect in progress must never become a restart URL.
+    private var originals = [PageKey: RestartPlan.Page.Record]()
+    private var dispatched = [PageKey: UInt64]()
     private var change: DispatchWorkItem?
     private var closing = false
 
@@ -60,11 +63,11 @@ final class LiveSession {
             if saved.pinned { state.currentTab?.pin = .project }
             page.restoreURL = record.url
             page.needsRestore = true
+            if saved.navigation == "get" { originals[record.key] = record }
             if starts[record.key] != nil {
                 page.generation -= 1
                 state.navigate(page, kind: .restore, to: record.url)
             } else if saved.navigation == "get" {
-                deferred.insert(record.key)
                 page.load = .unloaded
             } else {
                 // Offer the address only. This path cannot replay a form, even on Retry.
@@ -78,27 +81,32 @@ final class LiveSession {
 
     func authorize(_ command: PageCommand) throws {
         guard command.kind == .restore, let page = state.locate(command.key)?.page,
-              page.restoreURL == command.url, page.generation == command.generation,
-              starts[command.key] != nil || deferred.contains(command.key) else {
+              page.needsRestore, page.restoreURL == command.url, page.generation == command.generation,
+              let original = originals[command.key], original.url == command.url,
+              command.generation > (dispatched[command.key] ?? 0) else {
             throw LaunchError("No repeatable session address")
         }
-        let expected = try starts[command.key] ?? disk.activate(command.key)
+        let expected = try starts[command.key] ?? disk.activate(command.key, generation: command.generation)
         guard expected.key == command.key, expected.kind == .restore,
               expected.generation == command.generation, expected.url == command.url else {
             throw LaunchError("The saved session changed")
         }
         starts[command.key] = nil
-        deferred.remove(command.key)
+        dispatched[command.key] = command.generation
     }
 
     func checkpoint() throws {
         guard !state.isPrivate, !state.benchmark, state.profile == "test" else { return }
         var metadata = [PolicyTab]()
         for page in state.profilePages where page.generation > 0 && page.screen == .web {
-            guard ProductAddress.web(page.url) == page.url else { continue }
-            let replay = deferred.contains(page.key) || starts[page.key] != nil ||
-                (page.load == .ready && page.protections.isEmpty && canReplay(page.key, page.generation, page.url))
-            var tab = PolicyTab(key: page.key, generation: page.generation, url: page.url, title: page.title)
+            let original = page.needsRestore ? originals[page.key] : nil
+            let pending = original.flatMap { $0.url == page.restoreURL ? $0 : nil }
+            let address = pending?.url ?? page.url
+            guard ProductAddress.web(address) == address else { continue }
+            let replay = pending != nil ||
+                (page.load == .ready && page.protections.isEmpty && canReplay(page.key, page.generation, address))
+            var tab = PolicyTab(key: page.key, generation: page.generation,
+                                url: address, title: pending?.title ?? page.title)
             tab.navigation = replay ? "get" : "unknown"
             tab.keep = page.keep == .running ? "keepRunning" : (page.keep == .loaded ? "keepLoaded" : "automatic")
             tab.pinned = state.locate(page.key)?.tab.pin != ProductPin.none
