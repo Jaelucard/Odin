@@ -1,23 +1,79 @@
 # Compatibility and baseline status
 
-On 27 December 2026 UTC, Jae ran Google Chrome 159.0.8154.60 headless on Windows
-in new disposable profiles. All four local sessions passed. Seven of eight public
-cases passed the final checks. The W3C accordion failed the load deadline. Servo
-and macOS observations are pending.
+On 27 December 2026 UTC, the Apple Silicon release `8056c92` completed all
+four functional session sizes and seven of eight public checks. The primary
+24-tab runs used a single signed media build with two window choices.
+The [measurement report](../bench/REPORT.md) covers the separate RAM target.
 
 ## Local workload 1, fixture revision 2
 
 Use local commit `8329cbb36b4742a279ec53cc7bfba0033baf68d5` for the frozen inputs.
-The [driver contract](README.md) lists the exact input digest. The following counts
+The [driver contract](README.md) lists the exact input digest. The Windows counts
 come from [619 raw rows](evidence/jae-chrome.jsonl) with Python 3.12.13. Each
 return column counts complete tasks. Actions include setup and both returns.
 
-| Tabs | Setup | Return 1 | Return 2 | Verified actions | Fresh dormant GETs | Servo on macOS |
-| ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 1 | 1/1 | 1/1 | 1/1 | 5 | 0 | Pending |
-| 8 | 8/8 | 8/8 | 8/8 | 35 | 0 | Pending |
-| 24 | 24/24 | 24/24 | 24/24 | 107 | 12 | Pending |
-| 38 | 38/38 | 38/38 | 38/38 | 171 | 40 | Pending |
+### MacBook Pro, Apple Silicon
+
+Each record covers one complete task at setup or in one of two return cycles.
+The first table uses `8056c92`. These runs have no RAM samples.
+
+| Tabs | Odin minimal, policy off | Odin full, policy on | Chrome 159.0.8154.113, first disposable run |
+| ---: | --- | --- | --- |
+| 1 | [3/3](../evidence/mac/8056c92/off03-1.json) | No run | [3/3](../evidence/mac/8056c92/chrome03-1.json) |
+| 8 | [24/24](../evidence/mac/8056c92/off03-8.json) | No run | [Stopped at t06, cycle 1](../evidence/mac/8056c92/chrome03-8.json) |
+| 24 | [72/72](../evidence/mac/8056c92/off03-24.json) | [72/72](../evidence/mac/8056c92/on03-24.json) | [Stopped at t06, cycle 1](../evidence/mac/8056c92/chrome03-24.json) |
+| 38 | No run | [114/114](../evidence/mac/8056c92/full03-38.json) | No run |
+
+The minimal window recorded zero deactivations at 24 tabs. The full window
+restored one dormant tab, t23, on the first return and ended with all 24 ready.
+The 38-tab run recorded zero deactivations. No Odin run above reported a
+protected-state failure. In the two failed Chrome cases the timer advanced
+but still reported a visible document and zero hidden progress. The later
+tasks were never attempted. The driver left the expected hidden state intact.
+
+Subsequent [ordinary](../evidence/mac/90dd1b2/visibility-a.json) and
+[Balanced](../evidence/mac/90dd1b2/visibility-b.json) probes each observed one
+Chrome window. All eight pages reported visible even after focus changed.
+Only the selected page had focus. The Mac was later confirmed locked. Repeat
+on the unlocked Mac before drawing a conclusion about the browser.
+
+| Later Mac build | Minimal off, 24 | Full on, 24 | Full on, 38 | Deactivated returns |
+| --- | --- | --- | --- | ---: |
+| `2b205c4` | [72/72](../evidence/mac/2b205c4/off05-24.json) | [72/72](../evidence/mac/2b205c4/on05-24.json) | [114/114](../evidence/mac/2b205c4/full05-38.json) | 0 |
+| `16be0dc` | No run | [72/72](../evidence/mac/16be0dc/on06-24.json) | No run | 0 |
+
+The [three-launch workflow](../evidence/mac/16be0dc/work06.jsonl) verified
+both split-pane focus directions, typed text, shortcut handling, an archived
+link, two HTTP 503 failures across restart, a successful later restart and
+deferred page activation. The [window capture](../evidence/mac/16be0dc/split06.png)
+shows both live pages and the focused title first. The latest app revision
+changes title ordering and diagnostics. The public sample below was run on
+the earlier build and is identified separately.
+
+The earlier [Odin eight-tab failure](../evidence/mac/29ddebe/minsmoke8.json)
+rejected a script result when the current document changed its own URL.
+Separating document identity from URL verification fixed both t02 cycles.
+The [full window](../evidence/mac/8056c92/full03.jsonl) and
+[minimal window](../evidence/mac/8056c92/min03.jsonl) passed input, resize,
+scrolling, history and three continuing background tasks. The
+[full-window recovery control](../evidence/mac/8056c92/rec03.jsonl)
+retained a draft through a failed HTTP 503 restore and a verified retry.
+The [live product workflow](../evidence/mac/8056c92/work03.jsonl)
+exercised split focus, Visit Later, restart and lazy activation.
+
+### Jae, Windows and isolated Linux development checks
+
+The following setup, return, action and forced GET counts are for Chrome
+159.0.8154.60 headless on Windows. The separate
+[Linux Servo runs](../evidence/jae/servo/8056c92-sessions/adapter.jsonl)
+used the C interface, GStreamer backend and P4 functional runner without AppKit.
+
+| Tabs | Setup | Return 1 | Return 2 | Verified actions | Fresh dormant GETs | Linux Servo records |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1/1 | 1/1 | 1/1 | 5 | 0 | 3/3 |
+| 8 | 8/8 | 8/8 | 8/8 | 35 | 0 | 24/24 |
+| 24 | 24/24 | 24/24 | 24/24 | 107 | 12 | 72/72 |
+| 38 | 38/38 | 38/38 | 38/38 | 171 | 40 | 114/114 |
 
 Chrome exercised 318 action observations, 13 additional controls and 134
 [viewport checks](evidence/jae-layout.jsonl). Hidden timer, player and transfer
@@ -35,15 +91,11 @@ the four documented JS expressions passed in Chrome. A raw DevTools Enter
 down/up pair failed to open t14. The [event trace](evidence/jae-keyboard.jsonl)
 shows it emitted no keypress or click. Sending Enter with the carriage return
 or using Space activated the control in both directions. This explains the
-test input issue on Jae. Native input routing still needs its own check.
+test input issue on Jae. The Mac window checks above tested native input routing independently.
 
-The dormant probe explicitly navigated each target away and back via a fresh GET.
-Native restoration, automatic unloading, actual memory release and Chrome Memory
-Saver behavior remain unverified. No RAM, latency or battery estimates come from
-these runs. **The timed baseline is pending P4's paired Mac trials.** Use P4's
-single collector, the exact same fixture digest and all task outcomes. A missing
-task or lost protected state invalidates the comparison. Report the 38-tab
-stress case separately.
+The Windows dormant probe explicitly navigated each target away and back
+via a fresh GET. It cannot establish memory reclamation or Chrome Memory Saver
+behaviour. No RAM, latency or battery estimates come from these runs.
 
 ## Public no-login set
 
@@ -55,16 +107,28 @@ Timeout or an unexpected destination fails. These live pages can change. Keep
 their results outside the frozen workload and report failures even if a later
 attempt works.
 
-| Site and check | Jae v1 | Jae v2 | Jae v3 | Servo on macOS |
-| --- | --- | --- | --- | --- |
-| [Example Domain](https://example.com/) title, SVG and information link | Heading failed | Pass | Pass | Pending |
-| [Python tutorial](https://docs.python.org/3/tutorial/index.html) heading and link focus | Pass | Pass | Pass | Pending |
-| [HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html) scroll to GET | Pass | Pass | Pass | Pending |
-| [Wikipedia HTTP](https://en.wikipedia.org/wiki/HTTP) article and linked citation | Pass | Pass | Pass | Pending |
-| [IANA status codes](https://www.iana.org/assignments/http-status-codes) table entries | Redirect failed | Pass | Pass | Pending |
-| [MDN details](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details) code sample and scroll | Scroll failed | Sample failed | Pass | Pending |
-| [W3C accordion](https://www.w3.org/WAI/ARIA/apg/patterns/accordion/examples/accordion/) toggle and panel | Timeout | Timeout | Timeout | Pending |
-| [W3C tabs](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/examples/tabs-automatic/) selection and visible panel | Pass | Pass | Pass | Pending |
+The first three columns use Windows Chrome. Both Servo columns use the same
+v3 probes in separate processes via the native library. See the
+[Mac evidence](../evidence/mac/8056c92/public03.jsonl) and
+[Linux evidence](../evidence/jae/servo/a2c133d-public/adapter.jsonl).
+
+| Site and check | Chrome v1 | Chrome v2 | Chrome v3 | Linux Servo | Mac Servo |
+| --- | --- | --- | --- | --- | --- |
+| [Example Domain](https://example.com/) title, SVG and information link | Heading failed | Pass | Pass | Pass | Pass |
+| [Python tutorial](https://docs.python.org/3/tutorial/index.html) heading and link focus | Pass | Pass | Pass | Pass | Pass |
+| [HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html) scroll to GET | Pass | Pass | Pass | Pass | Pass |
+| [Wikipedia HTTP](https://en.wikipedia.org/wiki/HTTP) article and linked citation | Pass | Pass | Pass | Pass | Pass |
+| [IANA status codes](https://www.iana.org/assignments/http-status-codes) table entries | Redirect failed | Pass | Pass | Pass | Pass |
+| [MDN details](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details) code sample and scroll | Scroll failed | Sample failed | Pass | One exception | One exception |
+| [W3C accordion](https://www.w3.org/WAI/ARIA/apg/patterns/accordion/examples/accordion/) toggle and panel | Timeout | Timeout | Timeout | Timeout | Pass |
+| [W3C tabs](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/examples/tabs-automatic/) selection and visible panel | Pass | Pass | Pass | Pass | Pass |
+
+MDN returned HTTP 200 and the expected destination, heading, sample and scroll
+results on both Servo hosts. Each view also reported one exception, so the
+case failed. Only counts were retained. The underlying cause is unknown.
+The [earlier Linux run](../evidence/jae/servo/254a566-public/adapter.jsonl)
+also failed Wikipedia and W3C tabs when Servo reported completion before
+the DOM was ready. The later build waits for the same document to complete.
 
 **Why the probes changed.** The [first run](evidence/jae-public.jsonl) used
 [these expressions](evidence/public-v1.json). The Example page returned a title

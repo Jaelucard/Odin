@@ -1,0 +1,127 @@
+# Working memory and return times
+
+**No valid comparison yet.** On 27 December 2026 UTC, the MacBook Pro was
+unable to provide a controlled comparison window. There are zero timed pairs.
+Savings, trial medians, ranges and the number of standby returns within 250 ms
+are unmeasured. The 25% target is undecided. Neither profiling iteration has
+been used.
+
+## What stopped collection
+
+| Check on the same M2 Pro | Result |
+| --- | --- |
+| [First collector probe](../evidence/mac/dde64ad/probe01.txt) | Darwin reported elevated memory pressure. |
+| [Chrome, one tab](../evidence/mac/8056c92/chrome03-1.json) | Functional setup and two returns passed in a disposable profile. |
+| [Chrome, eight tabs](../evidence/mac/8056c92/chrome03-8.json) and [24 tabs](../evidence/mac/8056c92/chrome03-24.json) | The timer task t06 reported visible with zero hidden progress on the first return. Both runs are invalid. |
+| [Fresh Chrome diagnostic](../evidence/mac/90dd1b2/visibility-a.json) and [Balanced diagnostic](../evidence/mac/90dd1b2/visibility-b.json) | Each saw all eight documents visible in one normal window, even after settling. Only the selected document had focus. The second verified Memory Saver state 2, aggressiveness 1. No visibility override was used. |
+| [Foreground check](../evidence/mac/2b205c4/smoke05-blocked.txt) | macOS reported the screen locked. The app remained inactive. Whether the lock explains the Chrome observations is unknown. |
+| [Latest collector check](../evidence/mac/f926b76/collector-01.txt) | All 11 native tests passed, including one actual footprint read on two owned Python processes. The session was locked. The separate preflight exited 2 because an existing Chrome process was present. |
+
+The foreground test, diagnostic and preflight have different acceptance criteria.
+The two Python processes validate the accounting interface only. The
+[Windows headless check](../evidence/jae/90dd1b2/visibility.json) saw the correct
+visibility transitions. Windows and Linux results stay outside the Mac series.
+No unrelated apps were closed to obtain a quiet machine.
+
+## Browser evidence
+
+- The [first minimal release](../STATUS.md) is retained at `954f766`. It lacks
+  the native media path and later inventory checks, so it cannot establish a
+  valid historical baseline for this workload. The reproducible comparison
+  baseline uses the media-enabled app in minimal mode with policy off.
+- At `8056c92`, [minimal off](../evidence/mac/8056c92/off03-24.json) and
+  [full on](../evidence/mac/8056c92/on03-24.json) completed 72 attempts each.
+  One dormant page, t23, returned from deactivation on the first cycle in the
+  full run. The [38-tab case](../evidence/mac/8056c92/full03-38.json) completed
+  114 attempts without a deactivated return.
+- At `2b205c4`, [minimal off](../evidence/mac/2b205c4/off05-24.json),
+  [full on](../evidence/mac/2b205c4/on05-24.json) and
+  [38 full on](../evidence/mac/2b205c4/full05-38.json) completed all attempts.
+  The [signed build at `16be0dc`](../evidence/mac/16be0dc/build06.txt)
+  passed [72/72 with 24 tabs](../evidence/mac/16be0dc/on06-24.json) in full
+  mode with policy enabled. These later runs observed no deactivated returns.
+  None of these successful runs reported protected state loss.
+- These functional records deliberately omit timings and process samples.
+  Releasing a view does not establish how many bytes Servo reclaimed. Automatic
+  release responds to actual pressure signals. A quiet run may have no releases.
+
+## Exact next run
+
+Use the same test-only Mac after its owner has unlocked the session and
+finished with Chrome. Leave other apps alone. Wait for normal memory pressure,
+a stable power source and an unobscured 1280 × 800 point window. Stop project
+builds, stress and other UI automation on this Mac during collection. Use the
+verified collector snapshot at `f926b76` with the signed browser at `16be0dc`.
+The UI and both libraries in that bundle are used for all Odin variants.
+
+```sh
+set -eu
+ROOT=/Users/eaj/.t3/projects/odin/native-test
+REV=16be0dcefc1b464b537623483a501e2496d64f34
+RUNNER=f926b767813bc074f555fccfff63cc6b46511178
+ODIN="$ROOT/snapshots/$REV/out/$REV/full-media/Odin.app/Contents/MacOS/Odin"
+cd "$ROOT/snapshots/$RUNNER"
+test "$(cat REVISION)" = "$RUNNER"
+test "$("$ODIN" --version)" = "$REV"
+codesign --verify --deep --strict "$ROOT/snapshots/$REV/out/$REV/full-media/Odin.app"
+mkdir -p "out/$RUNNER"
+OUT=$(mktemp -d "$PWD/out/$RUNNER/series.XXXXXX")
+printf '%s\n' "$OUT"
+python3.12 -m bench probe >"$OUT/probe.txt" 2>&1 || { cat "$OUT/probe.txt"; exit 2; }
+python3.12 -m checks.chrome_visibility --balanced --out "$OUT/visibility"
+python3.12 -m bench smoke --browser chrome --tabs 8 --out "$OUT/chrome-8"
+python3.12 -m bench smoke --browser chrome --tabs 24 --out "$OUT/chrome-24"
+for config in minimal-off minimal-on full-on; do
+  python3.12 -m bench smoke --browser odin --odin "$ODIN" --revision "$REV" \
+    --window "${config%-*}" --policy "${config#*-}" --tabs 24 --out "$OUT/$config-24"
+done
+```
+
+If any command fails, preserve the entire folder and return the failure to Jae.
+In particular, stop if any hidden page reports visible, any task is missing, or
+any protected page changes unexpectedly. Recheck the quiet conditions before
+the next commands. The operator must be able to confirm them.
+
+```sh
+for suite in baseline policy ui final; do
+  python3.12 -m bench run --suite "$suite" --odin "$ODIN" --revision "$REV" \
+    --quiet-confirmed --out "$OUT/$suite" || break
+  python3.12 -m bench report "$OUT/$suite" || break
+done
+```
+
+Run stress separately only when the previous results have been examined and
+pressure is normal. The stress comparison cannot replace the 24-tab series.
+
+```sh
+python3.12 -m bench smoke --browser chrome --tabs 38 --out "$OUT/chrome-38"
+python3.12 -m bench smoke --browser odin --odin "$ODIN" --revision "$REV" \
+  --window full --policy on --tabs 38 --out "$OUT/full-on-38"
+python3.12 -m bench run --suite stress --odin "$ODIN" --revision "$REV" \
+  --quiet-confirmed --out "$OUT/stress"
+python3.12 -m bench report "$OUT/stress"
+```
+
+Keep every `run.json`, `trial-NN.json` and report for private, checksum-verified
+return to Jae. Replay from the raw files on Jae with `python -m bench report
+<series-directory>`. Never select only successful trials from different series.
+
+## Decision rule
+
+The [protocol](README.md) uses one fresh browser at a time. Two pairs each
+compare the baseline, policy switch and product window. Five final pairs
+alternate order between Chrome Balanced and Odin full on. Count all helpers
+and sum Darwin `ri_phys_footprint` once per PID, retaining the kernel’s
+shared-page accounting. Record 384 samples at 250 ms intervals over both
+working cycles, including returns. The 38-tab run uses 608 samples separately.
+
+Require all 24 tasks and zero protected loss. Take each trial’s median and
+then each browser’s median across the five trials. Report the individual pairs,
+ranges, timeouts and `100 × (1 − Odin / Chrome)`. A relative spread over 10%
+or paired savings spread over 10 percentage points is inconclusive. Only a
+valid, stable result of at least 25% meets the RAM target. No speculative tuning
+is justified before measurement.
+
+Return latency runs from selecting the original tab to its first successful
+page action, including reload. Count 10 standby pages × 2 cycles × 5 trials
+for each browser. The proposed 95 of 100 within 250 ms is still open.

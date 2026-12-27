@@ -37,8 +37,22 @@ cargo test --locked --offline --doc
 cargo doc --locked --offline --no-deps
 ```
 
-## Native checks still required
+## Integrated evidence
 
-No Servo view, macOS pressure signal, native disk barrier, hardware power cut or RAM measurement was exercised. Profile separation here covers recovery files only. The shared interface has no suspend command. Neither hiding a page nor a successful simulated release demonstrates reduced engine activity or footprint.
+The preceding results describe the isolated P3 worktree. The combined
+[Jae run](../evidence/jae/2b205c4/windows.txt) uses the root lockfile.
+The [native recovery checks](../evidence/mac/2b205c4/recovery05.txt) and
+[restart checks](../evidence/mac/2b205c4/disk05.txt) ran with the real
+macOS recovery library and controlled renderer events. The
+[full](../evidence/mac/2b205c4/rec05.jsonl) and
+[minimal](../evidence/mac/2b205c4/minrec05.jsonl) window tests ran Servo.
+Each released a verified hidden t19 under injected pressure, kept the draft
+on t01 and retained the failed restore through a 503 until a successful retry.
 
-The integration owner should start with policy off in the regular `test` profile. Verify the engine can identify safe requests and protected state, then exercise one saved unload and a failed and retried restore against known content. Check matching events, actual view destruction, restored page state and both visible panes before enabling automatic unload. Treat unknown capabilities as unsupported and keep unsafe pages live. Leave timed memory comparison to P4.
+The [three-launch Mac workflow](../evidence/mac/16be0dc/work06.jsonl)
+demonstrates durable generations, failed and successful restarts, a protected
+draft, Keep running and deferred Keep loaded activation. Only verified fixture
+content is eligible for automatic release. Profile tests cover records and
+simulated pages. A physical power cut, live multi-profile isolation, suspension
+and the amount of memory reclaimed remain unverified. See the
+[measurement report](../bench/REPORT.md).

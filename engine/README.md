@@ -19,6 +19,15 @@ Without `servo/media-gstreamer` the [Servo backend](https://docs.rs/crate/servo/
 uses dummy media. A silent PCM task still requires working decoding and playback.
 Record the media variant and runtime separately from the base build.
 
+The integrated build applies two local Cargo path overrides. The
+[preparation script](../tools/servo_visibility.py) checks the locked crate
+archives and expected source text, creates private copies of `servo-script`
+and `servo-script-bindings` and writes a configuration below the target
+directory. This connects native visibility updates to the document and exposes
+the navigation response status. Unmodified Servo did not advance the hidden
+fixture counters on this host. Use the project build script for the tested
+behavior. The registry cache is left intact.
+
 From the integrated snapshot on the designated Mac, use the root build script
 with the project Rust toolchain and Xcode command-line tools. The base example
 assumes `ODIN_MEDIA_PREFIX` is unset. In a clean Git checkout use
@@ -80,9 +89,18 @@ Navigation reports `started`, live title and actual address `updated` events,
 and a terminal result. Success requires Servo history, document completion, the
 matching traversal token when applicable, and a JavaScript check of the active
 location. Stale replies cannot confirm a newer command. A subsequent page-driven
-load must verify again and produces an update on success. Ordinary HTTP error
-bodies may still render as complete when the response status is unavailable.
-Check the returned DOM independently before consuming recovery data.
+load must verify again and produces an update on success. Same-document URL
+changes can complete a script action without accepting a replaced document.
+The private build detects HTTP errors through the navigation response status
+and checks the bundled transport and certificate error pages. Missing status
+or an unexpected HTTP 200 body can still be ambiguous. Check the returned DOM
+independently before consuming recovery data.
+
+The normal restart path also checks the exact committed URL against the
+original browser GET intent. A possible edit, unsafe history, mismatched URL
+or unconfirmed request prevents automatic replay. A failed restore keeps its
+original address and generation history. This rule is separate from permission
+to release a hidden view under pressure.
 
 The driver can use `evaluate(_:for:completion:)` on a ready page. Return a
 string from JavaScript, using `JSON.stringify` for structured values.

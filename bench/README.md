@@ -16,7 +16,13 @@ input file hashes before running or replaying. A changed release needs a new bas
 uv run --no-project --python 3.12 python -m unittest discover -s bench/tests -t . -v
 uv run --no-project --python 3.12 python -m unittest -v workload.test_workload
 uv run --no-project --python 3.12 python -m bench plan --suite final
+uv run --no-project --python 3.12 python -m bench verify-smoke evidence/mac/16be0dc/on06-24.json --tabs 24 --variant full-on --revision 16be0dcefc1b464b537623483a501e2496d64f34
 ```
+
+`verify-smoke` replays a functional record on Jae without launching a browser.
+It checks the expected variant, revision, tasks, polls, deactivations, two
+inventories and final protected observations. A failed, partial or mixed file
+is rejected. The functional format cannot be scored by `report`.
 
 The tests use known process trees, byte counts, fake clocks, intentional failure
 controls and P2's 318 recorded Chrome action states. The recorded Chrome tests
@@ -39,7 +45,10 @@ uv run --no-project --python 3.12 --with websockets==17.4 python -m bench.tests.
 ## Single Mac tester
 
 Use the exact source snapshot and release bundle from the integration lead.
-Keep the original minimal release for the baseline. Use one Mac, one browser
+The [measurement report](REPORT.md) gives the tested paths and remaining gates.
+Keep the original minimal release for historical inspection. Use the minimal
+mode of the signed, media-enabled binary for the functional baseline.
+Use one Mac, one browser
 at a time, a stable power source and mode, the same display, and room for a
 1280 by 800 point window. Leave the test window frontmost and unobscured.
 Pause project builds, other GUI automation and stress tests. Defer if the Mac
@@ -53,12 +62,15 @@ places the binaries under `out/<revision>/<variant>`. The snapshot contains
 
 ```sh
 REV=$(cat REVISION)
-MIN="$PWD/out/$REV/minimal/Odin.app/Contents/MacOS/Odin"
+FULL="$PWD/out/$REV/full-media/Odin.app/Contents/MacOS/Odin"
 python3.12 -m bench probe
 python3.12 -m bench plan --suite baseline
+python3.12 -m checks.chrome_visibility --balanced --out "out/$REV/check-visibility"
 python3.12 -m bench smoke --browser chrome --tabs 1 --out "out/$REV/check-chrome-1"
-python3.12 -m bench smoke --browser odin --odin "$MIN" --revision "$REV" --window minimal --policy off --tabs 1 --out "out/$REV/check-odin-1"
-python3.12 -m bench smoke --browser odin --odin "$MIN" --revision "$REV" --window minimal --policy off --tabs 24 --out "out/$REV/check-odin-24"
+python3.12 -m bench smoke --browser chrome --tabs 8 --out "out/$REV/check-chrome-8"
+python3.12 -m bench smoke --browser chrome --tabs 24 --out "out/$REV/check-chrome-24"
+python3.12 -m bench smoke --browser odin --odin "$FULL" --revision "$REV" --window minimal --policy off --tabs 1 --out "out/$REV/check-odin-1"
+python3.12 -m bench smoke --browser odin --odin "$FULL" --revision "$REV" --window minimal --policy off --tabs 24 --out "out/$REV/check-odin-24"
 ```
 
 The probe must identify exactly its own child and grandchild using actual
@@ -72,11 +84,14 @@ are never accepted. Every `--out` directory must be new.
 Once the lead has verified functionality and quiet conditions, run the baseline.
 `--quiet-confirmed` is the operator's confirmation of those conditions.
 The runner also takes a local lock, checks for common competitors, checks
-memory pressure at every sample and matches pre/post power and boot identity.
+memory pressure and the Mac session at every sample and matches pre/post power
+and boot identity. A lock, sleeping main display or missing graphical session
+invalidates collection. The separate Python-only API test in `bench.tests.test_native`
+checks the actual Darwin interfaces even if no comparison is eligible.
 
 ```sh
-python3.12 -m bench run --suite scale-1 --odin "$MIN" --revision "$REV" --quiet-confirmed --out "out/$REV/scale-1"
-python3.12 -m bench run --suite baseline --odin "$MIN" --revision "$REV" --quiet-confirmed --out "out/$REV/baseline"
+python3.12 -m bench run --suite scale-1 --odin "$FULL" --revision "$REV" --quiet-confirmed --out "out/$REV/scale-1"
+python3.12 -m bench run --suite baseline --odin "$FULL" --revision "$REV" --quiet-confirmed --out "out/$REV/baseline"
 python3.12 -m bench report "out/$REV/baseline"
 ```
 
@@ -87,7 +102,7 @@ Each command below is a separate series. Check its outcome before proceeding.
 
 ```sh
 REV=$(cat REVISION)
-FULL="$PWD/out/$REV/full/Odin.app/Contents/MacOS/Odin"
+FULL="$PWD/out/$REV/full-media/Odin.app/Contents/MacOS/Odin"
 python3.12 -m bench smoke --browser odin --odin "$FULL" --revision "$REV" --window full --policy on --tabs 24 --out "out/$REV/check-full-24"
 python3.12 -m bench run --suite policy --odin "$FULL" --revision "$REV" --quiet-confirmed --out "out/$REV/policy"
 python3.12 -m bench run --suite ui --odin "$FULL" --revision "$REV" --quiet-confirmed --out "out/$REV/ui"
