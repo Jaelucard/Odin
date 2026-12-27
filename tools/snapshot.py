@@ -40,13 +40,18 @@ def delta(base, content):
             if op != "delete"]
 
 
-def encode(rev, paths, prior, crate):
+def encode(rev, paths, prior, crate, snapshots=Path(".local/snapshots")):
     files = {}
     for name, content in sources(rev, paths):
         sha = digest(content.encode())
-        if prior and subprocess.run(["git", "cat-file", "-e", f"{prior}:{name}"],
-                                    stderr=subprocess.DEVNULL).returncode == 0:
-            base = git("show", f"{prior}:{name}").decode()
+        # An earlier test packet can be a small subset of the earlier Git tree.
+        # Reference only bytes verified and materialized in that packet.
+        existing = snapshots / prior / name if prior else None
+        if existing and existing.is_file():
+            base = git("show", f"{prior}:{name}")
+            if base != existing.read_bytes():
+                raise ValueError("Prior local packet no longer matches " + name)
+            base = base.decode()
             diff = delta(base, content)
             if len(json.dumps(diff)) < len(content):
                 files[name] = [sha, prior, diff]
@@ -67,12 +72,13 @@ def main():
     cli.add_argument("paths", nargs="+")
     cli.add_argument("--rev", default="HEAD")
     cli.add_argument("--prior")
+    cli.add_argument("--snapshots", type=Path, default=Path(".local/snapshots"))
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--crate", type=Path, default=Path(".local/servo.crate"))
     args = cli.parse_args()
     resolve = lambda ref: git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
     rev = resolve(args.rev)
-    packed = encode(rev, args.paths, resolve(args.prior) if args.prior else None, args.crate)
+    packed = encode(rev, args.paths, resolve(args.prior) if args.prior else None, args.crate, args.snapshots)
     args.out.parent.mkdir(exist_ok=True, parents=True)
     data = base64.b64encode(packed)
     args.out.write_bytes(data)
