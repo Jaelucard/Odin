@@ -60,11 +60,12 @@ if [[ $variant != simulation ]]; then
         exit 0
     fi
     cache="${CARGO_HOME:-$HOME/.cargo}/registry/cache"
-    if ! compgen -G "$cache/*/servo-script-0.9.0.crate" >/dev/null; then
+    if ! compgen -G "$cache/*/servo-script-0.9.0.crate" >/dev/null ||
+       ! compgen -G "$cache/*/servo-script-bindings-0.9.0.crate" >/dev/null; then
         cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
     fi
     override=$(python3 tools/servo_visibility.py --cache "$cache" --target "$CARGO_TARGET_DIR")
-    echo "Using private Servo visibility override $override"
+    echo "Using private Servo visibility and navigation overrides $override"
     cargo --config "$override" build --release --locked "${packages[@]}"
     for name in "${libs[@]}"; do
         file="lib$name.dylib"

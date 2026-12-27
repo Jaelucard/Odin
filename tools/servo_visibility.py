@@ -1,8 +1,10 @@
-"""Build a private Cargo path override for the locked Servo script package.
+"""Build private Cargo path overrides for the locked Servo script packages.
 
 The embedding API already sends SetThrottled on hide/show. In Servo 0.9.0
 the script thread changes timer frequency but never updates Page Visibility.
 Use Servo's native document transition for current, pending and revived pages.
+Expose the main document's real HTTP status on its navigation timing entry.
+Return zero when no status is available, including non-document resources.
 Nothing in the shared registry, application source or lock file is rewritten.
 """
 import argparse
@@ -13,10 +15,15 @@ from pathlib import Path, PurePosixPath
 import tarfile
 import tempfile
 
-PACKAGE = "servo-script-0.9.0"
-DIGEST = "3fc8f877264cb7ff9371003223bbca36fee826d06a0c5937c930af57f3c95208"
 DOCUMENT = "dom/document/document.rs"
 THREAD = "event_loop/script_thread.rs"
+TIMING = "dom/performance/performanceresourcetiming.rs"
+IDL = "webidls/PerformanceResourceTiming.webidl"
+PACKAGES = {
+    "servo-script-0.9.0": ("3fc8f877264cb7ff9371003223bbca36fee826d06a0c5937c930af57f3c95208",
+                           (DOCUMENT, THREAD, TIMING)),
+    "servo-script-bindings-0.9.0": ("09ad82fec7474c9eb617084276fa3e85ea10bbe33cd50e76b7c57f11b37eb423", (IDL,)),
+}
 
 
 def change(source, old, new):
@@ -26,8 +33,6 @@ def change(source, old, new):
 
 
 def patch(path, data):
-    if path not in (DOCUMENT, THREAD):
-        return data
     source = data.decode()
     if path == DOCUMENT:
         anchor = "    /// <https://html.spec.whatwg.org/multipage/#visibility-state>\n    fn update_visibility_state("
@@ -43,7 +48,7 @@ def patch(path, data):
 """ + anchor)
         source = change(source, "document.update_visibility_state(cx, DocumentVisibilityState::Visible);",
                         "document.sync_webview_visibility(cx);")
-    else:
+    elif path == THREAD:
         source = change(source, "self.handle_set_throttled_msg(pipeline_id, throttled)",
                         "self.handle_set_throttled_msg(cx, pipeline_id, throttled)")
         source = change(source, "fn handle_set_throttled_msg(&self, pipeline_id:",
@@ -52,36 +57,50 @@ def patch(path, data):
                         "window.set_throttled(throttled);\n                window.Document().sync_webview_visibility(cx);")
         source = change(source, "window.set_throttled(true);",
                         "window.set_throttled(true);\n            document.sync_webview_visibility(cx);")
+    elif path == TIMING:
+        anchor = "impl PerformanceResourceTimingMethods<crate::DomTypeHolder> for PerformanceResourceTiming {"
+        source = change(source, anchor, anchor + """
+    fn ResponseStatus(&self) -> u16 {
+        match &self.timing {
+            TimingSource::Document(document) => document.status_code().unwrap_or(0),
+            TimingSource::Snapshot(_) => 0,
+        }
+    }
+""")
+    elif path == IDL:
+        anchor = "    readonly attribute DOMHighResTimeStamp responseEnd;"
+        source = change(source, anchor, anchor + "\n    readonly attribute unsigned short      responseStatus;")
+    else:
+        raise ValueError("unexpected override " + path)
     return source.encode()
 
 
-def prepare(cache, target):
-    archives = sorted(cache.glob("*/" + PACKAGE + ".crate"))
+def materialize(cache, root, package, digest, changed):
+    archives = sorted(cache.glob("*/" + package + ".crate"))
     if not archives:
         raise FileNotFoundError("run cargo fetch --locked for the build host first")
     contents = archives[0].read_bytes()
-    if sha256(contents).hexdigest() != DIGEST:
-        raise ValueError("servo-script checksum differs from the pinned Cargo.lock")
+    if sha256(contents).hexdigest() != digest:
+        raise ValueError(package + " checksum differs from the pinned Cargo.lock")
     files = {}
     with tarfile.open(fileobj=io.BytesIO(contents), mode="r:gz") as archive:
         for item in archive:
             if item.isdir():
                 continue
             parts = PurePosixPath(item.name).parts
-            if (len(parts) < 2 or parts[0] != PACKAGE or ".." in parts or
+            if (len(parts) < 2 or parts[0] != package or ".." in parts or
                     "\\" in item.name or ":" in item.name or not item.isfile()):
                 raise ValueError("unexpected member " + item.name)
             name = "/".join(parts[1:])
             if name in files:
                 raise ValueError("duplicate package member")
-            files[name] = patch(name, archive.extractfile(item).read())
-    key = sha256(contents + files[DOCUMENT] + files[THREAD]).hexdigest()[:20]
-    root = target.resolve() / "odin-overrides"
-    root.mkdir(parents=True, exist_ok=True)
-    dest = root / (PACKAGE + "-" + key)
+            data = archive.extractfile(item).read()
+            files[name] = patch(name, data) if name in changed else data
+    key = sha256(contents + b"".join(files[name] for name in changed)).hexdigest()[:20]
+    dest = root / (package + "-" + key)
     if not dest.exists():
         with tempfile.TemporaryDirectory(dir=root) as directory:
-            staged = Path(directory) / PACKAGE
+            staged = Path(directory) / package
             for name, data in files.items():
                 path = staged / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -94,8 +113,15 @@ def prepare(cache, target):
         path = dest / name
         if path.is_symlink() or path.read_bytes() != data:
             raise ValueError("modified private build input " + name)
-    config = root / (dest.name + ".toml")
-    text = "paths = [" + json.dumps(dest.as_posix(), ensure_ascii=False) + "]\n"
+    return dest
+
+
+def prepare(cache, target):
+    root = target.resolve() / "odin-overrides"
+    root.mkdir(parents=True, exist_ok=True)
+    dirs = [materialize(cache, root, name, *spec).as_posix() for name, spec in PACKAGES.items()]
+    text = "paths = " + json.dumps(dirs, ensure_ascii=False) + "\n"
+    config = root / (sha256(text.encode()).hexdigest()[:20] + ".toml")
     if config.is_symlink() or (config.exists() and config.read_text(encoding="utf8") != text):
         raise ValueError("modified private Cargo config")
     if not config.exists():

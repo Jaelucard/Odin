@@ -43,6 +43,7 @@ def interface(path):
     bind("resize", flag, pointer, integer, integer, c.c_float)
     bind("close", None, pointer)
     bind("ready", flag, pointer)
+    bind("script_errors", integer, pointer)
     bind("can_unload", flag, pointer)
     bind("restartable", flag, pointer, text)
     bind("navigate", flag, pointer, index, c.c_int32, text)
@@ -209,6 +210,32 @@ def exercise(runtime, case, record):
             a, current = load("t19", restore=True)
             require(previous["document"] != current["document"], "same document after close")
             record("new-view", current)
+        elif case == "diagnostics":
+            url = origin + "/repro/retry"
+            try:
+                runtime.open(url, restore=True)
+            except RuntimeError as error:
+                require(str(error) == "HTTP 503", "missing status from actual document: " + str(error))
+                record("rejected", str(error))
+            else:
+                raise ValueError("maintenance page accepted as a successful restore")
+            a, actual = runtime.open(url, restore=True)
+            require(actual == url, "wrong retry destination")
+            reply = runtime.evaluate(a, "JSON.stringify([performance.getEntriesByType('navigation')[0].responseStatus,"
+                                     "document.querySelector('h1').textContent])")
+            require(reply == [200, "Recovered"], "missing 200 on retry")
+            record("recovered", reply)
+            require(runtime.lib.odin_script_errors(a) == 0, "unexpected initial exception")
+            runtime.evaluate(a, "setTimeout(()=>{throw new Error('synthetic control')},0);JSON.stringify(true)")
+            end = time.monotonic() + 3
+            while runtime.lib.odin_script_errors(a) == 0 and time.monotonic() < end:
+                runtime.tick()
+                time.sleep(0.01)
+            count = runtime.lib.odin_script_errors(a)
+            require(count == 1, f"expected one asynchronous script exception, received {count}")
+            b, _ = load("t01")
+            require(runtime.lib.odin_script_errors(b) == 0, "exception crossed into another page")
+            record("isolated-errors", [count, runtime.lib.odin_script_errors(b)])
         elif case == "history":
             a, first = load("t02")
             runtime.click(a, "#open")
@@ -266,11 +293,12 @@ def public(runtime, case):
         phase = "action"
         state = runtime.evaluate(page, case["expression"])
         result["observed"] = {k: state.get(k) is True for k in case["expected"]}
-        if result["observed"] == case["expected"] and result["http"] in (None, 200):
-            # The embedder cannot prove zero uncaught page exceptions.
-            result["outcome"] = "actions-only"
+        runtime.tick()
+        result["exceptions"] = runtime.lib.odin_script_errors(page)
+        if result["observed"] == case["expected"] and result["http"] == 200 and result["exceptions"] == 0:
+            result["outcome"] = "passed"
         else:
-            result["error"] = "HTTP or action check failed"
+            result["error"] = "HTTP, exception or action check failed"
     except TimeoutError:
         result["error"] = "navigation or evaluation timeout"
     except (RuntimeError, TypeError, ValueError, AttributeError) as exc:

@@ -7,9 +7,9 @@ use std::rc::Rc;
 use dpi::PhysicalSize;
 use euclid::Scale;
 use servo::{
-    DeviceIntPoint, DeviceIntRect, DeviceIntSize, EventLoopWaker, InputEvent, JSValue, LoadStatus,
-    NavigationRequest, PermissionRequest, SoftwareRenderingContext, TraversalId, WebResourceLoad,
-    WebView, WebViewBuilder, WebViewDelegate,
+    ConsoleLogLevel, DeviceIntPoint, DeviceIntRect, DeviceIntSize, EventLoopWaker, InputEvent,
+    JSValue, LoadStatus, NavigationRequest, PermissionRequest, SoftwareRenderingContext,
+    TraversalId, WebResourceLoad, WebView, WebViewBuilder, WebViewDelegate,
 };
 use url::Url;
 
@@ -97,6 +97,7 @@ struct Delegate {
     dirty: Cell<bool>,
     unsafe_history: Cell<bool>,
     get_intent: RefCell<GetIntent>,
+    script_errors: Cell<u32>,
     broken: Cell<bool>,
     loading: Cell<bool>,
 }
@@ -111,6 +112,7 @@ impl Delegate {
             dirty: Cell::new(true),
             unsafe_history: Cell::new(false),
             get_intent: RefCell::default(),
+            script_errors: Cell::new(0),
             broken: Cell::new(false),
             loading: Cell::new(true),
         }
@@ -163,6 +165,15 @@ impl Delegate {
 }
 
 impl WebViewDelegate for Delegate {
+    fn show_console_message(&self, _: WebView, level: ConsoleLogLevel, message: String) {
+        // Servo 0.9 reports script exceptions through GlobalScope::report_an_error.
+        // Count only those diagnostics. Never persist console text or source URLs.
+        if matches!(level, ConsoleLogLevel::Error) && message.starts_with("Error at ") {
+            self.script_errors
+                .set(self.script_errors.get().saturating_add(1));
+        }
+    }
+
     fn notify_new_frame_ready(&self, _: WebView) {
         self.dirty.set(true);
     }
@@ -463,6 +474,11 @@ unsafe extern "C" fn odin_restartable(page: *const OdinPage, url: *const c_char)
             && delegate.navigation.borrow().committed.as_deref() == Some(expected)
             && delegate.get_intent.borrow().matches(expected))
     })
+}
+
+#[no_mangle]
+unsafe extern "C" fn odin_script_errors(page: *const OdinPage) -> u32 {
+    guard(|| Ok((&*page).delegate.script_errors.get()))
 }
 
 #[no_mangle]
