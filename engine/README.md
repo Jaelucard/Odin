@@ -1,0 +1,129 @@
+# Servo and the minimal test window
+
+This module provides `ServoEngine() throws`, one AppKit surface per live
+`PageKey`, and `MinimalWindowController(engine:)`. The app target supplies the
+entry point, policy, disposable test directory, control pipe and bundle. The
+product and minimal windows share the same adapter.
+
+## Build identity and launch
+
+The [Servo 0.9.0 crate](https://crates.io/crates/servo/0.9.0) is pinned exactly.
+Its published source identifies commit
+[`d3c09dcb1e33f1106af961a2bb2e9db953b1edf8`](https://github.com/servo/servo/tree/d3c09dcb1e33f1106af961a2bb2e9db953b1edf8/components/servo)
+and its crate SHA-256 is
+`5de0c1cc3153484a47e50d950e9e03c2b9137e38bb18914005bdb0b141973e4f`.
+Use the integration workspace's lockfile. Defaults are off. The base build
+enables `aws-lc-rs`, `bundled`, `harfrust` and `js_jit`. It installs the TLS
+provider before creating Servo, as in the [upstream embedding example](https://github.com/servo/servo/blob/d3c09dcb1e33f1106af961a2bb2e9db953b1edf8/components/servo/examples/winit_minimal.rs).
+Without `servo/media-gstreamer` the [Servo backend](https://docs.rs/crate/servo/0.9.0/source/servo.rs)
+uses dummy media. A silent PCM task still requires working decoding and playback.
+Record the media variant and runtime separately from the base build.
+
+From the integrated snapshot on the designated Mac, use the root build script
+with the project Rust toolchain and Xcode command-line tools. The base example
+assumes `ODIN_MEDIA_PREFIX` is unset. In a clean Git checkout use
+`rev=$(git rev-parse HEAD)` in place of the snapshot revision.
+
+```sh
+rev=$(cat REVISION)
+ODIN_TYPECHECK_ONLY=1 bash scripts/build-macos.sh minimal
+bash scripts/build-macos.sh minimal
+odin="$PWD/out/$rev/minimal/Odin.app/Contents/MacOS/Odin"
+test "$("$odin" --version)" = "$rev"
+```
+
+The script targets macOS 14+ and Swift 5 language mode. It builds
+`cargo build --release --locked -p odin-engine`, installs
+`libodin_engine.dylib` in `Contents/Frameworks` with install name
+`@rpath/libodin_engine.dylib`, imports `engine/include/odin_engine.h`, and links
+`engine/mac/*.swift` with AppKit, CoreGraphics, `-lodin_engine` and rpath
+`@executable_path/../Frameworks`. The root integration can also enable the
+`odin-engine/media` feature with its prepared GStreamer prefix. Use the
+`minimal-media` output directory for that build.
+
+In another terminal start `python3.12 -m workload.server` at the repository
+root. Set `ORIGIN` to its printed loopback address. Start a fresh server and
+process per run. Record the revision, variant, workload digest and policy.
+
+```sh
+"$odin" --minimal --policy off --url "$ORIGIN/page/t01" --url "$ORIGIN/page/t04"
+```
+
+For the fixture driver's stdin/stdout protocol, use a fresh empty directory.
+Benchmark mode opens no implicit tab. The host validates the task and origin,
+then calls `benchOpen(key:url:)` and `benchSelect(key:)` with the original key.
+
+```sh
+"$odin" --bench --window minimal --policy off --profile-dir "$(mktemp -d)"
+```
+
+## Adapter contract
+
+All calls run on the main thread. The Rust waker coalesces worker notifications
+and enqueues a main-queue pump. Each live key has its own Servo WebView,
+rendering context and event queue. Dirty visible frames are painted into an
+offscreen `SoftwareRenderingContext` and read back as RGBA8 before presentation.
+Core Graphics releases the owned buffer when the image is no longer used.
+This permits independent pane sizes and detached views, at the cost of separate
+renderers and pixel readback. Measure the footprint on the actual build.
+
+| Operation | Observed boundary |
+| --- | --- |
+| Open, Navigate | Increase the generation. A superseding URL replaces an in-flight WebView to isolate untagged load notifications. That case loses the old WebView's history. A settled page normally keeps its history. |
+| Back, Forward, Reload | Increase the generation. An overlapping history command waits for the same WebView. An unavailable direction retains the verified document and reports `unsupported`. A detected main-frame non-GET blocks replay and unload for the lifetime of the WebView. |
+| Select, Hide, Resize | Use the current generation. Select changes focus without hiding another pane. Hide removes the displayed image but keeps the document live. AppKit bounds and backing-scale changes resize just that view. |
+| Unload | The host must establish a safe page and durable save first. The adapter also requires a hidden, verified, replayable page. Success means it has dropped its WebView handle. Reclamation by Servo is asynchronous. |
+| Restore | Increase the generation. A redirect, password prompt, incomplete document or recognized error retains the recovery record. If host confirmation fails, the host calls `rejectRestore(_:)` before emitting its failure. Only that live restore generation becomes retryable. |
+| Close | Use the current generation. Release the page, cancel pending evaluations and retire the key permanently. |
+
+Navigation reports `started`, live title and actual address `updated` events,
+and a terminal result. Success requires Servo history, document completion, the
+matching traversal token when applicable, and a JavaScript check of the active
+location. Stale replies cannot confirm a newer command. A subsequent page-driven
+load must verify again and produces an update on success. Ordinary HTTP error
+bodies may still render as complete when the response status is unavailable.
+Check the returned DOM independently before consuming recovery data.
+
+The driver can use `evaluate(_:for:completion:)` on a ready page. Return a
+string from JavaScript, using `JSON.stringify` for structured values.
+`click(at:for:)`, `scroll(by:at:for:)` and `typeText(_:for:)` send Servo input
+events. They require a selected, visible, attached first responder. Coordinates
+are top-left CSS pixels. Positive scroll reveals content below. They report
+dispatch, so verify the effect in a subsequent document read.
+
+Only the regular `test` profile is enabled. Native storage is temporary.
+Permissions are denied. This adapter provides no private-profile isolation,
+automatic safety classification, guaranteed suspension, full IME or accessible
+web-content tree. Use synthetic data and disposable sessions only.
+
+## Verification
+
+Run the dependency-free navigation tests from the repository root. The Linux
+adapter test compiles the real Swift adapter and C header against a queued C
+double and minimal stand-in views. It exercises key isolation, protected input,
+rejections, overlapping loads, cancellation and closing from an event callback.
+
+```sh
+rustfmt --edition 2021 --check engine/src/lib.rs
+rustc --edition 2021 -D warnings --test engine/src/navigation.rs -o /tmp/odin-nav-tests
+/tmp/odin-nav-tests
+docker run --rm --network none -v "$PWD:/src:ro" -w /src swift:6.2.3-noble bash engine/tests/routing.sh
+```
+
+The designated Mac test is required for native evidence. On the same release
+revision, exercise the following cases against the frozen workload.
+
+1. Type into the draft on t01, select t04, filter its list and return to t01.
+   Verify distinct values, focus and independent documents. Resize and repeat.
+2. Use t02 for history and t03 for wheel input. Verify the URL, heading, scroll
+   position and change in viewport. Exercise Back, Forward and Reload.
+3. Verify a real transport failure on `/repro/disconnect` or a refused loopback
+   connection. Exercise Retry in Servo. On `/repro/retry`, inspect the first
+   rendered body, Reload and independently verify the recovered body.
+4. Close the tab, confirm a late result cannot revive it and relaunch with a
+   fresh profile. For policy-on testing, separately verify a hidden eligible
+   unload, failed restore with the saved record intact and successful retry.
+
+These checks distinguish input dispatch from document effects and native
+rendering. The portable tests cannot establish macOS compatibility, media
+playback, memory savings or benchmark validity.
