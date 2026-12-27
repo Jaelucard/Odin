@@ -296,9 +296,9 @@ final class MinimalWindowController: NSWindowController {
         benchSelect(key: active.key)
     }
 
-    @objc private func back() { if let active { navigate(active, .back) } }
-    @objc private func forward() { if let active { navigate(active, .forward) } }
-    @objc private func reload() { if let active { navigate(active, .reload) } }
+    @objc private func back() { if let active, !active.loading { navigate(active, .back) } }
+    @objc private func forward() { if let active, !active.loading { navigate(active, .forward) } }
+    @objc private func reload() { if let active, !active.loading { navigate(active, .reload) } }
     @objc private func retryPage() {
         guard let active, let kind = active.retry else { return }
         navigate(active, kind, url: kind == .reload ? nil : active.address)
