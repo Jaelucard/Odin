@@ -106,6 +106,9 @@ extern "C" fn odin_create(notify: extern "C" fn()) -> *mut OdinEngine {
         };
         let servo = ServoBuilder::default()
             .opts(Opts {
+                // Report a failed content pipeline through notify_crashed so
+                // that the test session can offer a retry.
+                hard_fail: false,
                 config_dir: None,
                 temporary_storage: true,
                 ..Opts::default()

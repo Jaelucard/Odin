@@ -48,6 +48,21 @@ impl Navigation {
         self.result == Some(true)
     }
 
+    pub fn restoring(&self) -> bool {
+        self.restore_url.is_some()
+    }
+
+    // An unavailable Back/Forward action still consumes the command generation.
+    // The already-verified document remains interactive with that new stamp.
+    pub fn advance(&mut self, generation: u64) -> bool {
+        if self.pending() || generation <= self.generation {
+            return false;
+        }
+        self.generation = generation;
+        self.invalidate();
+        true
+    }
+
     pub fn ticket(&self) -> Ticket {
         Ticket {
             generation: self.generation,
@@ -228,5 +243,22 @@ mod tests {
         cached.commit(PAGE.into());
         cached.traversed(true);
         assert!(cached.probe().is_some());
+    }
+
+    #[test]
+    fn unavailable_traversal_keeps_ready_page_and_invalidates_old_javascript() {
+        let mut nav = Navigation::new(1, None);
+        assert!(!nav.restoring());
+        assert!(!nav.advance(2));
+        nav.commit(PAGE.into());
+        nav.complete();
+        let first = nav.probe().unwrap();
+        nav.verify(first, Ok(PAGE.into()));
+        assert!(nav.advance(2));
+        assert_ne!(nav.ticket(), first);
+        assert!(!nav.advance(2));
+        assert!(nav.ready());
+        assert_eq!(nav.committed.as_deref(), Some(PAGE));
+        assert!(nav.probe().is_none());
     }
 }

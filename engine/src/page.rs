@@ -19,17 +19,20 @@ use crate::{guard, string, text, OdinEngine, Wake};
 // A Servo-generated network or certificate error is itself a complete HTML
 // document. Don't treat it, a crash page, or an incomplete document as success.
 // Return a string rather than retaining DOM objects across navigations.
-const VERIFY: &str = r#"(() => {
+const VERIFY: &str = r#"((restoring) => {
   if (document.readyState !== 'complete') return 'Document is not complete';
-  if (document.title === 'Error loading page' || document.title === 'Certificate error')
-    return document.title;
-  if (document.querySelector('body > p:first-child')?.textContent === 'Servo crashed!')
-    return 'Servo crashed';
-  const status = performance.getEntriesByType?.('navigation')?.[0]?.responseStatus;
+  const first = document.querySelector('body > p:first-child')?.textContent;
+  if (document.title === 'Error loading page' && first?.startsWith('Could not load the requested page:'))
+    return first;
+  if (document.title === 'Certificate error' && document.querySelector('#allow') &&
+      document.querySelector('#bytes')) return 'Certificate error';
+  if (first === 'Servo crashed!') return 'Servo crashed';
+  if (restoring && document.querySelector('input[type="password"]'))
+    return 'Sign-in may be required. Keep the recovery record.';
+  const status = globalThis.performance?.getEntriesByType?.('navigation')?.[0]?.responseStatus;
   if (status >= 400) return 'HTTP ' + status;
-  if (document.documentElement?.hasAttribute('data-odin-error')) return 'Fixture reported an error';
   return location.href;
-})()"#;
+})"#;
 
 fn allowed(url: &Url) -> bool {
     url.as_str() == "about:blank"
@@ -250,19 +253,21 @@ impl OdinPage {
             return;
         };
         let delegate = Rc::downgrade(&self.delegate);
-        self.view.evaluate_javascript(VERIFY, move |result| {
-            let Some(delegate) = delegate.upgrade() else {
-                return;
-            };
-            let result = match result {
-                Ok(JSValue::String(value)) if parse_url(&value).is_ok() => Ok(value),
-                Ok(JSValue::String(reason)) => Err(reason),
-                Ok(_) => Err("Could not verify the active document".to_owned()),
-                Err(error) => Err(format!("Document verification failed: {error:?}")),
-            };
-            let verdict = delegate.navigation.borrow_mut().verify(ticket, result);
-            delegate.finish(verdict);
-        });
+        let restoring = self.delegate.navigation.borrow().restoring();
+        self.view
+            .evaluate_javascript(format!("{VERIFY}({restoring})"), move |result| {
+                let Some(delegate) = delegate.upgrade() else {
+                    return;
+                };
+                let result = match result {
+                    Ok(JSValue::String(value)) if parse_url(&value).is_ok() => Ok(value),
+                    Ok(JSValue::String(reason)) => Err(reason),
+                    Ok(_) => Err("Could not verify the active document".to_owned()),
+                    Err(error) => Err(format!("Document verification failed: {error:?}")),
+                };
+                let verdict = delegate.navigation.borrow_mut().verify(ticket, result);
+                delegate.finish(verdict);
+            });
         self.wake.wake();
     }
 }
@@ -341,12 +346,11 @@ unsafe extern "C" fn odin_navigate(
         let page = &*page;
         let view = &page.view;
         let delegate = &page.delegate;
-        if generation <= delegate.navigation.borrow().generation {
-            return Err("Stale navigation generation".into());
-        }
-        if delegate.navigation.borrow().pending() || delegate.loading.get() || delegate.broken.get()
-        {
+        if delegate.loading.get() || delegate.broken.get() {
             return Err("Navigation is still active or requires a fresh page".into());
+        }
+        if !delegate.navigation.borrow_mut().advance(generation) {
+            return Err("Stale or overlapping navigation".into());
         }
         if action != 1 && delegate.unsafe_history.get() {
             return Err("Cannot safely replay this tab's history after a submission".into());

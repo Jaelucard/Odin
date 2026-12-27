@@ -12,12 +12,11 @@ private final class ServoPage {
     enum Phase { case loading, ready, failed }
     var command: PageCommand
     let raw: OpaquePointer
+    private var closed = false
     let surface: ServoSurface
     var viewport: ServoViewport
     var phase = Phase.loading
     var visible = false
-    var url: String?
-    var title: String?
 
     init(_ command: PageCommand, raw: OpaquePointer, surface: ServoSurface) {
         self.command = command
@@ -26,7 +25,13 @@ private final class ServoPage {
         viewport = surface.viewport
     }
 
-    deinit { odin_close(raw) }
+    func close() {
+        guard !closed else { return }
+        closed = true
+        odin_close(raw)
+    }
+
+    deinit { if !closed { odin_close(raw) } }
 }
 
 @MainActor
@@ -119,15 +124,18 @@ final class ServoEngine: BrowserEngine {
             }
             switch command.kind {
             case .select:
-                select(page)
+                guard select(page) else {
+                    emit(command, .failed, ServoFailure.last.message)
+                    return
+                }
             case .hide:
-                if selected == key { selected = nil }
-                page.visible = false
-                page.surface.clear()
                 guard odin_display(page.raw, false, false) else {
                     emit(command, .failed, ServoFailure.last.message)
                     return
                 }
+                if selected == key { selected = nil }
+                page.visible = false
+                page.surface.clear()
             case .resize:
                 guard resize(page) else {
                     emit(command, .failed, ServoFailure.last.message)
@@ -135,7 +143,8 @@ final class ServoEngine: BrowserEngine {
                 }
             case .unload:
                 // The policy wrapper sends this only after a durable save.
-                guard !page.visible, page.phase == .ready, odin_can_unload(page.raw) else {
+                guard !page.visible, page.phase == .ready, page.command.generation == command.generation,
+                      odin_can_unload(page.raw) else {
                     emit(command, .unsupported, "Keep visible, uncertain or submitted pages loaded.")
                     return
                 }
@@ -156,6 +165,9 @@ final class ServoEngine: BrowserEngine {
         let page = pages.removeValue(forKey: key)
         page?.surface.owner = nil
         page?.surface.clear()
+        // The pump may still retain a page snapshot during a synchronous
+        // policy callback. Drop its WebView before reporting unload success.
+        page?.close()
         cancelEvaluations(for: key)
     }
 
@@ -180,13 +192,17 @@ final class ServoEngine: BrowserEngine {
                 return
             }
             let page = ServoPage(command, raw: handle, surface: surface)
+            if existing?.visible == true {
+                guard odin_display(handle, true, selected == key) else {
+                    emit(command, .failed, ServoFailure.last.message)
+                    return
+                }
+                page.visible = true
+            }
             pages[key] = page
+            existing?.close()
             unloaded.remove(key)
             surface.clear()
-            if existing?.visible == true {
-                page.visible = true
-                _ = odin_display(handle, true, selected == key)
-            }
         } else if let page = existing {
             let action: Int32
             switch command.kind {
@@ -197,13 +213,17 @@ final class ServoEngine: BrowserEngine {
             default: return
             }
             guard odin_navigate(page.raw, command.generation, action, address) else {
-                emit(command, .failed, ServoFailure.last.message)
+                let error = ServoFailure.last
+                // A refused traversal leaves the verified document in place.
+                // Rust has advanced its stamp even though no load was issued.
+                if page.phase == .ready, odin_ready(page.raw) {
+                    page.command = command
+                }
+                emit(command, command.kind == .navigate ? .failed : .unsupported, error.message)
                 return
             }
             page.command = command
             page.phase = .loading
-            page.url = nil
-            page.title = nil
         }
         emit(command, .started)
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
@@ -214,17 +234,18 @@ final class ServoEngine: BrowserEngine {
         }
     }
 
-    private func select(_ page: ServoPage) {
+    private func select(_ page: ServoPage, requestFocus: Bool = true) -> Bool {
         let key = page.command.key
         if let selected, selected != key, let previous = pages[selected] {
-            _ = odin_display(previous.raw, previous.visible, false)
+            guard odin_display(previous.raw, previous.visible, false) else { return false }
         }
+        guard odin_display(page.raw, true, true) else { return false }
         selected = key
         page.visible = true
-        _ = odin_display(page.raw, true, true)
-        if let window = page.surface.window, window.firstResponder !== page.surface {
+        if requestFocus, let window = page.surface.window, window.firstResponder !== page.surface {
             window.makeFirstResponder(page.surface)
         }
+        return true
     }
 
     private func page(for surface: ServoSurface) -> ServoPage? {
@@ -235,13 +256,18 @@ final class ServoEngine: BrowserEngine {
     func attached(_ surface: ServoSurface) {
         guard let page = page(for: surface) else { return }
         resized(surface)
-        if selected == surface.key { select(page) }
+        if selected == surface.key, pages[surface.key] === page, !select(page) {
+            emit(page.command, .failed, ServoFailure.last.message)
+        }
     }
 
     func focused(_ surface: ServoSurface, _ focused: Bool) {
         guard let page = page(for: surface), page.visible else { return }
         if focused && selected != surface.key, let generation = generations[surface.key] {
-            send(PageCommand(kind: .select, key: surface.key, generation: generation))
+            // Do not call makeFirstResponder from inside becomeFirstResponder.
+            let command = PageCommand(kind: .select, key: surface.key, generation: generation)
+            if select(page, requestFocus: false) { emit(command, .succeeded) }
+            else { emit(command, .failed, ServoFailure.last.message) }
         } else {
             _ = odin_display(page.raw, true, focused)
         }
@@ -286,7 +312,7 @@ final class ServoEngine: BrowserEngine {
             if odin_frame(page.raw, &frame), !page.surface.present(frame) {
                 emit(page.command, .failed, "Could not display the Servo frame.")
             }
-            if odin_animating(page.raw) { animating = true }
+            if pages[key] === page && odin_animating(page.raw) { animating = true }
         }
         if animating && !animationScheduled {
             animationScheduled = true
@@ -326,8 +352,6 @@ final class ServoEngine: BrowserEngine {
             outcome = .failed
         default: return
         }
-        page.url = url
-        page.title = title
         page.surface.setAccessibilityLabel(title ?? url ?? "Servo page")
         onEvent?(PageEvent(command: page.command, outcome: outcome, url: url, title: title, detail: detail))
     }
