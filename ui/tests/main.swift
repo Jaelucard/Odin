@@ -345,6 +345,51 @@ private func librarySafety() throws {
     expect(store.disk == [entry] && live.entries == [entry] && live.sidebar,
            "Missing reopened tab in session keeps saved link")
 
+    var sessionCalls = 0
+    live.confirmReopen = { key, generation, _ in
+        _ = live.reflectEdits(key, generation: generation, editing: true)
+        return true
+    }
+    live.confirmReopenSession = { _, _, _ in
+        sessionCalls += 1
+        return true
+    }
+    live.retry(live.current!)
+    let editedDuringConfirm = live.current!
+    let editedDuringConfirmCmd = navigation(live, .open)
+    live.receive(PageEvent(command: editedDuringConfirmCmd, outcome: .succeeded, url: firstURL))
+    expect(sessionCalls == 0 && store.disk == [entry] && live.entries == [entry] &&
+           editedDuringConfirm.savedID == entry.id && editedDuringConfirm.failure != nil,
+           "Edit during reopen verification prevents session commit and link removal")
+
+    live.confirmReopen = { _, _, _ in true }
+    live.confirmReopenSession = { key, generation, _ in
+        _ = live.reflectEdits(key, generation: generation, editing: true)
+        return true
+    }
+    live.retry(live.current!)
+    let editedDuringSession = live.current!
+    let editedDuringSessionCmd = navigation(live, .open)
+    live.receive(PageEvent(command: editedDuringSessionCmd, outcome: .succeeded, url: firstURL))
+    expect(store.disk == [entry] && live.entries == [entry] &&
+           editedDuringSession.savedID == entry.id && editedDuringSession.failure != nil,
+           "Edit during session confirmation prevents link removal")
+
+    var confirmChecks = 0
+    live.confirmReopen = { _, _, _ in
+        confirmChecks += 1
+        return confirmChecks == 1
+    }
+    live.confirmReopenSession = { _, _, _ in true }
+    live.retry(live.current!)
+    let invalidatedAfterSession = live.current!
+    let invalidatedAfterSessionCmd = navigation(live, .open)
+    live.receive(PageEvent(command: invalidatedAfterSessionCmd, outcome: .succeeded, url: firstURL))
+    expect(confirmChecks == 2 && store.disk == [entry] && live.entries == [entry] &&
+           invalidatedAfterSession.savedID == entry.id && invalidatedAfterSession.failure != nil,
+           "Failed post-session re-verification prevents link removal")
+
+    live.confirmReopen = { _, _, _ in true }
     var sessionCheckedBeforeDelete = false
     live.confirmReopenSession = { key, generation, url in
         sessionCheckedBeforeDelete = store.disk == [entry] && key == live.current?.key &&
@@ -387,6 +432,433 @@ private func librarySafety() throws {
     expect(edited.generation == initialAttempt.generation &&
            !removed.flushCommands().contains { [.navigate, .open, .reload].contains($0.kind) },
            "A delayed Retry cannot replace a ready page once its entry is gone")
+
+    let duplicateCheck = session()
+    duplicateCheck.confirmReopen = { _, _, _ in false }
+    expect(duplicateCheck.saveLink(firstURL), "Save a link to test duplicate selection against failed attempts")
+    let dupEntryID = duplicateCheck.entries[0].id
+    duplicateCheck.reopen(dupEntryID)
+    let dupFailedCmd = navigation(duplicateCheck, .open)
+    duplicateCheck.receive(PageEvent(command: dupFailedCmd, outcome: .failed, detail: "Offline"))
+    let dupFailedPage = duplicateCheck.current!
+    let freshFromFailedTab = duplicateCheck.newTab()!
+    let independentFromFailed = duplicateCheck.open(firstURL, in: freshFromFailedTab)
+    let independentFailedCmd = navigation(duplicateCheck, .open)
+    expect(independentFromFailed === freshFromFailedTab && independentFailedCmd.key == freshFromFailedTab.key &&
+           dupFailedPage.load == .failed && dupFailedPage.savedID == dupEntryID,
+           "Typing the same URL into a new tab skips a failed Visit Later attempt")
+    let loadingDuplicateTab = duplicateCheck.newTab()!
+    expect(duplicateCheck.open(firstURL, in: loadingDuplicateTab) === freshFromFailedTab &&
+           duplicateCheck.current === freshFromFailedTab && duplicateCheck.flushCommands().isEmpty,
+           "Typing the same URL still selects an active loading tab")
+    duplicateCheck.close(freshFromFailedTab.key)
+    duplicateCheck.close(loadingDuplicateTab.key)
+    _ = duplicateCheck.flushCommands()
+    duplicateCheck.reopen(dupEntryID)
+    expect(duplicateCheck.current === dupFailedPage && duplicateCheck.flushCommands().isEmpty,
+           "Explicit reopen still selects the failed Visit Later attempt")
+    duplicateCheck.retry(dupFailedPage)
+    let unconfirmedCmd = navigation(duplicateCheck, .navigate)
+    duplicateCheck.receive(PageEvent(command: unconfirmedCmd, outcome: .succeeded, url: firstURL))
+    expect(duplicateCheck.current === dupFailedPage && dupFailedPage.load == .ready && dupFailedPage.failure != nil,
+           "Retry reaches unconfirmed live page")
+    let freshFromUnconfirmedTab = duplicateCheck.newTab()!
+    let independentFromUnconfirmed = duplicateCheck.open(firstURL, in: freshFromUnconfirmedTab)
+    let independentUnconfirmedCmd = navigation(duplicateCheck, .open)
+    expect(independentFromUnconfirmed === freshFromUnconfirmedTab &&
+           independentUnconfirmedCmd.key == freshFromUnconfirmedTab.key &&
+           dupFailedPage.savedID == dupEntryID && dupFailedPage.failure != nil,
+           "Typing the same URL skips an unconfirmed Visit Later attempt")
+    duplicateCheck.receive(PageEvent(command: independentUnconfirmedCmd, outcome: .succeeded, url: firstURL))
+    let readyDuplicateTab = duplicateCheck.newTab()!
+    expect(duplicateCheck.open(firstURL, in: readyDuplicateTab) === freshFromUnconfirmedTab &&
+           duplicateCheck.current === freshFromUnconfirmedTab && duplicateCheck.flushCommands().isEmpty,
+           "Typing the same URL still selects a normal ready tab")
+
+    let postLoadStore = FixtureStore()
+    let postLoad = session(simulated: false, store: postLoadStore)
+    postLoad.confirmReopen = { _, _, _ in false }
+    expect(postLoad.saveLink(firstURL, title: "Route"), "Save link for post-load transition test")
+    let postEntry = postLoad.entries[0]
+    postLoad.reopen(postEntry.id)
+    let pendingRedirectCmd = navigation(postLoad, .open)
+    let redirectURL = "https://trails.example/sign-in"
+    expect(postLoad.receive(PageEvent(command: pendingRedirectCmd, outcome: .updated, url: redirectURL)),
+           "Pending redirect updates URL while loading")
+    let redirectPage = postLoad.current!
+    expect(redirectPage.savedID == postEntry.id, "Pending redirect keeps saved attempt while loading")
+    expect(postLoad.receive(PageEvent(command: pendingRedirectCmd, outcome: .succeeded, url: redirectURL)),
+           "Pending redirect completes unverified")
+    expect(redirectPage.savedID == postEntry.id && redirectPage.failure != nil &&
+           postLoad.entries == [postEntry] && postLoadStore.disk == [postEntry],
+           "Sign-in redirect on initial success keeps unconfirmed retry state")
+    postLoad.retry(redirectPage)
+    let postCmd = navigation(postLoad, .open)
+    expect(postLoad.receive(PageEvent(command: postCmd, outcome: .succeeded, url: firstURL)),
+           "Unverified reopen settles ready")
+    let navigatedPage = postLoad.current!
+    let baseGeneration = navigatedPage.generation
+    let initialFailure = navigatedPage.failure
+    let initialNoticeID = postLoad.notice?.id
+    expect(navigatedPage.savedID == postEntry.id && initialFailure != nil && initialNoticeID != nil,
+           "Unconfirmed ready page starts with retry warning")
+    expect(postLoad.receive(PageEvent(command: postCmd, outcome: .updated, url: firstURL, title: "Renamed")),
+           "Title-only post-load update succeeds")
+    expect(navigatedPage.savedID == postEntry.id && navigatedPage.failure == initialFailure &&
+           postLoad.notice?.id == initialNoticeID,
+           "Title-only post-load update preserves saved attempt and warning")
+    expect(postLoad.reflectEdits(navigatedPage.key, generation: baseGeneration, editing: true),
+           "Editing an unconfirmed page records protection")
+    expect(navigatedPage.savedID == postEntry.id && navigatedPage.failure == initialFailure &&
+           postLoad.notice?.id == initialNoticeID,
+           "Edits preserve saved attempt and warning")
+    let transitionedURL = firstURL + "#stop"
+    expect(postLoad.receive(PageEvent(command: postCmd, outcome: .updated, url: transitionedURL)),
+           "Post-load same-document URL change succeeds")
+    expect(navigatedPage.url == transitionedURL && navigatedPage.generation == baseGeneration &&
+           navigatedPage.savedID == nil && navigatedPage.failure == nil && postLoad.notice == nil &&
+           postLoad.entries == [postEntry] && postLoadStore.disk == [postEntry] &&
+           navigatedPage.protections.contains(ProductPage.editWarning),
+           "Post-load URL change clears stale saved attempt and retry notice while keeping link and edits")
+    let tabsBeforeReload = postLoad.workspace.tabs.count
+    postLoad.navigate(navigatedPage, kind: .reload)
+    expect(postLoad.flushCommands().isEmpty && postLoad.workspace.tabs.count == tabsBeforeReload &&
+           navigatedPage.generation == baseGeneration,
+           "Reload honors edit protection after clearing stale saved attempt")
+    postLoad.navigate(navigatedPage, kind: .reload, discardEdits: true)
+    let reloadAfterTransition = navigation(postLoad, .reload)
+    expect(reloadAfterTransition.key == navigatedPage.key &&
+           reloadAfterTransition.generation == baseGeneration + 1 &&
+           navigatedPage.url == transitionedURL &&
+           postLoad.workspace.tabs.count == tabsBeforeReload &&
+           postLoad.entries == [postEntry],
+           "Confirmed reload uses normal reload at current URL without opening a new tab")
+    _ = postLoad.receive(PageEvent(command: reloadAfterTransition, outcome: .succeeded, url: transitionedURL))
+    _ = postLoad.reflectEdits(navigatedPage.key, generation: reloadAfterTransition.generation, editing: false)
+    postLoad.navigate(navigatedPage, kind: .reload)
+    let plainReload = navigation(postLoad, .reload)
+    expect(plainReload.key == navigatedPage.key && plainReload.generation == reloadAfterTransition.generation + 1 &&
+           postLoad.workspace.tabs.count == tabsBeforeReload,
+           "Ordinary reload works cleanly after edits clear")
+
+    let bgPage = postLoad.open(secondURL, force: true)!
+    let bgCmd = navigation(postLoad, .open)
+    _ = postLoad.receive(PageEvent(command: bgCmd, outcome: .succeeded, url: secondURL))
+    postLoad.reopen(postEntry.id)
+    let inactiveCmd = navigation(postLoad, .open)
+    _ = postLoad.receive(PageEvent(command: inactiveCmd, outcome: .succeeded, url: firstURL))
+    let inactiveAttempt = postLoad.current!
+    expect(inactiveAttempt.savedID == postEntry.id && inactiveAttempt.failure != nil,
+           "Inactive candidate starts unconfirmed")
+    postLoad.select(bgPage.key)
+    postLoad.inform("Unrelated active notice")
+    let unrelatedNoticeID = postLoad.notice?.id
+    expect(postLoad.receive(PageEvent(command: inactiveCmd, outcome: .updated, url: firstURL + "#bg")),
+           "Inactive tab post-load URL change succeeds")
+    expect(inactiveAttempt.savedID == nil && inactiveAttempt.failure == nil &&
+           postLoad.current === bgPage && postLoad.notice?.id == unrelatedNoticeID &&
+           postLoad.entries == [postEntry],
+           "Inactive tab post-load URL change clears only its own attempt without clobbering active tab or notice")
+
+    let failedLinkStore = FixtureStore()
+    let failedLink = session(simulated: false, store: failedLinkStore)
+    failedLink.confirmReopen = { _, _, _ in false }
+    expect(failedLink.saveLink(firstURL, title: "Origin"), "Save link for post-ready failed transition")
+    let linkEntry = failedLink.entries[0]
+    failedLink.reopen(linkEntry.id)
+    let followCmd = navigation(failedLink, .open)
+    _ = failedLink.receive(PageEvent(command: followCmd, outcome: .succeeded, url: firstURL))
+    let followPage = failedLink.current!
+    let destURL = "https://trails.example/other"
+    expect(failedLink.reflectEdits(followPage.key, generation: followPage.generation, editing: true),
+           "Mark edits on origin before post-ready transition failure")
+    expect(failedLink.receive(PageEvent(command: followCmd, outcome: .updated, url: destURL)),
+           "Post-ready link click updates URL to B")
+    expect(followPage.savedID == nil && followPage.failure == nil && followPage.loadedURL == firstURL,
+           "Post-ready transition detaches saved link and preserves loadedURL")
+    expect(failedLink.receive(PageEvent(command: followCmd, outcome: .failed, detail: "HTTP 503")),
+           "Post-ready transition fails with 503")
+    expect(followPage.load == .failed && followPage.url == destURL && followPage.failure == "HTTP 503" &&
+           failedLink.needsAddressReview(followPage) && followPage.protections.contains(ProductPage.editWarning) &&
+           failedLink.entries == [linkEntry] && failedLinkStore.disk == [linkEntry],
+           "Failed post-ready transition requires address review while retaining saved link and protections")
+    failedLink.retry(followPage)
+    expect(failedLink.flushCommands().isEmpty && followPage.generation == followCmd.generation &&
+           followPage.load == .failed && failedLink.entries == [linkEntry],
+           "retry() blocks immediate request when needsAddressReview is true")
+    let reviewTab = failedLink.newTab()!
+    expect(!failedLink.flushCommands().contains { [.open, .navigate, .reload, .restore].contains($0.kind) },
+           "Preparing review dashboard sends no request")
+    let openedReview = failedLink.open(destURL, in: reviewTab)
+    let reviewCmd = navigation(failedLink, .open)
+    expect(openedReview === reviewTab && reviewCmd.key == reviewTab.key && reviewCmd.url == destURL &&
+           followPage.load == .failed && failedLink.entries == [linkEntry],
+           "Explicit submission on review tab opens one independent GET and preserves failed page and saved link")
+    _ = failedLink.receive(PageEvent(command: reviewCmd, outcome: .succeeded, url: destURL))
+    failedLink.navigate(reviewTab, kind: .back)
+    let backRefused = navigation(failedLink, .back)
+    _ = failedLink.receive(PageEvent(command: backRefused, outcome: .unsupported, url: destURL))
+    let thirdURL = "https://trails.example/third"
+    _ = failedLink.receive(PageEvent(command: backRefused, outcome: .updated, url: thirdURL))
+    _ = failedLink.receive(PageEvent(command: backRefused, outcome: .failed, detail: "HTTP 503"))
+    expect(failedLink.needsAddressReview(reviewTab) && reviewTab.loadedURL == destURL && reviewTab.url == thirdURL,
+           "Refused back preserves loadedURL so later post-ready failure requires review")
+    failedLink.retry(reviewTab)
+    expect(failedLink.flushCommands().isEmpty, "Retry after refused-back post-ready failure sends no request")
+
+    let earlyBackPage = failedLink.open("https://trails.example/early-a", force: true)!
+    _ = navigation(failedLink, .open)
+    failedLink.navigate(earlyBackPage, kind: .back)
+    let earlyBackCmd = navigation(failedLink, .back)
+    _ = failedLink.receive(PageEvent(command: earlyBackCmd, outcome: .unsupported, url: "https://trails.example/early-a"))
+    expect(earlyBackPage.loadedURL == nil && earlyBackPage.completed != nil && earlyBackPage.load == .ready,
+           "Back refused before first success leaves loadedURL nil with completed set")
+    _ = failedLink.receive(PageEvent(command: earlyBackCmd, outcome: .updated, url: "https://trails.example/early-c"))
+    _ = failedLink.receive(PageEvent(command: earlyBackCmd, outcome: .failed, detail: "HTTP 503"))
+    expect(failedLink.needsAddressReview(earlyBackPage),
+           "Post-ready failure after early refused back requires address review")
+    failedLink.retry(earlyBackPage)
+    expect(failedLink.flushCommands().isEmpty,
+           "Retry after early refused back and post-ready failure queues nothing")
+
+    let roundTripURL = "https://trails.example/roundtrip-a"
+    let roundTripPage = ready(failedLink, url: roundTripURL)
+    let roundTripCmd = roundTripPage.completed!
+    _ = failedLink.receive(PageEvent(command: roundTripCmd, outcome: .updated, url: "https://trails.example/roundtrip-b"))
+    _ = failedLink.receive(PageEvent(command: roundTripCmd, outcome: .failed, url: roundTripURL, detail: "HTTP 503"))
+    expect(failedLink.needsAddressReview(roundTripPage) && roundTripPage.url == roundTripURL,
+           "A updated to B then failed back at A still requires review on live session")
+    failedLink.retry(roundTripPage)
+    expect(failedLink.flushCommands().isEmpty, "Retry after A to B to failed A queues nothing")
+
+    let directFail = failedLink.open("https://trails.example/direct-fail", force: true)!
+    let directCmd = navigation(failedLink, .open)
+    _ = failedLink.receive(PageEvent(command: directCmd, outcome: .updated, url: "https://trails.example/pending-redirect"))
+    _ = failedLink.receive(PageEvent(command: directCmd, outcome: .failed, detail: "HTTP 503"))
+    expect(!failedLink.needsAddressReview(directFail) && directFail.completed == nil,
+           "Pending redirect failure before initial load does not set needsAddressReview")
+    failedLink.retry(directFail)
+    let directRetry = navigation(failedLink, .navigate)
+    expect(directRetry.key == directFail.key && directRetry.generation == directCmd.generation + 1,
+           "Direct failure prior to initial load still retries in place")
+
+    let sameURLPage = ready(failedLink, url: "https://trails.example/same-address")
+    let sameDone = sameURLPage.completed!
+    _ = failedLink.receive(PageEvent(command: sameDone, outcome: .failed, detail: "HTTP 503"))
+    expect(failedLink.needsAddressReview(sameURLPage) && sameURLPage.loadedURL == sameURLPage.url,
+           "Live same-address failure after ready requires address review")
+    failedLink.retry(sameURLPage)
+    expect(failedLink.flushCommands().isEmpty && sameURLPage.generation == sameDone.generation,
+           "Live same-address post-ready failure queues nothing on retry")
+
+    let savedSameURL = "https://trails.example/saved-same"
+    expect(failedLink.saveLink(savedSameURL, title: "Saved same"), "Save link for same-address failure")
+    let savedSameEntry = failedLink.entries.first { $0.url == savedSameURL }!
+    failedLink.reopen(savedSameEntry.id)
+    let savedSameCmd = navigation(failedLink, .open)
+    _ = failedLink.receive(PageEvent(command: savedSameCmd, outcome: .succeeded, url: savedSameURL))
+    let savedSamePage = failedLink.current!
+    _ = failedLink.receive(PageEvent(command: savedSameCmd, outcome: .failed, detail: "HTTP 503"))
+    expect(!failedLink.needsAddressReview(savedSamePage) && savedSamePage.savedID == savedSameEntry.id,
+           "Still-associated saved link on same-address failure stays eligible for fresh-tab retry")
+    failedLink.retry(savedSamePage)
+    let savedSameRetry = navigation(failedLink, .open)
+    expect(savedSameRetry.key != savedSamePage.key && savedSameRetry.url == savedSameURL &&
+           savedSamePage.load == .failed && failedLink.entries.contains(savedSameEntry),
+           "Retrying same-address failed saved link opens a fresh copy in a separate tab")
+
+    let simSession = session(simulated: true)
+    let simSamePage = ready(simSession, url: "https://trails.example/sim-same")
+    let simSameDone = simSamePage.completed!
+    _ = simSession.receive(PageEvent(command: simSameDone, outcome: .failed, detail: "Simulated renderer failure"))
+    expect(!simSession.needsAddressReview(simSamePage),
+           "Simulated same-address post-ready failure still retries in place")
+    simSession.retry(simSamePage)
+    let simSameRetry = navigation(simSession, .navigate)
+    expect(simSameRetry.key == simSamePage.key && simSameRetry.url == simSamePage.url,
+           "Simulated same-address retry stays in place")
+    _ = simSession.receive(PageEvent(command: simSameRetry, outcome: .succeeded, url: simSamePage.url))
+    simSession.navigate(simSamePage, kind: .back)
+    let simBackCmd = navigation(simSession, .back)
+    _ = simSession.receive(PageEvent(command: simBackCmd, outcome: .succeeded, url: simSamePage.url))
+    _ = simSession.receive(PageEvent(command: simBackCmd, outcome: .failed, detail: "Simulated renderer failure"))
+    expect(!simSession.needsAddressReview(simSamePage),
+           "Succeeded history navigation restores normal simulated same-address retry")
+
+    for historyKind in [PageCommand.Kind.back, .forward] {
+        let sameFailed = ready(failedLink, url: "https://trails.example/hist-same-\(historyKind.rawValue)")
+        let sameCmd = sameFailed.completed!
+        _ = failedLink.receive(PageEvent(command: sameCmd, outcome: .failed, detail: "HTTP 503"))
+        failedLink.navigate(sameFailed, kind: historyKind)
+        expect(failedLink.flushCommands().isEmpty && sameFailed.generation == sameCmd.generation &&
+               sameFailed.load == .failed && failedLink.needsAddressReview(sameFailed),
+               "\(historyKind.rawValue) on failed same-address page is a no-op keeping review state")
+        failedLink.retry(sameFailed)
+        failedLink.navigate(sameFailed, kind: .reload)
+        expect(failedLink.flushCommands().isEmpty && failedLink.needsAddressReview(sameFailed),
+               "Retry and reload remain blocked after \(historyKind.rawValue) on failed same-address page")
+
+        let diffFailed = ready(failedLink, url: "https://trails.example/hist-diff-\(historyKind.rawValue)")
+        let diffCmd = diffFailed.completed!
+        let diffDest = "https://trails.example/hist-dest-\(historyKind.rawValue)"
+        _ = failedLink.receive(PageEvent(command: diffCmd, outcome: .updated, url: diffDest))
+        _ = failedLink.receive(PageEvent(command: diffCmd, outcome: .failed, detail: "HTTP 503"))
+        failedLink.navigate(diffFailed, kind: historyKind)
+        expect(failedLink.flushCommands().isEmpty && diffFailed.generation == diffCmd.generation &&
+               diffFailed.url == diffDest && failedLink.needsAddressReview(diffFailed),
+               "\(historyKind.rawValue) on failed changed-address page is a no-op keeping review state")
+        failedLink.retry(diffFailed)
+        failedLink.navigate(diffFailed, kind: .reload)
+        expect(failedLink.flushCommands().isEmpty && failedLink.needsAddressReview(diffFailed),
+               "Retry and reload remain blocked after \(historyKind.rawValue) on failed changed-address page")
+
+        let inFlightSame = ready(failedLink, url: "https://trails.example/hist-inflight-same-\(historyKind.rawValue)")
+        failedLink.navigate(inFlightSame, kind: historyKind)
+        let inFlightSameCmd = navigation(failedLink, historyKind)
+        _ = failedLink.receive(PageEvent(command: inFlightSameCmd, outcome: .failed, detail: "History refused"))
+        expect(inFlightSame.load == .failed && inFlightSame.completed == nil &&
+               failedLink.needsAddressReview(inFlightSame),
+               "Failed \(historyKind.rawValue) from ready same-address page requires review")
+        failedLink.retry(inFlightSame)
+        failedLink.navigate(inFlightSame, kind: .reload)
+        expect(failedLink.flushCommands().isEmpty,
+               "Retry and reload queue nothing after failed \(historyKind.rawValue) at same address")
+
+        let inFlightDiff = ready(failedLink, url: "https://trails.example/hist-inflight-diff-\(historyKind.rawValue)")
+        let inFlightDiffDone = inFlightDiff.completed!
+        let inFlightDest = "https://trails.example/hist-inflight-dest-\(historyKind.rawValue)"
+        _ = failedLink.receive(PageEvent(command: inFlightDiffDone, outcome: .updated, url: inFlightDest))
+        failedLink.navigate(inFlightDiff, kind: historyKind)
+        let inFlightDiffCmd = navigation(failedLink, historyKind)
+        _ = failedLink.receive(PageEvent(command: inFlightDiffCmd, outcome: .failed, detail: "HTTP 503"))
+        expect(inFlightDiff.load == .failed && inFlightDiff.url == inFlightDest &&
+               inFlightDiff.completed == nil && failedLink.needsAddressReview(inFlightDiff),
+               "Failed \(historyKind.rawValue) during transition to B requires review")
+        failedLink.retry(inFlightDiff)
+        failedLink.navigate(inFlightDiff, kind: .reload)
+        expect(failedLink.flushCommands().isEmpty,
+               "Retry and reload queue nothing after failed \(historyKind.rawValue) during transition to B")
+
+        let explicitURL = "https://trails.example/hist-reset-\(historyKind.rawValue)"
+        failedLink.navigate(inFlightDiff, kind: .navigate, to: explicitURL)
+        let resetCmd = navigation(failedLink, .navigate)
+        _ = failedLink.receive(PageEvent(command: resetCmd, outcome: .failed, detail: "HTTP 503"))
+        expect(!failedLink.needsAddressReview(inFlightDiff) && inFlightDiff.url == explicitURL,
+               "Explicit navigation resets review requirement for a fresh initial GET failure")
+        failedLink.retry(inFlightDiff)
+        let resetRetry = navigation(failedLink, .navigate)
+        expect(resetRetry.key == inFlightDiff.key && resetRetry.url == explicitURL &&
+               resetRetry.generation == resetCmd.generation + 1,
+               "Genuine initial GET failure after explicit navigation retries in place")
+    }
+
+    var observedReloadChecks = [(PageKey, UInt64, String)]()
+    let reloadSafeURL = "https://trails.example/reload-safe"
+    let reloadSafe = ready(failedLink, url: reloadSafeURL)
+    let reloadSafeGen = reloadSafe.generation
+    failedLink.canRestartReload = { key, generation, url in
+        observedReloadChecks.append((key, generation, url))
+        return true
+    }
+    failedLink.navigate(reloadSafe, kind: .reload)
+    let safeReloadCmd = navigation(failedLink, .reload)
+    expect(observedReloadChecks.count == 1 && observedReloadChecks[0].0 == reloadSafe.key &&
+           observedReloadChecks[0].1 == reloadSafeGen && observedReloadChecks[0].2 == reloadSafeURL &&
+           safeReloadCmd.generation == reloadSafeGen + 1,
+           "Reload queries canRestartReload with the pre-increment generation and current URL")
+    _ = failedLink.receive(PageEvent(command: safeReloadCmd, outcome: .failed, detail: "HTTP 503"))
+    expect(!failedLink.needsAddressReview(reloadSafe),
+           "Verified host GET reload failure stays eligible for in-place safe GET retry")
+    failedLink.retry(reloadSafe)
+    let safeReloadRetry = navigation(failedLink, .navigate)
+    expect(safeReloadRetry.key == reloadSafe.key && safeReloadRetry.url == reloadSafeURL &&
+           safeReloadRetry.generation == safeReloadCmd.generation + 1,
+           "Verified host GET reload failure retries in place")
+    _ = failedLink.receive(PageEvent(command: safeReloadRetry, outcome: .succeeded, url: reloadSafeURL))
+    expect(!failedLink.receive(PageEvent(command: safeReloadCmd, outcome: .failed, detail: "Stale")) &&
+           reloadSafe.load == .ready,
+           "Stale reload failure cannot affect a newer generation")
+
+    let redirectReload = ready(failedLink, url: "https://trails.example/reload-redir-a")
+    failedLink.navigate(redirectReload, kind: .reload)
+    let redirectReloadCmd = navigation(failedLink, .reload)
+    let redirectDest = "https://trails.example/reload-redir-b"
+    _ = failedLink.receive(PageEvent(command: redirectReloadCmd, outcome: .updated, url: redirectDest))
+    _ = failedLink.receive(PageEvent(command: redirectReloadCmd, outcome: .failed, detail: "HTTP 503"))
+    expect(redirectReload.url == redirectDest && failedLink.needsAddressReview(redirectReload),
+           "Reload redirect destination does not inherit host GET retry status")
+    failedLink.retry(redirectReload)
+    failedLink.navigate(redirectReload, kind: .reload)
+    expect(failedLink.flushCommands().isEmpty, "Failed reload redirect requires review")
+
+    let failURLReload = ready(failedLink, url: "https://trails.example/reload-failurl-a")
+    failedLink.navigate(failURLReload, kind: .reload)
+    let failURLReloadCmd = navigation(failedLink, .reload)
+    let failURLDest = "https://trails.example/reload-failurl-b"
+    _ = failedLink.receive(PageEvent(command: failURLReloadCmd, outcome: .failed, url: failURLDest, detail: "HTTP 503"))
+    expect(failURLReload.url == failURLDest && failedLink.needsAddressReview(failURLReload),
+           "Reload failure carrying a redirected URL requires review")
+    failedLink.retry(failURLReload)
+    expect(failedLink.flushCommands().isEmpty, "Retry after redirected reload failure queues nothing")
+
+    let postReloadSame = ready(failedLink, url: "https://trails.example/post-same")
+    let postReloadSameGen = postReloadSame.generation
+    failedLink.canRestartReload = { _, _, _ in false }
+    failedLink.navigate(postReloadSame, kind: .reload)
+    let postReloadSameCmd = navigation(failedLink, .reload)
+    expect(postReloadSameCmd.generation == postReloadSameGen + 1,
+           "User-initiated reload on non-restartable document is still issued")
+    _ = failedLink.receive(PageEvent(command: postReloadSameCmd, outcome: .failed, detail: "HTTP 503"))
+    expect(failedLink.needsAddressReview(postReloadSame),
+           "Failed reload of non-restartable same-URL document requires review")
+    failedLink.retry(postReloadSame)
+    failedLink.navigate(postReloadSame, kind: .reload)
+    expect(failedLink.flushCommands().isEmpty, "Retry and reload blocked after non-restartable reload failure")
+
+    let postReloadPending = ready(failedLink, url: "https://trails.example/post-pending-a")
+    let postReloadPendingDone = postReloadPending.completed!
+    _ = failedLink.receive(PageEvent(command: postReloadPendingDone, outcome: .updated, url: "https://trails.example/post-pending-b"))
+    failedLink.navigate(postReloadPending, kind: .reload)
+    let postReloadPendingCmd = navigation(failedLink, .reload)
+    _ = failedLink.receive(PageEvent(command: postReloadPendingCmd, outcome: .failed, detail: "HTTP 503"))
+    expect(failedLink.needsAddressReview(postReloadPending) &&
+           postReloadPending.url == "https://trails.example/post-pending-b",
+           "Failed reload during pending POST transition requires review")
+    failedLink.retry(postReloadPending)
+    expect(failedLink.flushCommands().isEmpty, "Retry after pending-POST reload failure queues nothing")
+
+    let noCallbackReload = ready(failedLink, url: "https://trails.example/no-callback")
+    failedLink.canRestartReload = nil
+    failedLink.navigate(noCallbackReload, kind: .reload)
+    let noCallbackCmd = navigation(failedLink, .reload)
+    _ = failedLink.receive(PageEvent(command: noCallbackCmd, outcome: .failed, detail: "HTTP 503"))
+    expect(failedLink.needsAddressReview(noCallbackReload),
+           "Live reload with no restartability callback fails closed to address review")
+    failedLink.retry(noCallbackReload)
+    expect(failedLink.flushCommands().isEmpty, "Retry after unverified reload failure queues nothing")
+
+    let afterHistoryReload = ready(failedLink, url: "https://trails.example/after-history")
+    failedLink.navigate(afterHistoryReload, kind: .back)
+    let refusedHistoryCmd = navigation(failedLink, .back)
+    _ = failedLink.receive(PageEvent(command: refusedHistoryCmd, outcome: .unsupported, url: afterHistoryReload.url))
+    var calledAfterHistory = false
+    failedLink.canRestartReload = { _, _, _ in calledAfterHistory = true; return true }
+    failedLink.navigate(afterHistoryReload, kind: .reload)
+    let afterHistoryReloadCmd = navigation(failedLink, .reload)
+    _ = failedLink.receive(PageEvent(command: afterHistoryReloadCmd, outcome: .failed, detail: "HTTP 503"))
+    expect(!calledAfterHistory && failedLink.needsAddressReview(afterHistoryReload),
+           "Reload preserves reviewOnFailure set by prior Back/Forward")
+    failedLink.retry(afterHistoryReload)
+    expect(failedLink.flushCommands().isEmpty, "Retry after history-tainted reload failure queues nothing")
+
+    let unsupportedReload = ready(failedLink, url: "https://trails.example/reload-unsupported")
+    failedLink.canRestartReload = { _, _, _ in false }
+    failedLink.navigate(unsupportedReload, kind: .reload)
+    let unsupportedReloadCmd = navigation(failedLink, .reload)
+    _ = failedLink.receive(PageEvent(command: unsupportedReloadCmd, outcome: .unsupported, url: unsupportedReload.url))
+    expect(unsupportedReload.load == .ready && !failedLink.needsAddressReview(unsupportedReload),
+           "Unsupported reload retains the ready surface without false failure")
+    failedLink.canRestartReload = nil
     let model = session()
     expect(model.saveLink(secondURL), "Add unopened URL")
     expect(model.flushCommands().isEmpty, "Save link does not navigate")
@@ -580,9 +1052,14 @@ private func livePageSafety() {
     expect(engine.pages[live.key]?.draft == "Do not clear this draft" && live.generation == initialGeneration,
            "Retry keeps the original live view and draft")
     expect(!other.receive(PageEvent(command: done, outcome: .failed)), "Do not repeat a renderer failure")
+    expect(other.needsAddressReview(page), "Live post-load failure requires explicit address review")
     other.retry(page)
+    expect(other.flushCommands().isEmpty && page.generation == done.generation,
+           "Unreviewed retry after live post-load failure queues no navigation")
+    other.navigate(page, kind: .navigate, to: firstURL)
     let retry = navigation(other, .navigate)
-    expect(retry.generation == done.generation + 1 && retry.url == firstURL, "Post-load failure is recoverable")
+    expect(retry.generation == done.generation + 1 && retry.url == firstURL,
+           "Explicit navigation after live post-load failure advances generation")
     other.receive(PageEvent(command: retry, outcome: .succeeded, url: firstURL))
     expect(!other.receive(PageEvent(command: done, outcome: .failed, detail: "Late failure")) && page.load == .ready,
            "Old renderer failure cannot replace a newer successful generation")

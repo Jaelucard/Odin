@@ -143,6 +143,14 @@ private final class Odin: NSObject, NSApplicationDelegate {
             }
             shell.confirmReopen = { managed.confirms($0, generation: $1, url: $2) }
             shell.onKeepChange = { managed.keep($0, generation: $1, value: $2) }
+            shell.state.canRestartReload = { [weak engine, weak managed] key, generation, url in
+                guard engine?.restartable(key, generation: generation, url: url) == true else { return false }
+                if options.fixtureOrigin != nil && !options.unclassifiedPages {
+                    return managed?.confirms(key, generation: generation, url: url) == true
+                        && managed?.tabs[key]?.navigation == "get"
+                }
+                return true
+            }
             #if RECOVERY
             if options.mode != .benchmark {
                 if let origin = options.fixtureOrigin, !options.unclassifiedPages {
@@ -165,6 +173,7 @@ private final class Odin: NSObject, NSApplicationDelegate {
                     return engine.restartable(key, generation: generation, url: url)
                 }
                 persistence.onNoticeChange = { [weak shell] in shell?.showNotice() }
+                persistence.onReconcile = { [weak shell] in shell?.refresh(.preserve, persist: false) }
                 managed.authorizeRestart = { [weak persistence] command in
                     guard let persistence else { throw LaunchError("No active session") }
                     try persistence.authorize(command)

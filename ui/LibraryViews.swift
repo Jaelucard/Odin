@@ -269,7 +269,7 @@ extension ProductWindowController {
 
     private func reviewMenu(_ page: ProductPage) -> NSMenu {
         let menu = NSMenu()
-        menu.choice("Save for later") { [weak self] in self?.save(page) }
+        menu.choice("Save for later") { [weak self] in _ = self?.save(page) }
         menu.choice("Dismiss for three days") { [weak self] in page.dismissedAt = self?.state.clock(); self?.refresh() }
         menu.choice("Exclude this tab") { [weak self] in page.excluded = true; self?.refresh() }
         return menu

@@ -815,6 +815,58 @@ def exercise_minimize(binary):
         return results
 
 
+def exercise_saved_retry(binary, origin):
+    with isolated_workspace(binary, "saved-retry") as (ui, profile):
+        url = origin + "/checks/keys"
+        ui.enter(143, url, 13)
+        ui.wait_text(103, "Key probe", 15)
+        ui.click(100)
+        ui.panel("Visit Later")
+        ui.click(160)
+        ui.items(1)
+        ui.click(152)
+        ui.visible(150, False)
+        ui.click(135)
+        ui.wait_text(171, "New tab")
+        ui.click(100)
+        ui.panel("Visit Later")
+        ui.items(1)
+        ui.click(165)
+        ui.visible(150, False)
+        ui.wait_text(104, "Key probe", 15)
+        library = profile / "library-v1.json"
+        saved = library.read_bytes()
+        for original, control in ((104, None), (105, 176), (106, 141)):
+            ui.wait_focus(0)
+            ui.post(0, 0x0102, ord("x"), 1)
+            ui.wait_text(original, "Edited draft")
+            if control is None:
+                ui.post(0, 0x0100, 116, 1)
+                ui.post(0, 0x0101, 116, 0xc0000001)
+            elif control == 176:
+                ui.visible(176)
+                until(lambda: ui.text(176), lambda s: "retry" in s.lower(), "visible retry action")
+                point = (10 << 16) | 24
+                ui.post(176, 0x0201, 1, point)
+                ui.post(176, 0x0202, 0, point)
+            else:
+                ui.click(control)
+            until(lambda: ui.prompt() or ui.text(original + 1) == "Key probe", bool,
+                  f"independent saved page retry via {control or 'F5'}", seconds=14)
+            require(not ui.prompt(), "retry asked to discard a live draft")
+            ui.wait_text(original, "Edited draft")
+            ui.wait_text(original + 1, "Key probe")
+            require(library.read_bytes() == saved, "unconfirmed reload consumed the saved link")
+        for tab in (104, 105, 106):
+            ui.click(tab)
+            ui.wait_text(tab, "Edited draft")
+            ui.wait_text(143, url)
+        ui.visible(108, False)
+        ui.post(0, 0x0010)
+        ui.answer(6, "discard synthetic saved-page drafts")
+        require(ui.process.wait(12) == 0, "saved retry workspace failed to shut down")
+
+
 def exercise_retry(binary, origin, refuse):
     with isolated_workspace(binary, "retry") as (ui, _):
         try:
@@ -952,6 +1004,13 @@ def exercise_groups(binary, origin):
         ui.visible(105)
         for control in (103, 104):
             require("Study" in ui.text(control), "group members not expanded")
+        ui.click(105)
+        ui.wait_text(171, "New tab")
+        ui.wait_text(143, "")
+        ui.wait_focus(143)
+        ui.enter(143, "discard this address", 27)
+        ui.wait_focus(0)
+        ui.wait_text(143, "")
         ui.close()
 
 
@@ -1013,6 +1072,7 @@ def main():
             exercise_workspace(binary, origin)
             restore_activation = exercise_minimize(binary)
             exercise_retry(binary, origin, refuse)
+            exercise_saved_retry(binary, origin)
             exercise_end_session(binary, origin)
             exercise_end_session(binary, origin, end_with_menu=True)
             exercise_prompt_end(binary, origin)

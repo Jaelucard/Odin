@@ -45,6 +45,8 @@ final class ProductPage {
     var screen: ProductScreen
     var generation: UInt64 = 0
     var url: String
+    var loadedURL: String?
+    var reviewOnFailure = false
     var title: String
     var load: ProductLoad = .local
     var pending: PageCommand?
@@ -196,7 +198,9 @@ final class ProductSession {
     var confirmArchive: ((PageKey, UInt64, String) throws -> Bool)?
     var confirmReopen: ((PageKey, UInt64, String) -> Bool)?
     var confirmReopenSession: ((PageKey, UInt64, String) throws -> Bool)?
+    var onReopenSessionFailure: ((ProductPage, UUID, UInt64, String, String, UUID?) -> Void)?
     var onKeepChange: ((PageKey, UInt64, String) -> Bool)?
+    var canRestartReload: ((PageKey, UInt64, String) -> Bool)?
     var workspaces: [ProductWorkspace]
     var workspace: ProductWorkspace
     var profile: String { workspace.profile }
@@ -214,6 +218,14 @@ final class ProductSession {
 
     var hasPossibleEdits: Bool {
         profilePages.contains { $0.protections.contains(ProductPage.editWarning) }
+    }
+
+    func needsAddressReview(_ page: ProductPage) -> Bool {
+        guard page.load == .failed else { return false }
+        if page.reviewOnFailure { return true }
+        guard page.completed != nil else { return false }
+        if let loaded = page.loadedURL, page.url != loaded { return true }
+        return !simulated && page.savedID == nil
     }
     var visible: [ProductPage] {
         guard let selected = workspace.selected else { return [] }

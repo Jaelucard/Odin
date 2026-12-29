@@ -94,7 +94,7 @@ pub struct Model {
     pub bookmarked: bool,
     pub status: String,
     pub has_notice: bool,
-    pub split_retry: bool,
+    pub status_retry: bool,
     pub panel: Option<Section>,
     pub placeholder: Option<Placeholder>,
     pub panes: Vec<Item>,
@@ -330,7 +330,7 @@ impl Chrome {
             STATUS,
             [0, bottom, w, h - bottom],
             &model.status,
-            flag(model.split_retry, ACTIVE),
+            flag(model.status_retry, ACTIVE),
         );
         let layout = Layout::new(
             f64::from(width) / f64::from(scale),
@@ -682,7 +682,7 @@ impl Chrome {
             ACCEPT => Command::Activate(self.selected()?),
             ORGANIZE => Command::Edit(self.selected()?),
             REMOVE => Command::Remove(self.selected()?),
-            STATUS if model.split_retry => Command::Reload,
+            STATUS if model.status_retry => Command::Reload,
             LEFT | RIGHT if !model.panes.get(id - LEFT)?.active => Command::Pane,
             _ => return None,
         })

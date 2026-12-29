@@ -67,6 +67,7 @@ impl Product {
                     let (mods, key) = match text.unwrap_or_default() {
                         "new-tab" => (2, b'T'),
                         "close-tab" => (2, b'W'),
+                        "reload" => (2, b'R'),
                         "bookmark" => (2, b'D'),
                         "address" => (2, b'L'),
                         "pane" => (6, b'P'),

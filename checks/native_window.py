@@ -36,9 +36,10 @@ def site(*, restart_fault=None, disconnect=False):
                            "text/html; charset=utf-8")
                 return
             if self.path == "/checks/keys.js":
-                self.reply(b'let down = null; addEventListener("keydown", e => { down = e.key });'
-                           b'addEventListener("keyup", e => { if (down === e.key) document.title = "Key " + e.key });'
-                           b'addEventListener("input", () => { document.title = "Edited draft" });'
+                self.reply(b'let down = null, edited = false; addEventListener("keydown", e => { down = e.key });'
+                           b'addEventListener("keyup", e => { if (down === e.key && !edited) document.title = "Key " + e.key });'
+                           b'addEventListener("input", e => { const field = document.querySelector("textarea");'
+                           b'if (field && e && e.target === field && field.value === "x") { edited = true; document.title = "Edited draft" } });'
                            b'addEventListener("load", () => { document.querySelector("textarea").focus();'
                            b'requestAnimationFrame(() => requestAnimationFrame(() => { document.title = "Key probe" })) })',
                            "text/javascript; charset=utf-8")

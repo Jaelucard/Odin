@@ -21,11 +21,49 @@ and [Windows controls](../checks/windows_ui.py). Run
 platforms. See the [shortcut guide](../scripts/windows.md#use-the-windows-workspace)
 for native differences.
 
+For a saved page that failed before a document loaded, Retry can issue a
+safe GET on the same tab with the next navigation generation. A retry
+with a live document or edits opens a separate tab and preserves the
+original. Typing the address in a new tab skips failed attempts. Selecting
+the link in Visit Later returns to the existing attempt.
+
+If you follow a link after the page loads, Reload uses the new address
+and leaves the original link in Visit Later. If an ordinary page fails
+after it first loaded, Odin may be unable to tell a form submission from
+a renderer failure, even at the same address. Reload prepares the address
+in a new tab for review. Press Return or Enter to send a fresh GET.
+The failed tab stays open.
+
+After a failed session write, a later save can clear the page warning
+only after verifying the same page, generation, URL and saved session.
+The link stays in Visit Later.
+
 A session save failure leaves recent changes pending. Both shells retry
 with increasing delays up to eight seconds. Closing the regular window
 during a failure offers a retry, a return to the open window or an
 explicit choice to close without saving. Editing protection is separate
 from this metadata check. Session saves never back up form contents.
+
+## Compare recordings
+
+Run the [Mac checks](../README.md#mac-native-build) and
+[Windows checks](../scripts/windows.md#check-the-full-window) on the same
+commit. With the two output folders available on one machine, pass the
+matching trace files to the comparison tool. For example, with copies
+under `mac` and `windows`, run the following from the project root.
+
+```sh
+python -m checks.compare_workspaces mac/workflow/workflow.jsonl windows/workflow/workflow.jsonl
+python -m checks.compare_workspaces mac/workflow-drop/workflow.jsonl windows/workflow-drop/workflow.jsonl
+python -m checks.compare_workspaces mac/ordinary/ordinary.jsonl windows/ordinary/ordinary.jsonl
+```
+
+The check requires two successful runs with the same revision and step
+sequence. It compares tab identities across each run, URLs, load state,
+failures, generations, edits, focus, visibility, split panes, overview,
+keep settings and saved addresses. It ignores ephemeral ports, random
+identifiers, platform-specific text and drawing. Each native test
+separately checks its own documents, requests and stored data.
 
 ## Integration
 
@@ -33,7 +71,7 @@ from this metadata check. Session saves never back up form contents.
 - `ProductWindowController(engine: SimulatedBrowserEngine())` opts into synthetic pages, demo projects, a simulation badge and test controls. The private simulation runs a separate engine and window with its own ephemeral identity. No additional live profile or private browsing is enabled.
 - `--bench` starts with zero pages and no library, history, samples or shell persistence. The runner calls `benchOpen(key:url:)` for each distinct test key and `benchSelect(key:)` to return. A same-generation unsolicited successful unload preserves the URL. Selecting it sends restore with the next generation, followed by select.
 - Assign `confirmArchive` on the main actor to a synchronous throwing callback taking the source key, generation and URL. The shell commits a versioned link and checks the readback first. Only a positive confirmation for the still-current, unprotected source permits closing it. Nil, rejection, failed write, split or a concurrent state change keeps the original open. The shell never sends a live unload.
-- Assign `confirmReopen` to verify the intended live document for the target key, generation and URL. A live session must also supply `confirmReopenSession`. Before consuming a temporary entry, both shells commit and verify the replacement session record for the same page key, generation and URL. A failed write leaves the saved link intact. Failed, ambiguous, stale, unexpected and unchecked results keep the record. An existing duplicate keeps its record too. A live duplicate offers a separate copy.
+- Assign `confirmReopen` to verify the intended live document for the target key, generation and URL. A live session must also supply `confirmReopenSession`. Before consuming a temporary entry, both shells commit and verify the replacement session record for the same page key, generation and URL. A failed write leaves the saved link intact. Failed, ambiguous, stale, unexpected and unchecked results keep the record. Selecting an existing tab does not consume a link. Only the verified navigation for the saved entry can do that.
 - `onKeepChange` receives the key, generation and one of `automatic`, `keep_loaded`, `keep_running`. The local indicator changes only on confirmation. Pinning is independent.
 - The regular prototype stores link records in `Application Support/Odin/TestShell/test/library-v1.json`. The initializer accepting `libraryStore:` allows a test-specific implementation. Each simulation uses its own temporary directory. Private and benchmark modes do not instantiate the persistent library. Link records may include visited URLs, titles and navigation hints. Use synthetic data only.
 

@@ -48,7 +48,7 @@ extension ProductWindowController {
         let web = page.screen == .web
         menu.choice("Show details", icon: "info.circle") { [weak self] in self?.message("Tab details", page.details) }
         menu.choice("Save to Visit Later", enabled: web && !tab.split && !state.isPrivate && !state.benchmark,
-                    icon: "clock") { [weak self] in self?.save(page) }
+                    icon: "clock") { [weak self] in _ = self?.save(page) }
         if tab.split {
             menu.choice("Unlink panes") { [weak self] in self?.state.select(page.key); self?.perform(.unlink) }
         } else if web && tab.pin == .none {

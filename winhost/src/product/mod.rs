@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub(super) trait SessionEngine {
-    fn ids(&self) -> Vec<String>;
     fn ready(&self, id: &str) -> bool;
     fn url(&self, id: &str) -> Option<&str>;
     fn generation(&self, id: &str) -> Option<u64>;
@@ -33,9 +32,6 @@ pub(super) trait SessionEngine {
 }
 
 impl SessionEngine for Managed {
-    fn ids(&self) -> Vec<String> {
-        Managed::ids(self)
-    }
     fn ready(&self, id: &str) -> bool {
         Managed::ready(self, id)
     }
@@ -149,8 +145,10 @@ impl Project {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum Focus {
     Address(Option<String>),
+    Current,
     Page,
     Panel,
 }
@@ -160,6 +158,7 @@ struct Attempt {
     generation: u64,
     failure: Option<String>,
     checkpoint_pending_url: Option<String>,
+    loaded_url: Option<String>,
 }
 
 #[derive(Clone)]
@@ -214,6 +213,7 @@ pub struct Product {
     panel: Option<PanelState>,
     pinned: bool,
     notice: String,
+    notice_retry: Option<String>,
     focus: Option<Focus>,
     checkpoints: CheckpointSchedule,
     session_file: Option<PathBuf>,
@@ -250,6 +250,7 @@ impl Product {
             panel: None,
             pinned: false,
             notice: String::new(),
+            notice_retry: None,
             focus: None,
             checkpoints: CheckpointSchedule::default(),
             session_file: (!options.bench)
@@ -337,23 +338,53 @@ impl Product {
     fn clear_checkpoint_notice(&mut self) {
         if let Some(previous) = self.checkpoint_notice.take() {
             if self.notice == previous {
-                self.notice.clear();
+                self.clear_notice();
                 self.dirty = true;
             }
         }
     }
 
-    fn focus_current(&mut self) {
-        self.focus = Some(Focus::Page);
+    fn set_focus(&mut self, focus: Focus) {
+        self.focus = Some(focus);
         if let Some(id) = self.current().map(str::to_owned) {
             self.touched.insert(id, Instant::now());
         }
         self.changed();
     }
 
+    fn focus_current(&mut self) {
+        self.set_focus(Focus::Current);
+    }
+
+    fn focus_page(&mut self) {
+        self.set_focus(Focus::Page);
+    }
+
+    fn resolve_focus(&mut self, has_page: bool) {
+        if matches!(self.focus, Some(Focus::Current)) {
+            self.focus = Some(if !self.bench && self.current().is_some() && !has_page {
+                Focus::Address(None)
+            } else {
+                Focus::Page
+            });
+        }
+    }
+
     pub fn inform(&mut self, text: impl Into<String>) {
         self.notice = text.into();
+        self.notice_retry = None;
         self.dirty = true;
+    }
+
+    fn inform_retry(&mut self, id: &str, text: impl Into<String>) {
+        self.notice = text.into();
+        self.notice_retry = Some(id.to_owned());
+        self.dirty = true;
+    }
+
+    fn clear_notice(&mut self) {
+        self.notice.clear();
+        self.notice_retry = None;
     }
 
     fn dashboard(&mut self, prefill: Option<String>) -> Result<String, String> {
@@ -757,6 +788,39 @@ impl Product {
         })
     }
 
+    fn status_bar(
+        &self,
+        current: Option<&str>,
+        split_failure: Option<(String, bool)>,
+        keep: Option<&str>,
+    ) -> (String, bool, bool) {
+        let attempt_failure = current
+            .and_then(|id| self.attempts.get(id))
+            .and_then(|a| a.failure.as_deref());
+        let retry_notice = self.notice_retry.as_deref();
+        let notice_retryable =
+            retry_notice.is_some() && retry_notice == current && attempt_failure.is_some();
+        let show_notice = !self.notice.is_empty() && (retry_notice.is_none() || notice_retryable);
+        if show_notice {
+            (self.notice.clone(), true, notice_retryable)
+        } else if let Some((text, retryable)) = split_failure {
+            (text, false, retryable)
+        } else if let Some(text) = attempt_failure {
+            (attempt_failure_status(text), false, true)
+        } else {
+            (
+                match keep {
+                    Some("keep_loaded") => "Keep loaded",
+                    Some("keep_running") => "Keep running",
+                    _ => "",
+                }
+                .into(),
+                false,
+                false,
+            )
+        }
+    }
+
     fn model(&mut self, engine: &Managed) -> Model {
         let panel = self.section(engine);
         let current = self.current();
@@ -789,9 +853,6 @@ impl Product {
             .library
             .as_ref()
             .is_some_and(|lib| lib.records().iter().any(|r| r.url == url && r.bookmark));
-        let message = current
-            .and_then(|id| self.attempts.get(id))
-            .and_then(|a| a.failure.as_deref());
         let split_failure = current.filter(|_| is_split).and_then(|id| {
             engine.failure(id).map(|detail| {
                 split_failure_status(
@@ -804,24 +865,11 @@ impl Product {
                 )
             })
         });
-        let has_notice = !self.notice.is_empty();
-        let (status, split_retry) = if has_notice {
-            (self.notice.clone(), false)
-        } else if let Some((text, retryable)) = split_failure {
-            (text, retryable)
-        } else if let Some(text) = message {
-            (text.to_owned(), false)
-        } else {
-            (
-                match current.and_then(|id| engine.keep(id)) {
-                    Some("keep_loaded") => "Keep loaded",
-                    Some("keep_running") => "Keep running",
-                    _ => "",
-                }
-                .into(),
-                false,
-            )
-        };
+        let (status, has_notice, status_retry) = self.status_bar(
+            current,
+            split_failure,
+            current.and_then(|id| engine.keep(id)),
+        );
         Model {
             project: self.projects[self.active].name.clone(),
             tabs: self.tabs(engine),
@@ -830,7 +878,7 @@ impl Product {
             bookmarked,
             status,
             has_notice,
-            split_retry,
+            status_retry,
             panel,
             placeholder,
             panes,
@@ -846,6 +894,10 @@ impl Product {
     ) -> Result<(), String> {
         self.flush_due_checkpoint(engine, Instant::now());
         if self.dirty || force {
+            let has_page = self
+                .current()
+                .is_some_and(|id| engine.generation(id).is_some());
+            self.resolve_focus(has_page);
             if matches!(self.focus, Some(Focus::Page)) {
                 window.focus();
             }
@@ -853,7 +905,7 @@ impl Product {
             window.update_product(&model, self.current(), engine)?;
             if let Some(focus) = self.focus.take() {
                 match focus {
-                    Focus::Page => (),
+                    Focus::Page | Focus::Current => (),
                     Focus::Panel => window.product().focus_panel(),
                     Focus::Address(prefill) => window.product().focus_address(prefill.as_deref()),
                 }
@@ -862,6 +914,32 @@ impl Product {
         }
         window.paint_product(engine)?;
         Ok(())
+    }
+
+    fn clear_attempt_on_navigation(
+        &mut self,
+        id: &str,
+        generation: Option<u64>,
+        url: Option<&str>,
+    ) -> bool {
+        let Some(url) = url else {
+            return false;
+        };
+        let navigated = self.attempts.get(id).is_some_and(|attempt| {
+            generation == Some(attempt.generation)
+                && attempt
+                    .loaded_url
+                    .as_deref()
+                    .is_some_and(|loaded| loaded != url)
+        });
+        if !navigated {
+            return false;
+        }
+        self.attempts.remove(id);
+        if self.notice_retry.as_deref() == Some(id) {
+            self.clear_notice();
+        }
+        true
     }
 
     pub fn observe(&mut self, engine: &mut Managed, event: &Event) {
@@ -886,7 +964,10 @@ impl Product {
                     }
                 }
             }
-            Event::Updated { .. } => self.changed(),
+            Event::Updated { id } => {
+                self.clear_attempt_on_navigation(id, engine.generation(id), engine.url(id));
+                self.changed();
+            }
             _ => (),
         }
     }
@@ -920,6 +1001,10 @@ pub fn shortcut(mods: u32, key: u16) -> Option<Command> {
         (6, VK_0) => Command::Divider(0),
         _ => return None,
     })
+}
+
+pub(super) fn attempt_failure_status(detail: &str) -> String {
+    format!("{detail} Press F5 or click here to retry in a new tab.")
 }
 
 pub(super) fn split_failure_status(
@@ -1002,9 +1087,6 @@ mod durability_tests {
     }
 
     impl SessionEngine for FakeEngine {
-        fn ids(&self) -> Vec<String> {
-            vec![self.id.clone()]
-        }
         fn ready(&self, id: &str) -> bool {
             id == self.id
         }
@@ -1066,6 +1148,7 @@ mod durability_tests {
                 generation: 1,
                 failure: None,
                 checkpoint_pending_url: None,
+                loaded_url: None,
             },
         );
         let session_file = dir.join("recovery").join("odin-74657374.json");
@@ -1086,6 +1169,7 @@ mod durability_tests {
             panel: None,
             pinned: false,
             notice: String::new(),
+            notice_retry: None,
             focus: None,
             checkpoints,
             session_file: Some(session_file.clone()),
@@ -1180,7 +1264,7 @@ mod durability_tests {
     }
 
     #[test]
-    fn failed_load_and_ambiguous_reopen_retain_fresh_key_retry_after_checkpoint() {
+    fn ambiguous_reopen_keeps_fresh_key_and_failed_load_retries_in_place_after_checkpoint() {
         let dir = tempfile::tempdir().unwrap();
         let url = "http://127.0.0.1:8080/page/t19";
         let (mut product, entry, session_file) =
@@ -1268,12 +1352,18 @@ mod durability_tests {
             },
         );
         fail_product.primary_with(&mut fail_retry_engine).unwrap();
-        assert_eq!(fail_retry_engine.opened.len(), 1);
-        assert_ne!(fail_retry_engine.opened[0].0, "failed-load-1");
-        assert!(!fail_product.attempts.contains_key("failed-load-1"));
-        assert!(fail_product
-            .attempts
-            .contains_key(&fail_retry_engine.opened[0].0));
+        assert!(fail_retry_engine.opened.is_empty());
+        assert_eq!(
+            fail_retry_engine.retried_in_place,
+            vec![("failed-load-1".into(), 2)]
+        );
+        assert_eq!(fail_product.space().tabs.len(), 1);
+        assert_eq!(fail_product.current(), Some("failed-load-1"));
+        let retried = fail_product.attempts.get("failed-load-1").unwrap();
+        assert_eq!(retried.entry, fail_entry);
+        assert_eq!(retried.generation, 2);
+        assert!(retried.failure.is_none());
+        assert!(retried.checkpoint_pending_url.is_none());
         assert!(fail_product
             .library
             .as_ref()
@@ -1426,12 +1516,37 @@ mod durability_tests {
         can_retry_ordinary: bool,
     }
 
+    impl FakePage {
+        fn ready(url: &str) -> Self {
+            Self {
+                url: url.into(),
+                generation: 1,
+                failure: None,
+                edited: false,
+                review_address: false,
+                needs_restore: false,
+                has_saved_restore: false,
+                can_retry_ordinary: false,
+            }
+        }
+
+        fn failed(url: &str, detail: &str) -> Self {
+            Self {
+                failure: Some(detail.into()),
+                can_retry_ordinary: true,
+                ..Self::ready(url)
+            }
+        }
+    }
+
     #[derive(Default)]
     struct FakeRetryEngine {
         pages: HashMap<String, FakePage>,
         restored: Vec<String>,
         retried_in_place: Vec<(String, u64)>,
         opened: Vec<(String, String)>,
+        fail_retry_ordinary: Option<String>,
+        skip_retry_generation_bump: bool,
     }
 
     impl actions::RetryEngine for FakeRetryEngine {
@@ -1501,11 +1616,16 @@ mod durability_tests {
             Ok(())
         }
         fn retry_ordinary(&mut self, id: &str) -> Result<(), String> {
+            if let Some(error) = &self.fail_retry_ordinary {
+                return Err(error.clone());
+            }
             let page = self.pages.get_mut(id).ok_or("Unknown tab")?;
             if page.edited || !page.can_retry_ordinary {
                 return Err("Refused unsafe retry".into());
             }
-            page.generation += 1;
+            if !self.skip_retry_generation_bump {
+                page.generation += 1;
+            }
             page.failure = None;
             self.retried_in_place.push((id.into(), page.generation));
             Ok(())
@@ -1622,17 +1742,681 @@ mod durability_tests {
             },
         );
         attempt_product.primary_with(&mut attempt_engine).unwrap();
-        assert_eq!(attempt_engine.opened.len(), 1);
-        let new_id = attempt_engine.opened[0].0.clone();
-        assert_ne!(new_id, "attempt-1");
-        assert!(!attempt_product.attempts.contains_key("attempt-1"));
+        assert!(attempt_engine.opened.is_empty());
+        assert_eq!(
+            attempt_engine.retried_in_place,
+            vec![("attempt-1".into(), 2)]
+        );
+        assert_eq!(attempt_product.space().tabs.len(), 1);
+        assert_eq!(attempt_product.current(), Some("attempt-1"));
         assert_eq!(
             attempt_product
                 .attempts
-                .get(&new_id)
-                .map(|a| a.entry.as_str()),
-            Some(entry.as_str())
+                .get("attempt-1")
+                .map(|a| (a.entry.as_str(), a.generation)),
+            Some((entry.as_str(), 2))
         );
+    }
+
+    #[test]
+    fn retry_entry_in_place_completes_rolls_back_on_error_and_rejects_stale_generation() {
+        let url = "http://127.0.0.1:8080/page/t19";
+        let make_session =
+            |dir: &Path, id: &str, generation: u64, session_file: PathBuf| FakeEngine {
+                id: id.into(),
+                url: url.into(),
+                generation,
+                verified: true,
+                edited: false,
+                fail_checkpoint: false,
+                omit_reopened_record: false,
+                checkpoints: 0,
+                library_file: dir.join("library-v1.json"),
+                session_file,
+                saw_link_during_checkpoint: Rc::new(RefCell::new(Vec::new())),
+            };
+
+        let dir = tempfile::tempdir().unwrap();
+        let (mut product, entry, session_file) = setup_reopen_product(dir.path(), "attempt-1", url);
+        let mut retry_engine = FakeRetryEngine {
+            fail_retry_ordinary: Some("engine open failed".into()),
+            ..FakeRetryEngine::default()
+        };
+        retry_engine
+            .pages
+            .insert("attempt-1".into(), FakePage::failed(url, "HTTP 503"));
+        assert_eq!(
+            product
+                .retry_entry_with(&mut retry_engine, "attempt-1")
+                .unwrap_err(),
+            "engine open failed"
+        );
+        assert!(retry_engine.opened.is_empty() && retry_engine.retried_in_place.is_empty());
+        assert_eq!(product.attempts.get("attempt-1").unwrap().generation, 1);
+        assert!(product.library.as_ref().unwrap().get(&entry).is_ok());
+
+        retry_engine.fail_retry_ordinary = None;
+        assert_eq!(
+            product
+                .retry_entry_with(&mut retry_engine, "attempt-1")
+                .unwrap(),
+            "attempt-1"
+        );
+        assert!(retry_engine.opened.is_empty());
+        assert_eq!(retry_engine.retried_in_place, vec![("attempt-1".into(), 2)]);
+        assert_eq!(product.space().tabs.len(), 1);
+        assert_eq!(product.focus, Some(Focus::Current));
+        let attempt = product.attempts.get("attempt-1").unwrap();
+        assert_eq!(
+            (attempt.entry.as_str(), attempt.generation),
+            (entry.as_str(), 2)
+        );
+        assert!(attempt.failure.is_none() && attempt.checkpoint_pending_url.is_none());
+
+        let mut stale_session = make_session(dir.path(), "attempt-1", 1, session_file);
+        product
+            .finish_reopen_with(&mut stale_session, "attempt-1")
+            .unwrap();
+        assert_eq!(stale_session.checkpoints, 0);
+        assert!(product.library.as_ref().unwrap().get(&entry).is_ok());
+
+        let ok_dir = tempfile::tempdir().unwrap();
+        let (mut ok_product, ok_entry, ok_session_file) =
+            setup_reopen_product(ok_dir.path(), "attempt-2", url);
+        let mut ok_retry = FakeRetryEngine::default();
+        ok_retry.pages.insert(
+            "attempt-2".into(),
+            FakePage::failed(url, "Connection reset"),
+        );
+        assert_eq!(
+            ok_product
+                .retry_entry_with(&mut ok_retry, "attempt-2")
+                .unwrap(),
+            "attempt-2"
+        );
+        let mut ok_session = make_session(ok_dir.path(), "attempt-2", 2, ok_session_file.clone());
+        ok_product
+            .finish_reopen_with(&mut ok_session, "attempt-2")
+            .unwrap();
+        assert_eq!(ok_session.checkpoints, 1);
+        assert!(confirm_session_file(&ok_session_file, "attempt-2", 2, url).is_ok());
+        assert!(!ok_product.attempts.contains_key("attempt-2"));
+        assert!(ok_product.library.as_ref().unwrap().get(&ok_entry).is_err());
+
+        let no_bump_dir = tempfile::tempdir().unwrap();
+        let (mut no_bump_product, no_bump_entry, _) =
+            setup_reopen_product(no_bump_dir.path(), "attempt-3", url);
+        let mut no_bump_engine = FakeRetryEngine {
+            skip_retry_generation_bump: true,
+            ..FakeRetryEngine::default()
+        };
+        no_bump_engine
+            .pages
+            .insert("attempt-3".into(), FakePage::failed(url, "HTTP 503"));
+        assert!(no_bump_product
+            .retry_entry_with(&mut no_bump_engine, "attempt-3")
+            .is_err());
+        assert_eq!(no_bump_product.attempts["attempt-3"].generation, 1);
+        assert!(no_bump_product
+            .library
+            .as_ref()
+            .unwrap()
+            .get(&no_bump_entry)
+            .is_ok());
+    }
+
+    #[test]
+    fn retry_entry_uses_fresh_tab_for_live_ambiguous_after_load_edited_unsafe_and_mismatched() {
+        let url = "http://127.0.0.1:8080/page/t19";
+        let other = "http://127.0.0.1:8080/page/t04";
+        let cases: Vec<(&str, FakePage, Option<&str>, Option<&str>)> = vec![
+            (
+                "live-ambiguous",
+                FakePage::ready(url),
+                Some("Unverified"),
+                None,
+            ),
+            (
+                "edited-failed",
+                FakePage {
+                    edited: true,
+                    ..FakePage::failed(url, "HTTP 503")
+                },
+                None,
+                None,
+            ),
+            (
+                "after-load-failure",
+                FakePage::failed(url, "Renderer stopped"),
+                Some("Unverified"),
+                None,
+            ),
+            (
+                "pending-checkpoint",
+                FakePage::failed(url, "Renderer stopped"),
+                None,
+                Some(url),
+            ),
+            (
+                "unsafe-request",
+                FakePage {
+                    can_retry_ordinary: false,
+                    ..FakePage::failed(url, "HTTP 503")
+                },
+                None,
+                None,
+            ),
+            (
+                "review-address",
+                FakePage {
+                    review_address: true,
+                    ..FakePage::failed(url, "Keep address")
+                },
+                None,
+                None,
+            ),
+            (
+                "mismatched-url",
+                FakePage::failed(other, "HTTP 503"),
+                None,
+                None,
+            ),
+            (
+                "stale-generation",
+                FakePage {
+                    generation: 2,
+                    ..FakePage::failed(url, "HTTP 503")
+                },
+                None,
+                None,
+            ),
+        ];
+
+        for (label, page, attempt_failure, pending_checkpoint) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut product, entry, _) = setup_reopen_product(dir.path(), label, url);
+            let attempt = product.attempts.get_mut(label).unwrap();
+            attempt.failure = attempt_failure.map(str::to_owned);
+            attempt.checkpoint_pending_url = pending_checkpoint.map(str::to_owned);
+            let original_gen = page.generation;
+            let mut engine = FakeRetryEngine::default();
+            engine.pages.insert(label.into(), page);
+
+            let replacement = product.retry_entry_with(&mut engine, label).unwrap();
+            assert_ne!(replacement, label, "{label}");
+            assert!(engine.retried_in_place.is_empty(), "{label}");
+            assert_eq!(
+                engine.opened,
+                vec![(replacement.clone(), url.into())],
+                "{label}"
+            );
+            assert_eq!(product.space().tabs.len(), 2, "{label}");
+            assert_eq!(engine.pages[label].generation, original_gen, "{label}");
+            assert!(!product.attempts.contains_key(label), "{label}");
+            assert_eq!(product.attempts[&replacement].entry, entry, "{label}");
+            assert!(
+                product.library.as_ref().unwrap().get(&entry).is_ok(),
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn deliberate_retry_consumes_verified_link_despite_live_draft_while_reopen_selects_duplicate() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = "http://127.0.0.1:8080/page/t01";
+        let (mut product, entry, session_file) = setup_reopen_product(dir.path(), "draft-1", url);
+        product.attempts.clear();
+
+        let mut retry_engine = FakeRetryEngine::default();
+        retry_engine.pages.insert(
+            "draft-1".into(),
+            FakePage {
+                edited: true,
+                ..FakePage::ready(url)
+            },
+        );
+
+        assert_eq!(
+            product
+                .reopen_with(&mut retry_engine, &entry, false)
+                .unwrap(),
+            "draft-1"
+        );
+        assert!(retry_engine.opened.is_empty() && product.attempts.is_empty());
+        assert!(product.library.as_ref().unwrap().get(&entry).is_ok());
+
+        product.attempts.insert(
+            "draft-1".into(),
+            Attempt {
+                entry: entry.clone(),
+                generation: 1,
+                failure: Some("Unverified".into()),
+                checkpoint_pending_url: None,
+                loaded_url: Some(url.into()),
+            },
+        );
+        assert_eq!(
+            product
+                .reopen_with(&mut retry_engine, &entry, false)
+                .unwrap(),
+            "draft-1"
+        );
+        assert!(retry_engine.opened.is_empty());
+
+        let fresh = product
+            .retry_entry_with(&mut retry_engine, "draft-1")
+            .unwrap();
+        assert_ne!(fresh, "draft-1");
+        assert_eq!(product.space().tabs.len(), 2);
+        assert!(retry_engine.pages["draft-1"].edited);
+
+        let mut session = FakeEngine {
+            id: fresh.clone(),
+            url: url.into(),
+            generation: 1,
+            verified: false,
+            edited: false,
+            fail_checkpoint: false,
+            omit_reopened_record: false,
+            checkpoints: 0,
+            library_file: dir.path().join("library-v1.json"),
+            session_file: session_file.clone(),
+            saw_link_during_checkpoint: Rc::new(RefCell::new(Vec::new())),
+        };
+        for (verified, edited, generation, target_url) in [
+            (false, false, 1, url),
+            (true, true, 1, url),
+            (true, false, 2, url),
+            (true, false, 1, "http://127.0.0.1:8080/page/t04"),
+        ] {
+            session.verified = verified;
+            session.edited = edited;
+            session.generation = generation;
+            session.url = target_url.into();
+            product.finish_reopen_with(&mut session, &fresh).unwrap();
+            assert_eq!(session.checkpoints, 0);
+            assert!(product.library.as_ref().unwrap().get(&entry).is_ok());
+        }
+
+        session.verified = true;
+        session.edited = false;
+        session.generation = 1;
+        session.url = url.into();
+        session.fail_checkpoint = true;
+        product.finish_reopen_with(&mut session, &fresh).unwrap();
+        assert_eq!(session.checkpoints, 1);
+        assert!(product.library.as_ref().unwrap().get(&entry).is_ok());
+
+        session.fail_checkpoint = false;
+        product.finish_reopen_with(&mut session, &fresh).unwrap();
+        assert_eq!(session.checkpoints, 2);
+        assert!(confirm_session_file(&session_file, &fresh, 1, url).is_ok());
+        assert!(product.library.as_ref().unwrap().get(&entry).is_err());
+        assert!(!product.attempts.contains_key(&fresh));
+        assert!(product.locate("draft-1").is_some());
+
+        let bookmark = product
+            .library_mut()
+            .unwrap()
+            .add(url, "Bookmark", true, None)
+            .unwrap();
+        product.attempts.insert(
+            fresh.clone(),
+            Attempt {
+                entry: bookmark.clone(),
+                generation: 1,
+                failure: None,
+                checkpoint_pending_url: None,
+                loaded_url: None,
+            },
+        );
+        product.finish_reopen_with(&mut session, &fresh).unwrap();
+        assert!(product.library.as_ref().unwrap().get(&bookmark).is_ok());
+
+        let dup_dir = tempfile::tempdir().unwrap();
+        let dup_url = "http://127.0.0.1:8080/page/t19";
+        let (mut dup_product, dup_entry, dup_session_file) =
+            setup_reopen_product(dup_dir.path(), "attempt-503", dup_url);
+        dup_product
+            .space_mut()
+            .apply(Action::Open {
+                id: "manual-t19".into(),
+            })
+            .unwrap();
+        dup_product.select_page("attempt-503").unwrap();
+        let mut dup_retry = FakeRetryEngine::default();
+        dup_retry
+            .pages
+            .insert("attempt-503".into(), FakePage::failed(dup_url, "HTTP 503"));
+        dup_retry
+            .pages
+            .insert("manual-t19".into(), FakePage::ready(dup_url));
+        assert_eq!(
+            dup_product
+                .retry_entry_with(&mut dup_retry, "attempt-503")
+                .unwrap(),
+            "attempt-503"
+        );
+        assert_eq!(dup_product.space().tabs.len(), 2);
+        assert!(dup_retry.opened.is_empty());
+        let mut dup_session = FakeEngine {
+            id: "attempt-503".into(),
+            url: dup_url.into(),
+            generation: 2,
+            verified: true,
+            edited: false,
+            fail_checkpoint: false,
+            omit_reopened_record: false,
+            checkpoints: 0,
+            library_file: dup_dir.path().join("library-v1.json"),
+            session_file: dup_session_file.clone(),
+            saw_link_during_checkpoint: Rc::new(RefCell::new(Vec::new())),
+        };
+        dup_product
+            .finish_reopen_with(&mut dup_session, "attempt-503")
+            .unwrap();
+        assert_eq!(dup_session.checkpoints, 1);
+        assert!(confirm_session_file(&dup_session_file, "attempt-503", 2, dup_url).is_ok());
+        assert!(dup_product
+            .library
+            .as_ref()
+            .unwrap()
+            .get(&dup_entry)
+            .is_err());
+        assert_eq!(dup_product.notice, "Restored from Visit Later.");
+    }
+
+    #[test]
+    fn focus_resolution_targets_address_for_existing_dashboard_and_preserves_page_and_escape_blur()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let url_t01 = "http://127.0.0.1:8080/page/t01";
+        let (mut product, _, _) = setup_reopen_product(dir.path(), "dash", url_t01);
+        product.attempts.clear();
+        product
+            .space_mut()
+            .apply(Action::Open { id: "t01".into() })
+            .unwrap();
+
+        product.select_page("dash").unwrap();
+        assert_eq!(product.focus, Some(Focus::Current));
+        product.resolve_focus(false);
+        assert_eq!(product.focus, Some(Focus::Address(None)));
+
+        product.focus = None;
+        product.resolve_focus(false);
+        assert_eq!(product.focus, None);
+
+        product.dismiss();
+        assert_eq!(product.focus, Some(Focus::Page));
+        product.resolve_focus(false);
+        assert_eq!(product.focus, Some(Focus::Page));
+
+        product.select_page("t01").unwrap();
+        product.resolve_focus(true);
+        assert_eq!(product.focus, Some(Focus::Page));
+
+        product.cycle(1).unwrap();
+        assert_eq!(product.current(), Some("dash"));
+        product.resolve_focus(false);
+        assert_eq!(product.focus, Some(Focus::Address(None)));
+
+        product.select_index(1).unwrap();
+        assert_eq!(product.current(), Some("t01"));
+        product.resolve_focus(true);
+        assert_eq!(product.focus, Some(Focus::Page));
+
+        product.bench = true;
+        product.select_page("dash").unwrap();
+        product.resolve_focus(false);
+        assert_eq!(product.focus, Some(Focus::Page));
+        product.bench = false;
+
+        let reviewed = product.dashboard(Some(url_t01.into())).unwrap();
+        assert_eq!(product.current(), Some(reviewed.as_str()));
+        product.resolve_focus(false);
+        assert_eq!(product.focus, Some(Focus::Address(Some(url_t01.into()))));
+    }
+
+    #[test]
+    fn unconfirmed_attempt_reload_and_status_retry_open_copy_without_making_other_notices_clickable(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let url = "http://127.0.0.1:8080/page/t01";
+        let (mut product, entry, _) = setup_reopen_product(dir.path(), "draft-1", url);
+        product
+            .space_mut()
+            .apply(Action::Open {
+                id: "clean-1".into(),
+            })
+            .unwrap();
+        product.select_page("draft-1").unwrap();
+        product.attempts.get_mut("draft-1").unwrap().failure =
+            Some("The page could not be verified. The saved link is still available.".into());
+
+        assert!(product.reload_retries("draft-1", false));
+        assert!(!product.reload_retries("clean-1", false));
+        assert!(product.reload_retries("clean-1", true));
+        assert_eq!(shortcut(2, b'R' as u16), Some(Command::Reload));
+
+        let (status, has_notice, retryable) = product.status_bar(Some("draft-1"), None, None);
+        assert!(!has_notice && retryable);
+        assert!(status.contains("could not be verified") && status.contains("retry in a new tab"));
+
+        let mut retry_engine = FakeRetryEngine::default();
+        retry_engine.pages.insert(
+            "draft-1".into(),
+            FakePage {
+                edited: true,
+                ..FakePage::ready(url)
+            },
+        );
+        retry_engine.pages.insert(
+            "clean-1".into(),
+            FakePage::ready("http://127.0.0.1:8080/page/t04"),
+        );
+
+        assert_eq!(
+            product
+                .reopen_with(&mut retry_engine, &entry, false)
+                .unwrap(),
+            "draft-1"
+        );
+        let (reopen_status, reopen_notice, reopen_retryable) =
+            product.status_bar(Some("draft-1"), None, None);
+        assert!(reopen_notice && reopen_retryable);
+        assert!(
+            reopen_status.contains("already open") && reopen_status.contains("retry in a new tab")
+        );
+        let (other_status, other_notice, other_retryable) =
+            product.status_bar(Some("clean-1"), None, Some("keep_loaded"));
+        assert!(!other_notice && !other_retryable && other_status == "Keep loaded");
+
+        product.inform("Bookmark added.");
+        let (later_status, later_notice, later_retryable) =
+            product.status_bar(Some("draft-1"), None, None);
+        assert!(later_notice && !later_retryable && later_status == "Bookmark added.");
+
+        product.clear_notice();
+        product.primary_with(&mut retry_engine).unwrap();
+        let fresh = product.current().unwrap().to_owned();
+        assert_ne!(fresh, "draft-1");
+        assert!(retry_engine.pages["draft-1"].edited);
+        assert!(!product.attempts.contains_key("draft-1"));
+        assert!(product.attempts.contains_key(&fresh));
+        assert!(product.library.as_ref().unwrap().get(&entry).is_ok());
+
+        let (fresh_status, fresh_notice, fresh_retryable) =
+            product.status_bar(Some(&fresh), None, None);
+        assert!(!fresh_notice && !fresh_retryable && fresh_status.is_empty());
+
+        product
+            .space_mut()
+            .apply(Action::Close {
+                id: fresh.clone(),
+                whole: false,
+            })
+            .unwrap();
+        retry_engine.pages.remove(&fresh);
+        product.attempts.clear();
+        let opened_before = retry_engine.opened.len();
+        assert_eq!(
+            product
+                .reopen_with(&mut retry_engine, &entry, false)
+                .unwrap(),
+            "draft-1"
+        );
+        assert_eq!(retry_engine.opened.len(), opened_before);
+        let (dup_status, dup_notice, dup_retryable) =
+            product.status_bar(Some("draft-1"), None, None);
+        assert!(dup_notice && !dup_retryable && dup_status.contains("already open"));
+    }
+
+    #[test]
+    fn post_load_navigation_clears_saved_attempt_without_affecting_initial_redirects_or_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let saved_url = "http://127.0.0.1:8080/page/t02";
+        let signin_url = "http://127.0.0.1:8080/page/t04";
+        let next_url = "http://127.0.0.1:8080/page/t02?view=map#stop";
+        let (mut product, entry, session_file) =
+            setup_reopen_product(dir.path(), "attempt-1", saved_url);
+
+        assert!(!product.clear_attempt_on_navigation("attempt-1", Some(1), Some(signin_url)));
+        assert!(product.attempts.contains_key("attempt-1"));
+
+        let mut signin_session = FakeEngine {
+            id: "attempt-1".into(),
+            url: signin_url.into(),
+            generation: 1,
+            verified: false,
+            edited: false,
+            fail_checkpoint: false,
+            omit_reopened_record: false,
+            checkpoints: 0,
+            library_file: dir.path().join("library-v1.json"),
+            session_file: session_file.clone(),
+            saw_link_during_checkpoint: Rc::new(RefCell::new(Vec::new())),
+        };
+        product
+            .finish_reopen_with(&mut signin_session, "attempt-1")
+            .unwrap();
+        assert_eq!(
+            product.attempts["attempt-1"].loaded_url.as_deref(),
+            Some(signin_url)
+        );
+        assert!(product.reload_retries("attempt-1", false));
+
+        assert!(!product.clear_attempt_on_navigation("attempt-1", Some(1), Some(signin_url)));
+        assert!(product.attempts.contains_key("attempt-1"));
+        assert!(product.reload_retries("attempt-1", false));
+
+        product.inform_retry(
+            "attempt-1",
+            "The saved page is already open. The link stays in your library. Press F5 or click here to retry in a new tab.",
+        );
+        assert!(product.clear_attempt_on_navigation("attempt-1", Some(1), Some(next_url)));
+        assert!(!product.attempts.contains_key("attempt-1"));
+        assert!(!product.reload_retries("attempt-1", false));
+        assert!(product.notice.is_empty() && product.notice_retry.is_none());
+        let (status, has_notice, retryable) = product.status_bar(Some("attempt-1"), None, None);
+        assert!(status.is_empty() && !has_notice && !retryable);
+        assert!(product.library.as_ref().unwrap().get(&entry).is_ok());
+
+        let other_dir = tempfile::tempdir().unwrap();
+        let (mut other_product, other_entry, other_session_file) =
+            setup_reopen_product(other_dir.path(), "attempt-2", saved_url);
+        let mut unverified_session = FakeEngine {
+            id: "attempt-2".into(),
+            url: saved_url.into(),
+            generation: 1,
+            verified: false,
+            edited: false,
+            fail_checkpoint: false,
+            omit_reopened_record: false,
+            checkpoints: 0,
+            library_file: other_dir.path().join("library-v1.json"),
+            session_file: other_session_file,
+            saw_link_during_checkpoint: Rc::new(RefCell::new(Vec::new())),
+        };
+        other_product
+            .finish_reopen_with(&mut unverified_session, "attempt-2")
+            .unwrap();
+        other_product.inform("Bookmark added.");
+        assert!(other_product.clear_attempt_on_navigation("attempt-2", Some(1), Some(next_url)));
+        assert!(!other_product.attempts.contains_key("attempt-2"));
+        assert!(!other_product.reload_retries("attempt-2", false));
+        let (kept_status, kept_notice, kept_retryable) =
+            other_product.status_bar(Some("attempt-2"), None, None);
+        assert!(kept_notice && !kept_retryable && kept_status == "Bookmark added.");
+        assert!(other_product
+            .library
+            .as_ref()
+            .unwrap()
+            .get(&other_entry)
+            .is_ok());
+
+        let fail_dir = tempfile::tempdir().unwrap();
+        let failed_target = "http://127.0.0.1:8080/page/t19";
+        let (mut fail_product, fail_entry, fail_session_file) =
+            setup_reopen_product(fail_dir.path(), "attempt-3", saved_url);
+        let mut settled_session = FakeEngine {
+            id: "attempt-3".into(),
+            url: saved_url.into(),
+            generation: 1,
+            verified: false,
+            edited: false,
+            fail_checkpoint: false,
+            omit_reopened_record: false,
+            checkpoints: 0,
+            library_file: fail_dir.path().join("library-v1.json"),
+            session_file: fail_session_file,
+            saw_link_during_checkpoint: Rc::new(RefCell::new(Vec::new())),
+        };
+        fail_product
+            .finish_reopen_with(&mut settled_session, "attempt-3")
+            .unwrap();
+        fail_product.inform_retry(
+            "attempt-3",
+            "The saved page is already open. The link stays in your library. Press F5 or click here to retry in a new tab.",
+        );
+        assert!(fail_product.clear_attempt_on_navigation(
+            "attempt-3",
+            Some(1),
+            Some(failed_target)
+        ));
+        assert!(!fail_product.attempts.contains_key("attempt-3"));
+        assert!(fail_product.notice.is_empty() && fail_product.notice_retry.is_none());
+        assert!(!fail_product.reload_retries("attempt-3", false));
+        assert!(fail_product
+            .library
+            .as_ref()
+            .unwrap()
+            .get(&fail_entry)
+            .is_ok());
+
+        let mut fail_engine = FakeRetryEngine::default();
+        fail_engine.pages.insert(
+            "attempt-3".into(),
+            FakePage {
+                can_retry_ordinary: false,
+                ..FakePage::failed(failed_target, "HTTP 503")
+            },
+        );
+        assert!(fail_product.reload_retries("attempt-3", true));
+        fail_product.primary_with(&mut fail_engine).unwrap();
+        assert!(fail_engine.opened.is_empty());
+        assert!(fail_engine.retried_in_place.is_empty());
+        assert_eq!(
+            fail_product.focus,
+            Some(Focus::Address(Some(failed_target.into())))
+        );
+        assert!(fail_product
+            .library
+            .as_ref()
+            .unwrap()
+            .get(&fail_entry)
+            .is_ok());
     }
 
     #[test]

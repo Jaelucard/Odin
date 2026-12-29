@@ -172,8 +172,14 @@ search. Typing in Commands searches local tabs, bookmarks, saved links
 and history. Select a web search to send it to a provider. Overview and
 library filters stay local.
 
-Saving an ordinary page keeps the original tab available. A failed or unverified reopen keeps its
-saved link. Only controlled fixtures supply the content verification needed
+Saving an ordinary page keeps the original tab available. A failed or
+unverified reopen keeps its saved link. If the first request failed before
+loading a document, Retry can open the same safe address in that tab.
+For an unconfirmed saved page with a live document or edits, press F5,
+use Reload or click the retry message to open a separate copy. The
+original document stays open.
+
+Only controlled fixtures supply the content verification needed
 to consume a temporary record. Both shells save the replacement session
 and verify that it contains the reopened tab before removing its link. If
 the save fails, the link stays in the library. While changes are pending,
@@ -185,15 +191,17 @@ protection choices. It has no per-tab RAM or CPU readings.
 ### Check the full window
 
 The Windows control checks exercise the app's own windows and synthetic
-data. They cover a locked startup cache, an unavailable session file,
-focus after restore or prompt cancellation, and session-end messages
-with a menu or removal prompt open. Only the test window receives those
-messages. The tests never start a system logoff. The `restore_activation`
-field distinguishes native window activation from a simulated activation sent
-to a test window that Windows left inactive. Use only native entries as evidence
-of Windows focus restoration. Use the environment from Native verification
-and a new output folder for each command. Repeat the native window cases above with
-`--window full`.
+data. They cover a locked startup cache and an unavailable session file.
+They verify keyboard focus after returning to a new tab, restoring a window
+or cancelling a prompt. They also send session-end messages to the test
+window while a menu or removal prompt is open. The tests never start a
+system logoff.
+
+The `restore_activation` field records whether Windows activated the window
+or the test had to simulate activation. Only native entries count as
+evidence that Windows restored focus. Use the environment from Native
+verification and a new output folder for each command. Repeat the native
+window cases above with `--window full`.
 
 ```powershell
 & $env:PYTHON -m checks.windows_ui --odin $odin --window full
@@ -201,6 +209,9 @@ and a new output folder for each command. Repeat the native window cases above w
 & $env:PYTHON -m checks.native_workflow --odin $odin --revision $rev --disconnect --out "out\$rev\workflow-drop"
 & $env:PYTHON -m checks.native_ordinary --odin $odin --revision $rev --out "out\$rev\ordinary"
 ```
+
+[Compare the three recordings](../ui/README.md#compare-recordings) to
+the Mac traces from the same commit.
 
 AppKit retains its simulation, separate profile demos, expanded address
 editors and additional appearance and shortcut settings. Windows uses

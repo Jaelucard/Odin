@@ -9,6 +9,15 @@ final class LiveSession {
         let session: RestartPlan.Session
     }
 
+    private struct PendingReopen {
+        weak var page: ProductPage?
+        let entryID: UUID
+        let generation: UInt64
+        let url: String
+        let failure: String
+        let noticeID: UUID?
+    }
+
     typealias CanReplay = (PageKey, UInt64, String) -> Bool
     private let state: ProductSession
     private let disk: DiskRecovery
@@ -26,11 +35,13 @@ final class LiveSession {
     private var saving = false
     private var closing = false
     private var failureNoticeID: UUID?
+    private var pendingReopens = [PageKey: PendingReopen]()
     var debounceInterval: TimeInterval = 0.6
     var retryBaseInterval: TimeInterval = 0.5
     var retryCapInterval: TimeInterval = 8.0
     var now: () -> Date = Date.init
     var onNoticeChange: (() -> Void)?
+    var onReconcile: (() -> Void)?
 
     var hasPendingCheckpoint: Bool { pendingSince != nil }
     var scheduledRetryCount: Int { retryFailures }
@@ -50,6 +61,10 @@ final class LiveSession {
         state.confirmReopenSession = { [weak self] key, generation, url in
             guard let self else { return false }
             return try self.confirmReopenSession(key: key, generation: generation, url: url)
+        }
+        state.onReopenSessionFailure = { [weak self] page, entryID, generation, url, failure, noticeID in
+            self?.recordPendingReopen(page: page, entryID: entryID, generation: generation,
+                                      url: url, failure: failure, noticeID: noticeID)
         }
     }
 
@@ -154,23 +169,93 @@ final class LiveSession {
         return (metadata, selected)
     }
 
+    private func recordPendingReopen(page: ProductPage, entryID: UUID, generation: UInt64,
+                                     url: String, failure: String, noticeID: UUID?) {
+        guard !state.isPrivate, !state.benchmark, page.key.profile == "test" else { return }
+        pendingReopens[page.key] = PendingReopen(page: page, entryID: entryID,
+                                                 generation: generation, url: url, failure: failure,
+                                                 noticeID: noticeID)
+    }
+
     private func confirmDiskRecord(key: PageKey, generation: UInt64, url: String) throws -> Bool {
         guard let sessionFile else { return true }
         let data = try Data(contentsOf: sessionFile)
         let snapshot = try JSONDecoder().decode(DiskSessionSnapshot.self, from: data)
-        return snapshot.session.pages.contains {
-            $0.record.key == key && $0.record.generation == generation && $0.record.url == url
-        }
+        let matches = snapshot.session.pages.filter { $0.record.key == key }
+        return matches.count == 1 && matches[0].record.generation == generation && matches[0].record.url == url
     }
 
-    private func markCheckpointSucceeded() {
+    private func reconcilePendingReopens(metadata: [PolicyTab], skip: PageKey?) -> (reconciled: Bool, clearedNotice: Bool) {
+        guard !pendingReopens.isEmpty else { return (false, false) }
+        var reconciled = false
+        var clearedNotice = false
+        for key in Array(pendingReopens.keys) {
+            if skip == key { continue }
+            guard let pending = pendingReopens[key] else { continue }
+            guard let page = state.locate(key)?.page, page === pending.page,
+                  page.generation == pending.generation, page.url == pending.url,
+                  page.savedID == pending.entryID, page.failure == pending.failure else {
+                pendingReopens.removeValue(forKey: key)
+                continue
+            }
+            guard let entry = state.records.first(where: { $0.id == pending.entryID }),
+                  entry.profile == key.profile, entry.url == pending.url,
+                  !entry.permanent, !entry.bookmark else {
+                pendingReopens.removeValue(forKey: key)
+                continue
+            }
+            guard key.profile == state.profile,
+                  page.screen == .web, page.load == .ready, page.pending == nil, !page.needsRestore,
+                  page.protections.isEmpty else { continue }
+            guard metadata.contains(where: {
+                $0.key == key && $0.generation == pending.generation && $0.url == pending.url
+            }) else { continue }
+            guard (try? confirmDiskRecord(key: key, generation: pending.generation, url: pending.url)) == true else {
+                continue
+            }
+            guard (state.confirmReopen?(key, pending.generation, pending.url) ?? state.simulated) else {
+                continue
+            }
+            guard let currentPage = state.locate(key)?.page, currentPage === pending.page,
+                  key.profile == state.profile,
+                  currentPage.screen == .web, currentPage.load == .ready, currentPage.pending == nil,
+                  !currentPage.needsRestore, currentPage.protections.isEmpty,
+                  currentPage.generation == pending.generation, currentPage.url == pending.url,
+                  currentPage.savedID == pending.entryID, currentPage.failure == pending.failure,
+                  let currentEntry = state.records.first(where: { $0.id == pending.entryID }),
+                  currentEntry.profile == key.profile, currentEntry.url == pending.url,
+                  !currentEntry.permanent, !currentEntry.bookmark else { continue }
+            pendingReopens.removeValue(forKey: key)
+            currentPage.failure = nil
+            currentPage.savedID = nil
+            reconciled = true
+            if let noticeID = pending.noticeID, state.notice?.id == noticeID {
+                state.notice = nil
+                clearedNotice = true
+            }
+        }
+        return (reconciled, clearedNotice)
+    }
+
+    private func markCheckpointSucceeded(metadata: [PolicyTab], skip: PageKey? = nil) {
         pendingSince = nil
         retryFailures = 0
         change?.cancel()
         change = nil
-        if let id = failureNoticeID, state.notice?.id == id {
-            state.notice = nil
+        var noticeCleared = false
+        if let id = failureNoticeID {
+            if state.notice?.id == id {
+                state.notice = nil
+                noticeCleared = true
+            }
             failureNoticeID = nil
+        }
+        let (reconciled, clearedReopenNotice) = reconcilePendingReopens(metadata: metadata, skip: skip)
+        if clearedReopenNotice { noticeCleared = true }
+        guard !closing else { return }
+        if reconciled, let onReconcile {
+            onReconcile()
+        } else if noticeCleared {
             onNoticeChange?()
         }
     }
@@ -210,11 +295,12 @@ final class LiveSession {
         guard !state.isPrivate, !state.benchmark, state.profile == "test" else { return }
         let (metadata, selected) = buildCheckpointMetadata()
         try disk.checkpoint(metadata, selected: selected)
-        markCheckpointSucceeded()
+        markCheckpointSucceeded(metadata: metadata)
     }
 
     func confirmReopenSession(key: PageKey, generation: UInt64, url: String) throws -> Bool {
-        guard !closing, !state.isPrivate, !state.benchmark, state.profile == "test", !saving else { return false }
+        guard !closing, !state.isPrivate, !state.benchmark, state.profile == "test" else { return false }
+        guard !saving else { throw LaunchError("Session save already in progress") }
         saving = true
         defer { saving = false }
         let (metadata, selected) = buildCheckpointMetadata()
@@ -226,7 +312,7 @@ final class LiveSession {
             guard try confirmDiskRecord(key: key, generation: generation, url: url) else {
                 throw LaunchError("Reopened page was not confirmed in the saved session")
             }
-            markCheckpointSucceeded()
+            markCheckpointSucceeded(metadata: metadata, skip: key)
             return true
         } catch {
             recordCheckpointFailure(error, notify: false)

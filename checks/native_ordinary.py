@@ -29,7 +29,7 @@ FORM_READY = """JSON.stringify((() => {
 
 
 @contextmanager
-def ordinary_site():
+def ordinary_site(*, refuse=None):
     """One GET and one POST destination. Record counts, never request bodies."""
     counts = Counter()
     lock = threading.Lock()
@@ -42,6 +42,8 @@ def ordinary_site():
         def do_GET(self):
             if self.path.startswith("/page/"):
                 self.count()
+            if self.path == "/page/t19" and refuse is not None and refuse.is_set():
+                return self.reply(b"<!doctype html><title>Unavailable</title>", "text/html", 503)
             super().do_GET()
 
         def read_body(self, expected=None):
@@ -81,13 +83,17 @@ def ordinary_site():
                 self.connection.settimeout(previous)
 
         def do_POST(self):
-            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}" or self.path != POST_TARGET:
+            failing = refuse is not None and refuse.is_set()
+            allowed = self.path == POST_TARGET or (failing and self.path == "/page/t01")
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}" or not allowed:
                 self.read_body()
                 return self.reply(b"Wrong fixture", "text/plain", 400)
             self.count()
             expected = ("note=" + POST_VALUE).encode()
             if not self.read_body(expected):
                 return self.reply(b"Unexpected data", "text/plain", 400)
+            if failing:
+                return self.reply(b"<!doctype html><title>Unavailable</title>", "text/html", 503)
             self.reply(b"<!doctype html><title>Submission received</title><p>Recorded</p>",
                        "text/html; charset=utf-8")
 
@@ -228,6 +234,135 @@ def review_post_address(win, requests, expected):
             "the reviewed URL did not open as an independent GET")
 
 
+def retry_with_draft(win):
+    win.open("t01")
+    win.op("library-save", id="t01")
+    saved = snapshot(win, "draft-saved", lambda w: len(w["links"]) == 1)
+    link = saved["links"][0]
+    win.op("shortcut", id="t01", text="close-tab")
+    attempt = win.op("library-open", id=link["id"])
+    initial = snapshot(win, "draft-unconfirmed", lambda w: pages(w)[attempt]["load"] == "Loaded" and
+                       bool(pages(w)[attempt]["failure"]))
+    win.tasks[attempt] = {"id": attempt}
+    original = win.enter(attempt, "draft", DRAFT)
+    require(win.op("library-open", id=link["id"]) == attempt, "selecting a saved draft opened a duplicate")
+    require(win.value(attempt, "draft", DRAFT)["document"] == original["document"],
+            "selecting the saved link replaced the draft")
+    fresh = win.op("shortcut", id=attempt, text="reload")
+    require(fresh != attempt, "retry overwrote the edited page")
+    copied = snapshot(win, "draft-retry", lambda w: pages(w)[fresh]["load"] == "Loaded" and
+                      bool(pages(w)[fresh]["failure"]))
+    require(copied["current"] == fresh and copied["links"] == [link], "unverified copy lost the saved link")
+    require(set(pages(copied)) == {attempt, fresh} and pages(copied)[attempt]["possibleEdits"] and
+            pages(copied)[attempt]["generation"] == pages(initial)[attempt]["generation"],
+            "retry changed the original draft or another tab")
+    clean = json.loads(win.op("eval", id=fresh, script="JSON.stringify(window.odin.read())"))
+    require(clean["id"] == "t01" and not clean["draft"] and clean["document"] != original["document"],
+            "the copy was not an independent blank note")
+    win.select(attempt)
+    require(win.value(attempt, "draft", DRAFT)["document"] == original["document"], "retry lost the draft")
+
+
+def open_unconfirmed_link(win, label, source="t02"):
+    win.open(source)
+    win.op("library-save", id=source)
+    link = snapshot(win, label + "-saved")["links"][0]
+    win.op("shortcut", id=source, text="close-tab")
+    key = win.op("library-open", id=link["id"])
+    win.tasks[key] = {"id": key}
+    opened = snapshot(win, label + "-unconfirmed", lambda w: pages(w)[key]["load"] == "Loaded" and
+                      bool(pages(w)[key]["failure"]))
+    return key, link, opened
+
+
+def reload_after_navigation(win):
+    key, link, opened = open_unconfirmed_link(win, "route")
+    original = win.read(key)
+    win.click(key, "#open")
+    route = win.tasks["t02"]["actions"][0]["expected"]["path"]
+    moved = snapshot(win, "route-changed", lambda w: pages(w)[key]["url"] == win.origin + route)
+    require(win.read(key)["document"] == original["document"] and
+            pages(moved)[key]["generation"] == pages(opened)[key]["generation"], "expected in-page navigation")
+    require(win.op("shortcut", id=key, text="reload") == key, "Reload revisited an obsolete saved address")
+    generation = pages(moved)[key]["generation"]
+    done = snapshot(win, "route-reloaded", lambda w: pages(w)[key]["generation"] > generation and
+                    pages(w)[key]["load"] == "Loaded")
+    live = win.read(key)
+    require(not pages(moved)[key]["failure"] and not pages(done)[key]["failure"],
+            "stale retry warning followed a different address")
+    require(done["current"] == key and set(pages(done)) == {key} and moved["links"] == done["links"] == [link],
+            "Reload changed the saved link or opened an extra tab")
+    require(live["path"] == route and live["document"] != original["document"] and not live["fault"],
+            "Reload did not fetch the current location")
+
+
+def review_failed_navigation(win, refuse, requests, label, source, target):
+    if source == target:
+        win.open(source)
+        key, links, opened = source, [], snapshot(win, label + "-ready")
+    else:
+        key, link, opened = open_unconfirmed_link(win, label, source)
+        links = [link]
+    destination = win.origin + win.tasks[target]["page"]
+    if label in ("submission", "same-address"):
+        win.enter(key, "draft", POST_VALUE)
+        snapshot(win, label + "-typed", lambda w: pages(w)[key]["possibleEdits"])
+        inserted = win.js(key, """JSON.stringify((path => {
+            const form = document.createElement("form"), field = document.getElementById("draft");
+            form.style.cssText = "position:fixed;top:20px;left:20px;z-index:99999";
+            form.method = "POST"; form.action = path; form.id = "send-note";
+            field.setAttribute("form", form.id); field.name = "note";
+            const button = document.createElement("button");
+            button.id = "ordinary-submit"; button.type = "submit"; button.textContent = "Send";
+            form.append(button); document.body.append(form);
+            return form.action;
+        })(""" + json.dumps(destination) + "))")
+    else:
+        inserted = win.js(key, """JSON.stringify((() => {
+            const a = document.createElement("a");
+            a.style.cssText = "position:fixed;top:20px;left:20px;z-index:99999";
+            a.href = "/page/t19"; a.id = "ordinary-submit"; a.textContent = "Follow";
+            document.body.append(a);
+            return a.href;
+        })())""")
+    require(inserted == destination, "wrong destination")
+    until(lambda: win.js(key, FORM_READY), bool, "navigation hit target")
+    generation = pages(opened)[key]["generation"]
+    if label == "reload":
+        win.click(key, "#ordinary-submit")
+        until(lambda: form_destination(lambda script: win.js(key, script)),
+              lambda result: result == [destination, "complete"], "linked destination")
+        require(win.op("get-intent", id=key) is False, "followed link acquired host GET status")
+        snapshot(win, "reload-linked", lambda w: pages(w)[key]["url"] == destination)
+    refuse.set()
+    try:
+        if label == "reload":
+            require(win.op("shortcut", id=key, text="reload") == key, "Reload replaced the linked page")
+            generation += 1
+        else:
+            win.click(key, "#ordinary-submit")
+        failed = snapshot(win, label + "-failed", lambda w: pages(w)[key]["load"] == "Failed")
+    finally:
+        refuse.clear()
+    page = pages(failed)[key]
+    require(page["url"] == destination and "503" in page["failure"] and
+            page["generation"] == generation, "wrong failed navigation")
+    require(not page["possibleEdits"] and not page["mounted"], "failed document kept a stale edit warning or view")
+    before = requests()
+    fresh = win.op("shortcut", id=key, text="reload")
+    prepared = snapshot(win, label + "-prepared", lambda w: w["current"] == fresh and w["editingAddress"])
+    require(fresh != key and prepared["address"] == destination and set(pages(prepared)) == {key} and
+            prepared["links"] == links, "Reload must prepare the failed destination for review")
+    require(requests() == before, "Reload sent a request before review")
+    require(win.op("accept-address", id=target) == fresh, "Return replaced the failed page")
+    done = snapshot(win, label + "-opened", lambda w: pages(w).get(fresh, {}).get("load") == "Loaded" and
+                    pages(w)[fresh]["focused"])
+    require(done["current"] == fresh and set(pages(done)) == {key, fresh} and
+            pages(done)[key]["load"] == "Failed" and pages(done)[fresh]["url"] == destination and
+            done["links"] == links and win.op("get-intent", id=fresh) is True,
+            "review did not open an independent GET with the original link retained")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--odin", type=Path, required=True)
@@ -236,7 +371,8 @@ def main():
     args = parser.parse_args()
     tasks = {t["id"]: t for t in Workload.load(24).tasks}
     args.out.mkdir(parents=True, exist_ok=False)
-    with (exclusive(), ordinary_site() as (origin, requests),
+    refuse = threading.Event()
+    with (exclusive(), ordinary_site(refuse=refuse) as (origin, requests),
           owned_directory(prefix="odin-ordinary-") as folder,
           (args.out / "ordinary.jsonl").open("x", encoding="utf-8") as stream):
         def record(step, data):
@@ -268,8 +404,36 @@ def main():
             expected.update(["GET " + POST_TARGET])
             record("requests-after", requests())
             require(requests() == dict(expected), "explicit address review must add exactly one GET")
+            draft_root = root / "saved-draft"
+            draft_root.mkdir()
+            with product(args.odin, args.revision, draft_root, origin, False, record, unclassified=True) as driver:
+                retry_with_draft(Window(driver, tasks.copy(), origin, record, args.out))
+            expected.update(["GET /page/t01"] * 3)
+            require(requests() == dict(expected), "retrying a saved draft made unexpected requests")
+            route_root = root / "changed-address"
+            route_root.mkdir()
+            with product(args.odin, args.revision, route_root, origin, False, record, unclassified=True) as driver:
+                reload_after_navigation(Window(driver, tasks.copy(), origin, record, args.out))
+            expected.update(["GET /page/t02", "GET /page/t02", "GET " + GET_TARGET])
+            record("route-requests", requests())
+            require(requests() == dict(expected), "Reload requested the wrong address after in-page navigation")
+            for label, source, target, calls in (
+                ("follow", "t02", "t19", ["GET /page/t02"] * 2 + ["GET /page/t19"] * 2),
+                ("submission", "t01", "t22", ["GET /page/t01"] * 2 + ["POST /page/t22", "GET /page/t22"]),
+                ("same-address", "t01", "t01", ["GET /page/t01", "POST /page/t01", "GET /page/t01"]),
+                ("reload", "t02", "t19", ["GET /page/t02"] * 2 + ["GET /page/t19"] * 3),
+            ):
+                profile = root / label
+                profile.mkdir()
+                with product(args.odin, args.revision, profile, origin, False, record, unclassified=True) as driver:
+                    win = Window(driver, tasks.copy(), origin, record, args.out)
+                    review_failed_navigation(win, refuse, requests, label, source, target)
+                expected.update(calls)
+                record(label + "-requests", requests())
+                require(requests() == dict(expected), "wrong requests after " + label)
             record("passed", True)
-            print("PASS unclassified pages, retained link, no draft or GET/POST replay, lazy GET, reviewed address")
+            print("PASS unclassified pages, retained link, no form replay, lazy GET, "
+                  "reviewed address, live draft retry, in-page navigation, failed link and form review")
         except Exception as error:
             record("failure", f"{type(error).__name__}: {error}")
             record("requests-at-failure", requests())

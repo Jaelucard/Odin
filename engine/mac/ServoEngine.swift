@@ -411,8 +411,12 @@ final class ServoEngine: BrowserEngine {
             onEditChange?(page.command.key, page.command.generation, odin_has_edits(page.raw))
             outcome = .succeeded
         case ODIN_FAILED:
+            let wasReady = page.phase == .ready
             page.phase = .failed
             cancelEvaluations(for: page.command.key)
+            if wasReady && !odin_has_edits(page.raw) {
+                onEditChange?(page.command.key, page.command.generation, false)
+            }
             outcome = .failed
         default: return
         }

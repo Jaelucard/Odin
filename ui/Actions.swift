@@ -181,8 +181,22 @@ extension ProductWindowController {
         if let provider = state.provider { go(provider.search(text), target: target) }
     }
 
+    func reviewAddress(_ page: ProductPage) {
+        guard state.current === page, state.newTab() != nil else { return }
+        refresh(.address)
+        if let editor = address.currentEditor() as? NSTextView {
+            editor.insertText(page.url, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            editor.selectAll(nil)
+        }
+    }
+
     func navigate(_ kind: PageCommand.Kind) {
         guard let page = state.current, page.screen == .web else { return }
+        if kind == .reload && (page.addressOnly || state.needsAddressReview(page)) {
+            reviewAddress(page)
+            return
+        }
+        if [.back, .forward].contains(kind) && page.load == .failed { return }
         if (page.load == .failed || page.load == .unloaded || page.savedID != nil) && kind == .reload {
             state.retry(page)
         } else if kind == .reload && page.protections == [ProductPage.editWarning] {
@@ -198,19 +212,37 @@ extension ProductWindowController {
         refresh(.page)
     }
 
-    func save(_ page: ProductPage) {
-        guard !state.isPrivate && !state.benchmark else { return }
+    func saveLinkOnly(_ page: ProductPage) -> Bool {
+        page.keep != .automatic || !page.protections.isEmpty || page.load != .ready ||
+            (!state.simulated && confirmArchive == nil)
+    }
+
+    @discardableResult
+    func finishSave(_ page: ProductPage, linkOnly: Bool) -> Bool {
+        guard !state.isPrivate && !state.benchmark else { return false }
         guard state.locate(page.key)?.tab.split == false else {
             state.inform("Unlink the panes before saving one.")
             refresh()
-            return
+            return false
         }
-        let linkOnly = page.keep != .automatic || !page.protections.isEmpty || page.load != .ready ||
-            (!state.simulated && confirmArchive == nil)
+        let previous = state.current?.key
+        let saved = state.savePage(page, linkOnly: linkOnly)
+        refresh(state.current?.key != previous ? .page : .preserve)
+        return saved
+    }
+
+    @discardableResult
+    func save(_ page: ProductPage) -> Bool {
+        guard !state.isPrivate && !state.benchmark else { return false }
+        guard state.locate(page.key)?.tab.split == false else {
+            state.inform("Unlink the panes before saving one.")
+            refresh()
+            return false
+        }
+        let linkOnly = saveLinkOnly(page)
         if linkOnly && !confirm("Save just the link?", "This page will stay open. Drafts and live activity are not saved.",
-                                 accept: "Save link and keep open") { return }
-        state.savePage(page, linkOnly: linkOnly)
-        refresh()
+                                 accept: "Save link and keep open") { return false }
+        return finishSave(page, linkOnly: linkOnly)
     }
 
     func reopenEntry(_ id: UUID) {

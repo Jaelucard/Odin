@@ -138,16 +138,17 @@ ODIN="$PWD/out/$REV/full-media/Odin.app/Contents/MacOS/Odin"
 "$ODIN" --version
 python3.12 -m checks.native_ordinary --odin "$ODIN" --revision "$REV" --out "out/$REV/ordinary"
 python3.12 -m checks.native_workflow --odin "$ODIN" --revision "$REV" --out "out/$REV/workflow"
+python3.12 -m checks.native_workflow --odin "$ODIN" --revision "$REV" --disconnect --out "out/$REV/workflow-drop"
 ```
 
-These two tests use separate disposable profiles. The first submits real
-loopback forms and checks request counts across two launches. It disables
-fixture recognition to exercise the same restart rules as ordinary browsing.
-The second checks the workspace, Visit Later and recovery across three
-launches. Use fresh output paths on repeat runs. The
-[reproduction guide](workload/REPRODUCTIONS.md#separate-mac-recovery-controls)
-also gives the commands for testing a real dropped connection against the
-retained build.
+Each test uses disposable profiles. The ordinary-page test submits real
+loopback forms, checks request counts across a restart and exercises Reload
+with an edited draft. It disables fixture recognition to use the ordinary
+browsing rules. The workspace test covers Visit Later, recovery after a
+failed session save and two tabs with the same address. The last command
+tests a dropped connection in place of an HTTP error. Use fresh output
+paths on repeat runs. [Compare the recordings](ui/README.md#compare-recordings)
+from the same revision on both systems.
 
 The [engine notes](engine/README.md) cover the two private Cargo overrides for
 document visibility and response status. The original registry sources stay

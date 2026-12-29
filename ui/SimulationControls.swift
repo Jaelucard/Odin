@@ -404,12 +404,16 @@ extension ProductWindowController {
             capture("failed-restore")
             perform(.reload)
             check("restoreRetry", a.load == .ready && a.url == aURL)
+            focusAddress()
             state.failNextWrite = true
             save(a)
-            check("writeFailure", state.locate(a.key) != nil && a.load == .ready)
+            check("writeFailure", state.locate(a.key) != nil && a.load == .ready && address.currentEditor() != nil)
             save(a)
             let saved = state.entries.first { $0.url == aURL }
-            check("archive", saved != nil && state.locate(a.key) == nil)
+            let archivedFocus = state.current?.screen == .dashboard
+                ? (address.currentEditor() != nil && address.stringValue.isEmpty)
+                : (address.currentEditor() == nil && state.current?.key != a.key)
+            check("archive", saved != nil && state.locate(a.key) == nil && archivedFocus)
             if let saved = saved {
                 engine.nextFault = .signIn
                 reopenEntry(saved.id)
@@ -441,6 +445,15 @@ extension ProductWindowController {
         if let work = state.workspaces.first(where: { $0.profile == "work" }) {
             switchTo(work)
             check("profileScope", state.entries.isEmpty && state.history.isEmpty && hosts.values.allSatisfy { $0.surface == nil })
+            let soleURL = "https://smoke.example/sole"
+            address.submit?(soleURL)
+            if let sole = state.current, sole.screen == .web, sole.url == soleURL, work.tabs.count == 1 {
+                save(sole)
+                check("archiveLastFocusesAddress", state.locate(sole.key) == nil &&
+                      state.current?.screen == .dashboard && address.currentEditor() != nil &&
+                      address.stringValue.isEmpty)
+                if let entry = state.entries.first(where: { $0.url == soleURL }) { state.removeEntry(entry.id) }
+            } else { check("archiveLastFocusesAddress", false) }
             switchTo(initial)
         } else { check("profileScope", false) }
         let accessibilityProbe = probeAccessibility(check)

@@ -50,7 +50,7 @@ extension ProductSession {
         // A saved address has no document to select. Explicit submission must
         // open a fresh GET without granting the old request permission to retry.
         if !force, let existing = workspace.pages.first(where: {
-            $0.url == url && $0 !== target && !$0.addressOnly
+            $0.url == url && $0 !== target && !$0.addressOnly && $0.load != .failed && $0.failure == nil
         }) {
             select(existing.key)
             inform("Switched to the open tab.", action: .copy(url))
@@ -80,6 +80,11 @@ extension ProductSession {
             return
         }
         if kind != .open && page.generation == 0 { return }
+        if [.back, .forward].contains(kind) && page.load == .failed { return }
+        if kind == .reload && needsAddressReview(page) {
+            inform("Review the address in a new tab before requesting it again.")
+            return
+        }
         guard page.generation < UInt64.max else { return }
         if kind == .reload && !page.protections.isEmpty &&
             !(discardEdits && page.protections == [ProductPage.editWarning]) {
@@ -87,6 +92,17 @@ extension ProductSession {
             return
         }
         if kind != .restore && kind != .open && kind != .navigate { page.savedID = nil }
+        switch kind {
+        case .back, .forward: page.reviewOnFailure = true
+        case .open, .navigate, .restore: page.reviewOnFailure = false
+        case .reload:
+            if !simulated {
+                let restartable = page.load == .ready && !page.reviewOnFailure &&
+                    (canRestartReload?(page.key, page.generation, page.url) ?? false)
+                if !restartable { page.reviewOnFailure = true }
+            }
+        default: break
+        }
         page.generation += 1
         page.completed = nil
         page.screen = .web
@@ -104,6 +120,10 @@ extension ProductSession {
     func retry(_ page: ProductPage) {
         guard page.key.profile == profile, page.screen == .web, page.load != .loading,
               locate(page.key)?.page === page else { return }
+        if needsAddressReview(page) {
+            inform("Review the address in a new tab before requesting it again.")
+            return
+        }
         let item = entries.first { $0.id == page.savedID }
         if let item = item, page.load == .ready || page.hasSurface || !page.protections.isEmpty {
             // An existing document may have changed since the server responded.
@@ -161,6 +181,13 @@ extension ProductSession {
             guard page.load == .ready, let completed = page.completed, completed.kind == command.kind,
                   completed.url == command.url else { return false }
             if event.outcome == .failed {
+                if let actual = event.url.flatMap(ProductAddress.web), actual != page.url {
+                    page.url = actual
+                    if page.savedID != nil {
+                        page.savedID = nil
+                        if case .retry(let key) = notice?.action, key == page.key { notice = nil }
+                    }
+                }
                 fail(page, event.detail ?? "The page renderer stopped.")
                 return true
             }
@@ -169,13 +196,23 @@ extension ProductSession {
             let oldTitle = page.title
             if let actual = event.url.flatMap(ProductAddress.web) { page.url = actual }
             if let title = event.title, !title.isEmpty { page.title = title }
+            if previous != page.url && page.savedID != nil {
+                page.savedID = nil
+                page.failure = nil
+                if case .retry(let key) = notice?.action, key == page.key { notice = nil }
+            }
             return previous != page.url || oldTitle != page.title
         }
         guard let pending = page.pending, pending.kind == command.kind, pending.url == command.url else { return false }
         switch event.outcome {
         case .started, .updated:
             if let title = event.title, !title.isEmpty { page.title = title }
-            if let actual = event.url.flatMap(ProductAddress.web) { page.url = actual }
+            if let actual = event.url.flatMap(ProductAddress.web) {
+                if !simulated && pending.kind == .reload && actual != page.url {
+                    page.reviewOnFailure = true
+                }
+                page.url = actual
+            }
         case .failed, .unsupported:
             page.pending = nil
             let retained = event.url.flatMap(ProductAddress.web)
@@ -190,6 +227,10 @@ extension ProductSession {
                 page.completed = command
                 if current === page { inform(event.detail ?? "Navigation is unavailable.") }
             } else {
+                if !simulated && command.kind == .reload, let retained, retained != page.url {
+                    page.url = retained
+                    page.reviewOnFailure = true
+                }
                 fail(page, event.detail ?? (event.outcome == .unsupported ? "Unsupported by this engine." : "The page did not open."))
             }
         case .succeeded:
@@ -203,6 +244,8 @@ extension ProductSession {
                 return true
             }
             page.url = actual
+            page.loadedURL = actual
+            page.reviewOnFailure = false
             page.title = event.title.flatMap { $0.isEmpty ? nil : $0 } ?? page.host
             page.load = .ready
             page.completed = command
@@ -232,6 +275,7 @@ extension ProductSession {
         if let intended = page.restoreURL { page.url = intended }
         page.load = .failed
         page.failure = message
+        if needsAddressReview(page) { page.reviewOnFailure = true }
         if page.savedID != nil && current === page { inform("Page did not open. Still saved in the library.", action: .retry(page.key)) }
     }
 }

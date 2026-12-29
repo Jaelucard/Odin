@@ -301,16 +301,18 @@ extension ProductSession {
               command.generation == page.generation, command.url == records[index].url else { return }
         let entry = records[index]
         let matching = actual == entry.url && !ambiguous
-        let verified = matching && (confirmReopen?(page.key, command.generation, actual) ?? simulated)
+        let verified = matching && page.protections.isEmpty && (confirmReopen?(page.key, command.generation, actual) ?? simulated)
         guard locate(page.key)?.page === page, page.generation == command.generation, page.savedID == id,
               page.url == actual, page.load == .ready, records.indices.contains(index), records[index] == entry else { return }
-        guard verified else {
+        guard verified && page.protections.isEmpty else {
             page.failure = "The returned content could not be confirmed. Your saved entry is still in the library."
             if page.key.profile == profile { inform(page.failure!, action: .retry(page.key)) }
             return
         }
-        if !entry.permanent {
+        let temporary = !entry.permanent && !entry.bookmark
+        if temporary {
             var durable = false
+            var sessionWriteFailed = false
             do {
                 if let confirmSession = confirmReopenSession {
                     durable = try confirmSession(page.key, command.generation, actual)
@@ -319,17 +321,39 @@ extension ProductSession {
                 }
             } catch {
                 durable = false
+                sessionWriteFailed = true
             }
             guard locate(page.key)?.page === page, page.generation == command.generation, page.savedID == id,
                   page.url == actual, page.load == .ready, records.indices.contains(index), records[index] == entry else { return }
+            guard page.protections.isEmpty else {
+                page.failure = "The returned content could not be confirmed. Your saved entry is still in the library."
+                if page.key.profile == profile { inform(page.failure!, action: .retry(page.key)) }
+                return
+            }
             guard durable else {
-                page.failure = "The page opened, but session changes could not be confirmed. The saved entry was kept."
+                let message = "The page opened, but session changes could not be confirmed. The saved entry was kept."
+                page.failure = message
+                var noticeID: UUID?
+                if page.key.profile == profile {
+                    inform(message, action: .retry(page.key))
+                    noticeID = notice?.id
+                }
+                if sessionWriteFailed {
+                    onReopenSessionFailure?(page, entry.id, command.generation, actual, message, noticeID)
+                }
+                return
+            }
+            let stillVerified = confirmReopen?(page.key, command.generation, actual) ?? simulated
+            guard locate(page.key)?.page === page, page.generation == command.generation, page.savedID == id,
+                  page.url == actual, page.load == .ready, records.indices.contains(index), records[index] == entry else { return }
+            guard stillVerified && page.protections.isEmpty else {
+                page.failure = "The returned content could not be confirmed. Your saved entry is still in the library."
                 if page.key.profile == profile { inform(page.failure!, action: .retry(page.key)) }
                 return
             }
         }
         var next = records
-        if entry.permanent {
+        if !temporary {
             next[index].visits += 1
             next[index].lastVisit = clock()
         } else {

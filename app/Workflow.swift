@@ -33,6 +33,7 @@ extension ProductWindowController {
             switch text {
             case "new-tab": (chars, code, flags) = ("t", 17, .command)
             case "close-tab": (chars, code, flags) = ("w", 13, .command)
+            case "reload": (chars, code, flags) = ("r", 15, .command)
             case "bookmark": (chars, code, flags) = ("d", 2, .command)
             case "address": (chars, code, flags) = ("l", 37, .command)
             case "pane": (chars, code, flags) = ("p", 35, [.command, .option])
@@ -91,8 +92,12 @@ extension ProductWindowController {
             else { throw LaunchError("Invalid Keep option") }
             state.setKeep(keep, for: page)
         case "library-save":
-            guard let page = state.current, page.key == key, state.savePage(page)
-            else { throw LaunchError(state.notice?.text ?? "Unable to save page") }
+            guard let page = state.current, page.key == key else {
+                throw LaunchError(state.notice?.text ?? "Unable to save page")
+            }
+            let saved = saveLinkOnly(page) ? finishSave(page, linkOnly: true) : save(page)
+            guard saved else { throw LaunchError(state.notice?.text ?? "Unable to save page") }
+            return state.current?.key.tab ?? ""
         case "library-open":
             guard let id, let item = UUID(uuidString: id), state.entries.contains(where: { $0.id == item })
             else { throw LaunchError("No such library item") }

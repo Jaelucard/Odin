@@ -48,10 +48,47 @@ def session_contains(profile, tab, generation, url):
     return len(found) == 1 and found[0]["generation"] == generation and found[0]["url"] == url
 
 
+def retry_with_duplicate(win, refuse, profile):
+    win.open("t19")
+    win.op("library-save", id="t19")
+    saved = snapshot(win, "duplicate-saved", lambda w: len(w["links"]) == 1 and not w["pages"])
+    entry = saved["links"][0]
+    refuse.set()
+    try:
+        attempt = win.op("library-open", id=entry["id"])
+        failed = snapshot(win, "duplicate-refused", lambda w: bool(pages(w)[attempt]["failure"]))
+        check_fault(pages(failed)[attempt]["failure"], False)
+    finally:
+        refuse.clear()
+    other = win.op("shortcut", id=attempt, text="new-tab")
+    snapshot(win, "duplicate-address", lambda w: w["current"] == other and w["editingAddress"])
+    require(win.op("enter-address", id="t19") == other, "failed page intercepted a new address")
+    opened = snapshot(win, "duplicate-opened", lambda w: pages(w).get(other, {}).get("load") == "Loaded")
+    require(opened["links"] == [entry] and set(pages(opened)) == {attempt, other},
+            "an independent visit consumed the link or replaced the failed page")
+    win.tasks[other] = {"id": other}
+    original = win.read(other)
+    require(win.op("library-open", id=entry["id"]) == attempt, "the ready copy hid the failed attempt")
+    require(win.op("library-retry", id=attempt) == attempt, "retry abandoned the failed attempt")
+    done = snapshot(win, "duplicate-verified", lambda w: pages(w)[attempt]["load"] == "Loaded")
+    page = pages(done)[attempt]
+    require(done["current"] == attempt and set(pages(done)) == {attempt, other} and
+            not page["failure"] and not done["links"], "the independent visit blocked the verified retry")
+    require(page["generation"] == pages(failed)[attempt]["generation"] + 1 and
+            session_contains(profile, attempt, page["generation"], entry["url"]), "wrong retry on disk")
+    result = json.loads(win.op("eval", id=attempt, script="JSON.stringify(window.odin.read())"))
+    require(result["id"] == original["id"] == "t19" and not result["fault"] and
+            result["document"] != original["document"], "retry selected the pre-existing document")
+    win.select(other)
+    require(win.read(other)["document"] == original["document"], "retry replaced the independent visit")
+
+
 def checkpoint_fault(win, profile):
     win.open("t19")
     win.op("library-save", id="t19")
     archived = snapshot(win, "fault-archived", lambda w: "t19" not in pages(w) and len(w["links"]) == 1)
+    require(not archived["pages"] and archived["editingAddress"] and not archived["address"],
+            "archiving the last page did not focus the empty address field")
     entry = archived["links"][0]
     library = profile / "library-v1.json"
     before = library.read_bytes()
@@ -64,12 +101,22 @@ def checkpoint_fault(win, profile):
         live = json.loads(win.op("eval", id=tab, script="JSON.stringify(window.odin.read())"))
         require(live["id"] == "t19" and not live["fault"], "expected a verified reopen during storage failure")
         require(not session_contains(profile, tab, generation, entry["url"]), "fixture failed to block the session write")
+        require(bool(pages(shown)[tab]["failure"]), "the failed session save did not warn about the unconfirmed reopen")
         require(entry in shown["links"] and library.read_bytes() == before,
                 "failed checkpoint lost the only saved link")
     finally:
         stage.rmdir()
     until(lambda: session_contains(profile, tab, generation, entry["url"]), bool,
           "session checkpoint retry after storage recovery", seconds=15)
+    recovered = snapshot(win, "checkpoint-reconciled", lambda w: not pages(w)[tab]["failure"])
+    page = pages(recovered)[tab]
+    require(recovered["current"] == tab and page["generation"] == generation and page["load"] == "Loaded",
+            "recovering the session save replaced the reopened page")
+    require(entry in recovered["links"] and library.read_bytes() == before,
+            "recovering the session save consumed the retained link")
+    after = json.loads(win.op("eval", id=tab, script="JSON.stringify(window.odin.read())"))
+    require(after["id"] == "t19" and after["document"] == live["document"] and not after["fault"],
+            "recovering the session save navigated the live document")
     win.record("checkpoint-recovered", True)
 
 
@@ -122,13 +169,20 @@ def exercise(win, refuse, profile, *, disconnect=False):
         attempt = win.op("library-open", id=entry["id"])
         failed = snapshot(win, "unconfirmed-content", lambda w: bool(pages(w)[attempt]["failure"]))
         require(entry in failed["links"], "failed reopen lost saved entry")
-        check_fault(pages(failed)[attempt]["failure"], disconnect)
+        rejected = pages(failed)[attempt]
+        check_fault(rejected["failure"], disconnect)
+        require(rejected["load"] == "Failed" and not rejected["mounted"] and not rejected["possibleEdits"],
+                "expected a failed load without a live draft")
     finally:
         refuse.clear()
     retry = win.op("library-retry", id=attempt)
     ok = snapshot(win, "confirmed-content", lambda w:
                   pages(w)[retry]["load"] == "Loaded" and entry not in w["links"])
     require(ok["current"] == retry and retry != "t19", "saved entry targeted another page")
+    require(set(pages(ok)) == set(pages(failed)) and retry == attempt,
+            "retrying a failed saved page left a duplicate or replaced another tab")
+    require(pages(ok)[retry]["generation"] == rejected["generation"] + 1,
+            "retry did not reserve a fresh navigation generation")
     require(session_contains(profile, retry, pages(ok)[retry]["generation"], entry["url"]),
             "saved link consumed before the reopened page was durable")
     win.record("reopened-page-on-disk", True)
@@ -145,6 +199,7 @@ def exercise(win, refuse, profile, *, disconnect=False):
     win.op("keep", id="t21", text="keep_running")
     win.open("t24")
     snapshot(win, "before-restart")
+    return retry, pages(ok)[retry]["generation"]
 
 
 def failed_restart(win, *, disconnect=False):
@@ -168,7 +223,7 @@ def failed_restart(win, *, disconnect=False):
     return pages(retry)["t24"]["generation"]
 
 
-def resumed(win, last_attempt):
+def resumed(win, last_attempt, reopened):
     ws = snapshot(win, "resumed", lambda w: w["current"] == "t24" and
                   all(pages(w)[tab]["load"] == "Loaded" for tab in ("t21", "t24")))
     index = pages(ws)
@@ -178,6 +233,9 @@ def resumed(win, last_attempt):
     require(index["t20"]["load"] == "Unloaded" and index["t20"]["keep"] == "keep_loaded",
             "Keep loaded should resume only on selection")
     require(index["t01"]["load"] == "Failed" and index["t01"]["failure"], "unverified page replayed")
+    recovered = [(p["id"], p["generation"], p["load"]) for p in ws["pages"] if p["url"] == win.origin + "/page/t19"]
+    require(recovered == [(*reopened, "Unloaded")],
+            "restart lost the recovered page, opened it early or revived a failed attempt")
     require(len(ws["links"]) == 1 and ws["links"][0]["url"].endswith("/page/t01"),
             "wrong Visit Later entries after restart")
     inventory = win.op("inventory")
@@ -250,16 +308,21 @@ def main():
                     with product(args.odin, args.revision, Path(temp), origin, stage != "initial", record) as driver:
                         win = Window(driver, tasks, origin, record, args.out)
                         if stage == "initial":
-                            exercise(win, refuse, Path(temp) / "profile", disconnect=args.disconnect)
+                            reopened = exercise(win, refuse, Path(temp) / "profile", disconnect=args.disconnect)
                         elif stage == "offline":
                             last_attempt = failed_restart(win, disconnect=args.disconnect)
                         else:
-                            resumed(win, last_attempt)
+                            resumed(win, last_attempt, reopened)
                 if not args.disconnect:
                     failure_root = Path(temp) / "checkpoint"
                     failure_root.mkdir()
                     with product(args.odin, args.revision, failure_root, origin, False, record) as driver:
                         checkpoint_fault(Window(driver, tasks, origin, record, args.out), failure_root / "profile")
+                    duplicate = Path(temp) / "duplicate"
+                    duplicate.mkdir()
+                    with product(args.odin, args.revision, duplicate, origin, False, record) as driver:
+                        win = Window(driver, tasks.copy(), origin, record, args.out)
+                        retry_with_duplicate(win, refuse, duplicate / "profile")
                 record("passed", True)
                 print("PASS live split, shortcuts, protected draft, Visit Later retry, offline restart, overview and lazy activation")
             except Exception as error:

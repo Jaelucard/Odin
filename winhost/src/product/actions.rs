@@ -423,12 +423,24 @@ impl Product {
                     .find(|id| engine.url(id) == Some(&item.url) && engine.ready(id))
             }) {
                 self.select_with(engine, &existing)?;
-                self.inform("The saved page is already open. The link stays in your library.");
+                if self
+                    .attempts
+                    .get(&existing)
+                    .is_some_and(|a| a.failure.is_some())
+                {
+                    self.inform_retry(
+                        &existing,
+                        "The saved page is already open. The link stays in your library. Press F5 or click here to retry in a new tab.",
+                    );
+                } else {
+                    self.inform("The saved page is already open. The link stays in your library.");
+                }
                 return Ok(existing);
             }
         }
         let id = identifier()?;
         self.open_with(engine, &id, &item.url, None)?;
+        self.clear_notice();
         if !item.bookmark && !item.permanent {
             self.attempts.insert(
                 id.clone(),
@@ -437,6 +449,7 @@ impl Product {
                     generation: engine.generation(&id).ok_or("Missing page")?,
                     failure: None,
                     checkpoint_pending_url: None,
+                    loaded_url: None,
                 },
             );
         }
@@ -483,15 +496,53 @@ impl Product {
         engine: &mut E,
         id: &str,
     ) -> Result<String, String> {
-        let attempt = self
-            .attempts
-            .get(id)
-            .ok_or("No saved page for this attempt")?;
-        if self.current() != Some(id) || (engine.failure(id).is_none() && attempt.failure.is_none())
-        {
-            return Err("Select a failed attempt first".into());
+        let (entry, generation, had_attempt_failure, had_pending_checkpoint) = {
+            let attempt = self
+                .attempts
+                .get(id)
+                .ok_or("No saved page for this attempt")?;
+            if self.current() != Some(id)
+                || (engine.failure(id).is_none() && attempt.failure.is_none())
+            {
+                return Err("Select a failed attempt first".into());
+            }
+            (
+                attempt.entry.clone(),
+                attempt.generation,
+                attempt.failure.is_some(),
+                attempt.checkpoint_pending_url.is_some(),
+            )
+        };
+        let item = self.library()?.get(&entry)?.clone();
+        let can_retry_in_place = !had_attempt_failure
+            && !had_pending_checkpoint
+            && !item.bookmark
+            && !item.permanent
+            && !engine.ready(id)
+            && engine.failure(id).is_some()
+            && !engine.edited(id)
+            && !engine.review_address(id)
+            && !engine.needs_restore(id)
+            && engine.can_retry_ordinary(id)
+            && engine.generation(id) == Some(generation)
+            && engine.url(id) == Some(item.url.as_str());
+        if can_retry_in_place {
+            engine.retry_ordinary(id)?;
+            let next_generation = engine
+                .generation(id)
+                .filter(|&next| next > generation)
+                .ok_or("Retry did not advance the page generation")?;
+            if let Some(attempt) = self.attempts.get_mut(id) {
+                attempt.generation = next_generation;
+                attempt.failure = None;
+                attempt.checkpoint_pending_url = None;
+                attempt.loaded_url = None;
+            }
+            self.clear_notice();
+            self.close_panel(false);
+            self.focus_current();
+            return Ok(id.to_owned());
         }
-        let entry = attempt.entry.clone();
         let replacement = self.reopen_with(engine, &entry, true)?;
         self.attempts.remove(id);
         Ok(replacement)
@@ -512,11 +563,13 @@ impl Product {
         let key = attempt.entry.clone();
         let generation = attempt.generation;
         let item = self.library()?.get(&key)?.clone();
-        let verified = |engine: &E| {
-            let unique = !engine.ids().iter().any(|other| {
-                other != id && engine.ready(other) && engine.url(other) == Some(&item.url)
-            });
-            unique
+        let verified = |product: &Self, engine: &E| {
+            product.locate(id).is_some()
+                && product
+                    .attempts
+                    .get(id)
+                    .is_some_and(|a| a.entry == key && a.generation == generation)
+                && engine.ready(id)
                 && engine.generation(id) == Some(generation)
                 && !item.permanent
                 && !item.bookmark
@@ -524,9 +577,15 @@ impl Product {
                 && engine.verified(id)
                 && !engine.edited(id)
         };
-        if !verified(engine) {
+        let settled_url = |engine: &E| {
+            (engine.ready(id) && engine.generation(id) == Some(generation))
+                .then(|| engine.url(id).map(str::to_owned))
+                .flatten()
+        };
+        if !verified(self, engine) {
             if let Some(a) = self.attempts.get_mut(id) {
                 a.checkpoint_pending_url = None;
+                a.loaded_url = settled_url(engine);
                 a.failure = Some(
                     "The page could not be verified. The saved link is still available.".into(),
                 );
@@ -538,6 +597,7 @@ impl Product {
         {
             if let Some(a) = self.attempts.get_mut(id) {
                 a.checkpoint_pending_url = Some(item.url.clone());
+                a.loaded_url = settled_url(engine);
                 a.failure = Some(
                     "The page opened, but session changes could not be confirmed. The saved link is still available."
                         .into(),
@@ -546,11 +606,12 @@ impl Product {
             self.inform_checkpoint_error(&error);
             return Ok(());
         }
-        if !verified(engine)
+        if !verified(self, engine)
             || self.library().ok().and_then(|lib| lib.get(&key).ok()) != Some(&item)
         {
             if let Some(a) = self.attempts.get_mut(id) {
                 a.checkpoint_pending_url = None;
+                a.loaded_url = settled_url(engine);
                 a.failure = Some(
                     "The page could not be verified. The saved link is still available.".into(),
                 );
@@ -565,6 +626,7 @@ impl Product {
             Err(error) => {
                 if let Some(a) = self.attempts.get_mut(id) {
                     a.checkpoint_pending_url = None;
+                    a.loaded_url = settled_url(engine);
                     a.failure = Some(
                         "The page opened, but the library update failed. The saved link is still available."
                             .into(),
@@ -611,7 +673,7 @@ impl Product {
             if self.pinned {
                 if let Some(previous) = self.return_panel.take().filter(|p| p.rail()) {
                     self.show_panel(previous);
-                    self.focus_current();
+                    self.focus_page();
                     return;
                 }
             }
@@ -620,7 +682,11 @@ impl Product {
         } else {
             self.close_panel(false);
         }
-        self.focus_current();
+        self.focus_page();
+    }
+
+    pub(super) fn reload_retries(&self, id: &str, engine_failed: bool) -> bool {
+        engine_failed || self.attempts.get(id).is_some_and(|a| a.failure.is_some())
     }
 
     pub fn dispatch(
@@ -631,7 +697,7 @@ impl Product {
     ) -> Result<(), String> {
         self.dirty = true;
         if !matches!(command, Command::Filter(_)) {
-            self.notice.clear();
+            self.clear_notice();
         }
         match command {
             Command::New => {
@@ -670,7 +736,7 @@ impl Product {
                     Command::Forward => "forward",
                     _ => "reload",
                 };
-                if op == "reload" && engine.failure(&id).is_some() {
+                if op == "reload" && self.reload_retries(&id, engine.failure(&id).is_some()) {
                     self.primary(engine)?;
                 } else {
                     if engine.edited(&id) && !self.discard_edits_modal(window, engine) {
@@ -780,7 +846,7 @@ impl Product {
             Command::Cancel => {
                 self.return_panel = None;
                 self.close_panel(true);
-                self.focus_current();
+                self.focus_page();
             }
             Command::Dismiss => self.dismiss(),
             Command::Filter(value) => {

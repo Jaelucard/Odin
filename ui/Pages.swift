@@ -107,6 +107,8 @@ extension ProductWindowController {
                     self?.refresh(.page)
                 }
                 host.status.button("Details", x: w - 78, y: 6, w: 70, fill: Ink.bar) { [weak self] in self?.diagnostics(page) }
+            } else if !host.status.subviews.isEmpty {
+                host.status.clearContents()
             }
             host.place(host.body, 0, heading + warningHeight, w, height - heading - warningHeight)
             if host.renderedScreen != page.screen {
@@ -217,20 +219,14 @@ extension ProductWindowController {
         let reason = page.savedID != nil ? "Your saved page is still in the library." :
             (unloaded ? "Reload this page when you need it." : (page.failure ?? "The engine did not provide a view."))
         body.text(reason, 24, y + 78, w - 48, 50, color: Ink.muted, align: .center, wrap: true)
-        let retry = page.addressOnly ? "Review address" :
+        let review = page.addressOnly || state.needsAddressReview(page)
+        let retry = review ? "Review address" :
             (unloaded ? "Reload" : (state.simulated ? "Retry simulation" : "Retry in Servo"))
         host.firstControl = body.button(retry, x: w / 2 - 145, y: y + 132, w: 138, h: 34, color: Ink.deep, fill: Ink.mint) { [weak self] in
             guard let self = self else { return }
             self.state.select(page.key)
-            if page.addressOnly {
-                // Deliberately require an explicit address submission on a new
-                // tab. An unverified request must never be replayed by Retry.
-                guard self.state.current === page, self.state.newTab() != nil else { return }
-                self.refresh(.address)
-                if let editor = self.address.currentEditor() as? NSTextView {
-                    editor.insertText(page.url, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
-                    editor.selectAll(nil)
-                }
+            if page.addressOnly || self.state.needsAddressReview(page) {
+                self.reviewAddress(page)
                 return
             }
             if !unloaded { self.state.retry(page) }

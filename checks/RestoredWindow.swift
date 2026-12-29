@@ -114,6 +114,7 @@ private enum RestoredWindow {
         try protectedRestart(root.appendingPathComponent("protected"), origin: origin)
         try peerSelection(root.appendingPathComponent("peer"), origin: origin)
         try reopenDurabilityAndClose(root.appendingPathComponent("reopen-durability"), origin: origin)
+        try reopenReconciliationEdges(root.appendingPathComponent("reopen-reconciliation"), origin: origin)
         try continuousUpdatesAndModalTimer(root.appendingPathComponent("continuous-updates"), origin: origin)
     }
 
@@ -242,6 +243,8 @@ private enum RestoredWindow {
         }
         let browser = ProductSession(simulated: false, libraryStore: library)
         let live = LiveSession(state: browser, disk: disk, origin: origin, sessionFile: sessionFile) { _, _, _ in true }
+        var reconcileCount = 0
+        live.onReconcile = { reconcileCount += 1 }
         live.retryBaseInterval = 0.05
         live.retryCapInterval = 0.2
         let url = origin + "/page/t19"
@@ -271,9 +274,18 @@ private enum RestoredWindow {
         }
         precondition(!live.hasPendingCheckpoint && live.scheduledRetryCount == 0)
         let keptAfterRecovery = try library.load()
-        precondition(keptAfterRecovery == [entry])
+        precondition(keptAfterRecovery == [entry] && browser.entries == [entry])
         let persistedAfterRecovery = try sessionContains(sessionFile, key: opened.key, generation: opened.generation, url: url)
         precondition(persistedAfterRecovery)
+        precondition(browser.current?.key == opened.key && browser.current?.generation == opened.generation)
+        precondition(browser.current?.load == .ready && browser.current?.savedID == nil && browser.current?.failure == nil)
+        precondition(browser.notice == nil && reconcileCount == 1)
+        precondition(!browser.flushCommands().contains { [.open, .navigate, .reload, .restore].contains($0.kind) })
+        let pagesBeforeRetry = browser.profilePages.count
+        browser.retry(browser.current!)
+        precondition(browser.profilePages.count == pagesBeforeRetry && browser.current?.key == opened.key &&
+                     browser.current?.generation == opened.generation &&
+                     !browser.flushCommands().contains { [.open, .navigate, .reload, .restore].contains($0.kind) })
 
         try fs.createDirectory(at: blocker, withIntermediateDirectories: false)
         var nestedPrompted = false
@@ -300,6 +312,222 @@ private enum RestoredWindow {
         precondition(second.prepareClose { _ in .closeAnyway })
         try fs.removeItem(at: blocker)
         print("PASS failed reopen checkpoint preserves link, retries with bounded backoff, and close allows stay or retry")
+    }
+
+    private final class FailingLibraryStore: ProductLibraryStore {
+        var records = [SavedPage]()
+        var failCommit = false
+        func load() throws -> [SavedPage] { records }
+        func commit(_ next: [SavedPage]) throws {
+            if failCommit { throw ProductStoreError.simulatedFailure }
+            records = next
+        }
+    }
+
+    @MainActor static func reopenReconciliationEdges(_ root: URL, origin: String) throws {
+        let fs = FileManager.default
+        try fs.createDirectory(at: root, withIntermediateDirectories: true)
+        let url = origin + "/page/t19"
+
+        func start(_ name: String, store: ProductLibraryStore? = nil, missingSession: Bool = false,
+                   block: Bool = true, confirm: @escaping (PageKey, UInt64, String) -> Bool = { _, _, _ in true },
+                   beforeReceive: ((ProductLibraryStore) -> Void)? = nil)
+            throws -> (browser: ProductSession, live: LiveSession, disk: DiskRecovery, sessionFile: URL,
+                       blocker: URL, entry: SavedPage, opened: PageCommand, page: ProductPage) {
+            let dir = root.appendingPathComponent(name)
+            try fs.createDirectory(at: dir, withIntermediateDirectories: true)
+            let location = dir.appendingPathComponent("recovery")
+            let sessionFile = missingSession
+                ? dir.appendingPathComponent("missing-session.json")
+                : location.appendingPathComponent("odin-74657374.json")
+            let blocker = location.appendingPathComponent("odin-74657374.next")
+            let libraryStore: ProductLibraryStore = store ?? ProductFileLibrary(file: dir.appendingPathComponent("links.json"))
+            let disk = try DiskRecovery(root: location, enabled: false)
+            let browser = ProductSession(simulated: false, libraryStore: libraryStore)
+            let live = LiveSession(state: browser, disk: disk, origin: origin, sessionFile: sessionFile) { _, _, _ in true }
+            live.retryBaseInterval = 60.0
+            live.retryCapInterval = 60.0
+            precondition(browser.saveLink(url, title: "Saved"))
+            let entry = browser.entries[0]
+            browser.confirmReopen = confirm
+            if block { try fs.createDirectory(at: blocker, withIntermediateDirectories: false) }
+            beforeReceive?(libraryStore)
+            browser.reopen(entry.id)
+            let opened = browser.flushCommands().first { $0.kind == .open }!
+            _ = browser.receive(PageEvent(command: opened, outcome: .succeeded, url: url))
+            return (browser, live, disk, sessionFile, blocker, entry, opened, browser.current!)
+        }
+
+        do {
+            let c = try start("newer-notice")
+            defer { try? fs.removeItem(at: c.blocker); c.disk.stop() }
+            precondition(c.page.savedID == c.entry.id && c.page.failure != nil)
+            c.browser.inform("Bookmark saved.")
+            let newerNoticeID = c.browser.notice?.id
+            try fs.removeItem(at: c.blocker)
+            try c.live.checkpoint()
+            let saved = try sessionContains(c.sessionFile, key: c.opened.key, generation: c.opened.generation, url: url)
+            precondition(saved && c.page.savedID == nil && c.page.failure == nil)
+            precondition(c.browser.notice?.id == newerNoticeID && c.browser.notice?.text == "Bookmark saved." &&
+                         c.browser.entries == [c.entry])
+        }
+
+        do {
+            let c = try start("edited-page")
+            defer { try? fs.removeItem(at: c.blocker); c.disk.stop() }
+            let originalFailure = c.page.failure, originalNoticeID = c.browser.notice?.id
+            precondition(c.browser.reflectEdits(c.page.key, generation: c.page.generation, editing: true))
+            try fs.removeItem(at: c.blocker)
+            try c.live.checkpoint()
+            let saved = try sessionContains(c.sessionFile, key: c.opened.key, generation: c.opened.generation, url: url)
+            precondition(saved && c.page.savedID == c.entry.id && c.page.failure == originalFailure &&
+                         c.browser.notice?.id == originalNoticeID && c.browser.entries == [c.entry])
+        }
+
+        do {
+            let c = try start("confirm-false")
+            defer { try? fs.removeItem(at: c.blocker); c.disk.stop() }
+            let originalFailure = c.page.failure, originalNoticeID = c.browser.notice?.id
+            c.browser.confirmReopen = { _, _, _ in false }
+            try fs.removeItem(at: c.blocker)
+            try c.live.checkpoint()
+            let saved = try sessionContains(c.sessionFile, key: c.opened.key, generation: c.opened.generation, url: url)
+            precondition(saved && c.page.savedID == c.entry.id && c.page.failure == originalFailure &&
+                         c.browser.notice?.id == originalNoticeID && c.browser.entries == [c.entry])
+        }
+
+        do {
+            let c = try start("edit-during-recheck")
+            defer { try? fs.removeItem(at: c.blocker); c.disk.stop() }
+            let originalFailure = c.page.failure
+            c.browser.confirmReopen = { key, generation, _ in
+                _ = c.browser.reflectEdits(key, generation: generation, editing: true)
+                return true
+            }
+            try fs.removeItem(at: c.blocker)
+            try c.live.checkpoint()
+            let saved = try sessionContains(c.sessionFile, key: c.opened.key, generation: c.opened.generation, url: url)
+            precondition(saved && c.page.savedID == c.entry.id && c.page.failure == originalFailure &&
+                         c.browser.entries == [c.entry])
+        }
+
+        do {
+            let c = try start("changed-page")
+            defer { try? fs.removeItem(at: c.blocker); c.disk.stop() }
+            _ = c.browser.receive(PageEvent(command: c.opened, outcome: .failed, detail: "Renderer stopped"))
+            precondition(c.page.load == .failed && c.page.failure == "Renderer stopped")
+            try fs.removeItem(at: c.blocker)
+            try c.live.checkpoint()
+            precondition(c.page.load == .failed && c.page.failure == "Renderer stopped" && c.page.savedID == c.entry.id)
+        }
+
+        do {
+            let c = try start("navigated-page")
+            defer { try? fs.removeItem(at: c.blocker); c.disk.stop() }
+            let nextURL = origin + "/page/t20"
+            c.browser.navigate(c.page, kind: .navigate, to: nextURL)
+            let moved = c.browser.flushCommands().first { $0.kind == .navigate }!
+            _ = c.browser.receive(PageEvent(command: moved, outcome: .succeeded, url: nextURL))
+            let movedNoticeID = c.browser.notice?.id
+            try fs.removeItem(at: c.blocker)
+            try c.live.checkpoint()
+            precondition(c.page.generation == moved.generation && c.page.url == nextURL &&
+                         c.page.savedID == c.entry.id && c.browser.notice?.id == movedNoticeID &&
+                         c.browser.entries == [c.entry])
+        }
+
+        do {
+            let c = try start("missing-disk-record", missingSession: true)
+            defer { try? fs.removeItem(at: c.blocker); c.disk.stop() }
+            let originalFailure = c.page.failure, originalNoticeID = c.browser.notice?.id
+            try fs.removeItem(at: c.blocker)
+            try c.live.checkpoint()
+            precondition(c.page.savedID == c.entry.id && c.page.failure == originalFailure &&
+                         c.browser.notice?.id == originalNoticeID && c.browser.entries == [c.entry])
+        }
+
+        do {
+            let c = try start("unrelated-ambiguous", block: false, confirm: { _, _, _ in false })
+            defer { c.disk.stop() }
+            let ambiguousFailure = c.page.failure, ambiguousNoticeID = c.browser.notice?.id
+            precondition(c.page.savedID == c.entry.id && ambiguousFailure != nil)
+            c.browser.confirmReopen = { _, _, _ in true }
+            try c.live.checkpoint()
+            let saved = try sessionContains(c.sessionFile, key: c.opened.key, generation: c.opened.generation, url: url)
+            precondition(saved && c.page.savedID == c.entry.id && c.page.failure == ambiguousFailure &&
+                         c.browser.notice?.id == ambiguousNoticeID && c.browser.entries == [c.entry])
+        }
+
+        do {
+            let store = FailingLibraryStore()
+            let c = try start("unrelated-library-failure", store: store, block: false, beforeReceive: { _ in store.failCommit = true })
+            defer { c.disk.stop() }
+            let libFailure = c.page.failure
+            precondition(c.page.savedID == c.entry.id && libFailure != nil && c.browser.entries == [c.entry])
+            store.failCommit = false
+            try c.live.checkpoint()
+            let saved = try sessionContains(c.sessionFile, key: c.opened.key, generation: c.opened.generation, url: url)
+            precondition(saved && c.page.savedID == c.entry.id && c.page.failure == libFailure &&
+                         c.browser.entries == [c.entry])
+        }
+
+        do {
+            let c = try start("newer-attempt")
+            defer { try? fs.removeItem(at: c.blocker); c.disk.stop() }
+            c.browser.retry(c.page)
+            let second = c.browser.flushCommands().first { $0.kind == .open }!
+            let secondPage = c.browser.current!
+            precondition(secondPage !== c.page && secondPage.savedID == c.entry.id && c.page.savedID == nil)
+            c.browser.confirmReopen = { key, _, _ in key != second.key }
+            _ = c.browser.receive(PageEvent(command: second, outcome: .succeeded, url: url))
+            let secondFailure = secondPage.failure, secondNoticeID = c.browser.notice?.id
+            precondition(secondFailure != nil && secondNoticeID != nil)
+            try fs.removeItem(at: c.blocker)
+            try c.live.checkpoint()
+            precondition(secondPage.savedID == c.entry.id && secondPage.failure == secondFailure &&
+                         c.browser.notice?.id == secondNoticeID && c.browser.entries == [c.entry])
+        }
+
+        do {
+            let dir = root.appendingPathComponent("reopen-during-close-dialog")
+            try fs.createDirectory(at: dir, withIntermediateDirectories: true)
+            let location = dir.appendingPathComponent("recovery")
+            let sessionFile = location.appendingPathComponent("odin-74657374.json")
+            let blocker = location.appendingPathComponent("odin-74657374.next")
+            let library = ProductFileLibrary(file: dir.appendingPathComponent("links.json"))
+            let disk = try DiskRecovery(root: location, enabled: false)
+            defer { try? fs.removeItem(at: blocker); disk.stop() }
+            let browser = ProductSession(simulated: false, libraryStore: library)
+            let live = LiveSession(state: browser, disk: disk, origin: origin, sessionFile: sessionFile) { _, _, _ in true }
+            live.retryBaseInterval = 0.05
+            live.retryCapInterval = 0.2
+            precondition(browser.saveLink(url, title: "Saved"))
+            let entry = browser.entries[0]
+            browser.confirmReopen = { _, _, _ in true }
+            try fs.createDirectory(at: blocker, withIntermediateDirectories: false)
+            browser.reopen(entry.id)
+            let opened = browser.flushCommands().first { $0.kind == .open }!
+            let page = browser.current!
+            var deliveredInDialog = false
+            precondition(!live.prepareClose { _ in
+                deliveredInDialog = browser.receive(PageEvent(command: opened, outcome: .succeeded, url: url))
+                precondition(page.savedID == entry.id && page.failure != nil && browser.entries == [entry])
+                return .stay
+            })
+            precondition(deliveredInDialog && live.hasPendingCheckpoint)
+            try fs.removeItem(at: blocker)
+            let deadline = Date().addingTimeInterval(3.0)
+            while live.hasPendingCheckpoint && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            }
+            let saved = try sessionContains(sessionFile, key: opened.key, generation: opened.generation, url: url)
+            let kept = try library.load()
+            precondition(!live.hasPendingCheckpoint && live.scheduledRetryCount == 0 && saved)
+            precondition(page.savedID == nil && page.failure == nil && browser.notice == nil)
+            precondition(browser.entries == [entry] && kept == [entry])
+        }
+
+        print("PASS reopen reconciliation preserves newer notices, edits, changed pages, unrelated failures and newer attempts")
     }
 
     private static func savedTitle(_ file: URL, key: PageKey) throws -> String? {

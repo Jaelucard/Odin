@@ -438,7 +438,7 @@ impl Tab {
                         self.restored_title = Some(title);
                     }
                 }
-                if matches!(message.signal, Signal::Updated) {
+                if matches!(message.signal, Signal::Updated) || matches!(self.phase, Phase::Ready) {
                     events.push(Event::Updated {
                         id: self.id.clone(),
                     });

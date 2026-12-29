@@ -492,7 +492,7 @@ fn escape_and_altgr_field_input_and_split_status_retry_behave_accurately() {
         model.panel = None;
         model.panes[0].title = "Failed to load".into();
         model.status = "Could not load pane (HTTP 503). Press F5 or click Reload to retry.".into();
-        model.split_retry = true;
+        model.status_retry = true;
         let regions = ui.update(&model, 1280, 800, 1.0);
         assert_eq!(regions.panes.len(), 2);
         assert!(visible(child(176)));
@@ -505,7 +505,7 @@ fn escape_and_altgr_field_input_and_split_status_retry_behave_accurately() {
 
         model.panes[0].title = "Atlas notes | t19".into();
         model.status.clear();
-        model.split_retry = false;
+        model.status_retry = false;
         ui.update(&model, 1280, 800, 1.0);
         assert!(!visible(child(176)));
         assert_eq!(text(child(176)), "");

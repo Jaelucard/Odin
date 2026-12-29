@@ -67,6 +67,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
     var pendingFocus = Focus.preserve
     var isUpdating = false
     var needsUpdate = false
+    var needsSessionChange = false
     var isClosing = false
     var warnBeforeDiscardingEdits = false
     var childrenWindows = [UUID: ProductWindowController]()
@@ -263,13 +264,20 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
         sidebarFilter.escape = { [weak self] in self?.clearLibrarySearch(side: true) }
     }
 
-    func refresh(_ focus: Focus = .preserve) {
+    func refresh(_ focus: Focus = .preserve, persist: Bool = true) {
         guard !isClosing else { return }
         if focus != .preserve { pendingFocus = focus }
+        if persist { needsSessionChange = true }
         needsUpdate = true
         if isUpdating { return }
         isUpdating = true
-        defer { isUpdating = false; sessionChanged?() }
+        defer {
+            isUpdating = false
+            if needsSessionChange {
+                needsSessionChange = false
+                sessionChanged?()
+            }
+        }
         while needsUpdate {
             needsUpdate = false
             let width = board.bounds.width
