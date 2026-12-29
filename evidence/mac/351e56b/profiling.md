@@ -73,3 +73,31 @@ Run from the repository root on macOS with Xcode and a fresh output path.
 ```sh
 python3.12 -B evidence/mac/351e56b/surface_release.py --source "$PWD" --out out/surface-release
 ```
+
+## Full window after both fixes
+
+We repeated the full-window diagnostic with the signed, media-enabled
+application at 1280 by 800 points and 2x scale. Each entry is the median of
+three process footprint readings 250 ms apart. Each build ran the sequence
+once. These readings measure Odin alone, outside the scored comparison.
+
+| Checkpoint | [Shared renderer](full-34f6440.csv) | [Shared renderer and layer cleanup](full-351e56b.csv) |
+| --- | ---: | ---: |
+| 1 open tab | 249.81 MiB | 250.25 MiB |
+| 8 open tabs | 705.69 MiB | 353.43 MiB |
+| 16 open tabs | 944.51 MiB | 379.77 MiB |
+| 24 open tabs | 1,053.98 MiB | 418.55 MiB |
+| After preparation | 802.77 MiB | 390.21 MiB |
+| After 72 actions | 716.37 MiB | 391.19 MiB |
+| Five seconds later | 716.65 MiB | 419.46 MiB |
+
+The final build retained one 14.06 MiB frame at every checkpoint.
+Releasing the other 23 frames accounts for 323.44 MiB of the 325.17 MiB
+drop after the actions. At that checkpoint the number of IOSurface regions
+also fell from 69 to four. Region counts and memory totals describe
+different aspects of the same process and should be read separately.
+
+The [24-tab smoke test](smoke-24.json) recorded 72 successful actions and
+zero returns to deactivated tabs. Both the [split view](split-351e56b.json)
+and [recovered split view](split-disconnect-351e56b.json) matched every
+compared pixel in both panes on the reference build.
