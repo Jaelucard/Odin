@@ -98,8 +98,11 @@ a pane updates the shared frame without resizing other documents. After a
 layout change the painter waits for the new scene before input or readback.
 Both panes read from the same render during a pump unless the scene changes.
 Odin reads only the requested pane in RGBA8. Core Graphics owns that buffer
-until the image is released. A renderer failure can affect every pane in
-that engine.
+until the image is released. A hidden view clears both the Swift image and
+the backing layer before detachment. Otherwise the layer can hold the last
+frame indefinitely. The [Mac regression](../evidence/mac/351e56b/profiling.md#appkit)
+checks release counts and redraws. A renderer failure can affect every pane
+in that engine.
 
 Run the [shared painting check](../checks/shared_paint.py) from the repo
 root against the built library. It exercises unequal panes, input routing,
