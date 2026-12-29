@@ -1,0 +1,170 @@
+# Building on Windows
+
+Use a dedicated x64 PowerShell process (`powershell.exe -NoProfile`) on Windows 11,
+started from the repository root. `Set-OdinWindowsEnvironment` mutates only the
+current process environment, so running checks and builds in a fresh child
+process leaves your interactive shell untouched. No build script downloads or
+installs Visual Studio or modifies the system PATH.
+
+## Prerequisites
+
+1. Install the [Visual Studio 2022 C++ build tools](https://book.servo.org/building/windows.html)
+   with x64 MSVC v143, ATL, and the Windows 11 SDK. On machines without the
+   local `.local\win\vs` layout, enter an explicit x64 host and x64 target
+   developer environment before calling `Set-OdinWindowsEnvironment` (plain
+   Developer PowerShell defaults to x86):
+
+   ```powershell
+   $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+   Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+   Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+   ```
+
+2. Install [Rust](https://rustup.rs/) and run
+   `rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component clippy,rustfmt`.
+   No change to the default toolchain is needed. `windows-env.ps1` keeps the
+   `stable-x86_64-pc-windows-msvc` selector, while `check-windows.ps1` checks
+   for drift against the tested compiler baseline (`rustc 1.101.0`, commit
+   `4fe83d837`, `x86_64-pc-windows-msvc`, LLVM `23.1.8`).
+3. Put x64 Python 3.12 or newer, LLVM with `clang-cl.exe` and `libclang.dll`,
+   CMake, Ninja and NASM on PATH. Set `LIBCLANG_PATH` to the directory holding
+   `libclang.dll` if it is separate from clang.
+4. Install [GStreamer MSVC x86_64 1.28.10](https://gstreamer.freedesktop.org/data/pkg/windows/1.28.10/msvc/)
+   with the development headers. The combined installer supports
+   `/CURRENTUSER /TYPE=devel`. Compare the download with its published SHA-256
+   before running it. The MSVC and MinGW SDKs are incompatible.
+   - The Inno Setup `/CURRENTUSER` installer writes per-user registry entries
+     at:
+     - `HKCU\SYSTEM\CurrentControlSet\Control\Session Manager\Environment\GSTREAMER_1_0_ROOT_MSVC_X86_64`
+     - `HKCU\Software\GStreamer1.0\x86_64` (`InstallDir`, `Version`, `SdkVersion`)
+     - `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\c20a66dc-b249-4e6d-a68a-d0f836b2b3cf_is1`
+   - Because `/CURRENTUSER` writes `GSTREAMER_1_0_ROOT_MSVC_X86_64` under
+     `HKCU\SYSTEM\...\Environment` rather than `HKCU\Environment`, normal
+     Windows user shells do not inherit it automatically. Set
+     `ODIN_MEDIA_PREFIX` explicitly to the installation root when not using
+     `.local\win\gst-1.28.10`.
+   - `windows-env.ps1` pins GStreamer plugin discovery and cache ownership to
+     the project by setting `GST_REGISTRY_1_0` under `target\win\gst-registry.bin`,
+     pointing `GST_PLUGIN_SYSTEM_PATH_1_0` and `GST_PLUGIN_SCANNER_1_0` into
+     `ODIN_MEDIA_PREFIX`, and clearing `GST_PLUGIN_PATH_1_0`,
+     `GST_PLUGIN_PATH`, `GST_PLUGIN_SYSTEM_PATH`, `GST_PLUGIN_SCANNER`, and
+     `GST_REGISTRY`. SDK checks neither read nor mutate `%LOCALAPPDATA%\gstreamer-1.0`.
+
+## Preflight and build commands
+
+Run Stage 0 preflight in a dedicated x64 PowerShell process:
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\check-windows.ps1
+```
+
+Prepare the private Servo visibility and navigation-timing Cargo override
+(`tools/servo_visibility.py`) and build the engine in a dedicated process:
+
+```powershell
+powershell.exe -NoProfile -Command {
+    $ErrorActionPreference = 'Stop'
+    . .\scripts\windows-env.ps1
+    Set-OdinWindowsEnvironment
+    cargo fetch --locked --target x86_64-pc-windows-msvc
+    $cache = if ($env:CARGO_HOME) { "$env:CARGO_HOME\registry\cache" } else { "$HOME\.cargo\registry\cache" }
+    $override = python.exe tools\servo_visibility.py --cache $cache --target $env:CARGO_TARGET_DIR
+    cargo --config $override build --release --locked -p odin-engine
+}
+```
+
+For a media-enabled engine build, add `--features odin-engine/media` (and
+`-p odin-recovery` when also building the recovery bridge):
+
+```powershell
+cargo --config $override build --release --locked -p odin-engine --features odin-engine/media -p odin-recovery
+```
+
+`scripts/check-windows.ps1` checks `cl.exe` (x64 C++17, `windows.h`, ATL),
+`clang-cl.exe` (x64 C++20 STL + `windows.h` with `/EHsc /MD`, as used by
+`mozjs`), `rustc` `1.101.0` MSVC host and drift detection plus compile/run,
+`libclang.dll` loading from x64 Python 3.12+, `pkg-config` prefix isolation and
+exact `1.28.10` versions for `gstreamer-1.0` and
+`gstreamer-{app,audio,base,play,sdp,video,webrtc}-1.0`, `gst-inspect-1.0 --exists`
+for `playbin3`, `webrtcbin`, `appsrc`, `appsink`, `proxysrc`, `proxysink`,
+`opusenc`, `vp8enc`, `autoaudiosink`, and `wasapi2sink`, and a silent pipeline
+into `fakesink`. It runs inside a fresh `target\win\toolchain-<guid>` directory
+with an isolated registry cache, removes only that validated directory on a
+passing run, and leaves it intact on failure for inspection. This does not test
+Servo, the graphics driver, or an actual audio device.
+
+## Local layout on Jae
+
+The existing local Rust homes are `.local/cargo` and `.local/rustup` (keeping
+the `stable-x86_64-pc-windows-msvc` selector at `rustc 1.101.0`). The
+environment helper also recognizes the following optional tools under
+`.local/win`. Keep the media prefix in place when running the browser.
+
+| Directory | Tested installation |
+| --- | --- |
+| vs/VC/Tools/MSVC/14.44.35207 | MSVC 19.44.35230, x64, CRT and ATL |
+| sdk | Windows SDK 10.0.26100.0 (NuGet 10.0.26100.9457), x64 libs, headers and tools |
+| llvm/bin | clang, clang-cl and libclang 20.1.8 |
+| py/Scripts | uv 0.11.21 venv for CPython 3.12.13, CMake 3.31.10, Ninja 1.13.0 |
+| bin | NASM 2.16.03 |
+| gst-1.28.10 | GStreamer 1.28.10 MSVC x86_64 runtime and development files |
+| downloads | Cached installers, packages, and optional [SpiderMonkey MSVC archive](https://github.com/servo/mozjs/releases/tag/mozjs-sys-v153.8.0-0) |
+
+`.local/win/py` is a `uv` (`0.11.21`) virtual environment, not a standalone
+Python copy. Its `pyvenv.cfg` points to the user-scoped uv-managed interpreter
+at `%APPDATA%\uv\python\cpython-3.12-windows-x86_64-none` (`CPython 3.12.13`).
+Removing or relocating that uv Python installation will break
+`.local/win/py/Scripts/python.exe`.
+
+The first engine build needs network access to fetch missing crates and
+SpiderMonkey. The helper checks the SHA-256 of the optional local
+`libmozjs-x86_64-pc-windows-msvc.tar.gz` before assigning it to
+`MOZJS_ARCHIVE`. Review that pin when updating Servo. The pinned Rust
+dependency graph uses the original root `Cargo.lock`.
+
+## Reproduction package hashes
+
+Cached reproduction artifacts under `.local/win/downloads`:
+
+| Package / Artifact | Version | SHA-256 |
+| --- | --- | --- |
+| `Microsoft.VC.14.44.17.14.ATL.Headers.base.vsix` | 14.44.35208 | `f8d375a254b6cfdbe0e7dc4fe7342d6212052068eb6394070dd932c815adb500` |
+| `Microsoft.VC.14.44.17.14.ATL.X64.base.vsix` | 14.44.35208 | `6dd0b7f8079c654db2b8fdaebc74900e8418b5204914a77bde93a5b01ac0998c` |
+| `Microsoft.VC.14.44.17.14.CRT.Headers.base.vsix` | 14.44.35220 | `852382a9aa73502b7849c1bcadfb603ba7175c4e8b60e6aba03c7de711d4ece5` |
+| `Microsoft.VC.14.44.17.14.CRT.Headers.Resources.base.vsix` | 14.44.35220 | `7b6ead51c6d5cf775acaf50df36e89486eeea6c805c37785db6a337da20ee340` |
+| `Microsoft.VC.14.44.17.14.CRT.Redist.X64.base.vsix` | 14.44.35211 | `4aaf54db0bfc9435f7c3660e1a00237a4b556042bfeea64bde44c2e0194e6ee5` |
+| `Microsoft.VC.14.44.17.14.CRT.x64.Desktop.base.vsix` | 14.44.35226 | `f01f701a7bcd9587a340898c851424f6a52bb913a70c185ff0d5bf0288c5831a` |
+| `Microsoft.VC.14.44.17.14.CRT.x64.Store.base.vsix` | 14.44.35226 | `9135b03c0df53c7a0aa9bef7230a1c2ff4263a0ee7baa7e419d034f484f6bb56` |
+| `Microsoft.VC.14.44.17.14.Premium.Tools.HostX64.TargetX64.base.vsix` | 14.44.35219 | `4988bf20f7d6bb0bd6b78cc7d7131e97c9f8fe5779a8a2ed20b7d5ebc8ff9cb8` |
+| `Microsoft.VC.14.44.17.14.Tools.HostX64.TargetX64.base.vsix` | 14.44.35230 | `fb0eb9097fcac86ae264917fa543aecb6ab88c6656f29d912de56bfde802c541` |
+| `Microsoft.VC.14.44.17.14.Tools.HostX64.TargetX64.Res.base.vsix` | 14.44.35230 | `aa79883c5534acad5f506f66a6e4f40c0a1f89b6867c3733d82583c34d7f0b30` |
+| `Microsoft.Windows.SDK.CPP` (`cpp.nupkg`) | 10.0.26100.9457 | `1c8b332abba402808880ddba4d70e663f834ded44cf4771a2c191e9485e7cdcd` |
+| `Microsoft.Windows.SDK.CPP.x64` (`cpp.x64.nupkg`) | 10.0.26100.9457 | `52bd17c63d3b6d268f385c358f34d0eb595b9c1deb3273855abd2ec5c095d132` |
+| `Microsoft.Windows.SDK.BuildTools` (`buildtools.nupkg`) | 10.0.26100.9457 | `4c2e0d85f3490e7f7c065c35b4c47fe913b1bc9627e9711ae349b2cdc7edc791` |
+| `LLVM-20.1.8-win64.exe` | 20.1.8 (`llvmorg-20.1.8`) | `3197846a2b19063687dd56e93e34cd941e3548d907f23a6131571321bdf9fe7b` |
+| `nasm-2.16.03-win64.zip` (`nasm.zip`) | 2.16.03 | `3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6` |
+| `gstreamer-1.0-msvc-x86_64-1.28.10.exe` (`gst.exe`) | 1.28.10 | `7c43ad886d746267f818e84aeaddafca1f7d41099a35ef0762b7bef181d3df11` |
+| `libmozjs-x86_64-pc-windows-msvc.tar.gz` | 153.8.0-0 (`mozjs-sys-v153.8.0-0`) | `0c27eeb99fdf441f38c67f7eee84bbfc47ec095d2e52f0773ef8724571c182bd` |
+
+Verification notes:
+
+- The cached Visual Studio manifest (`vsfull.man` / `vs-curl.man`, Visual Studio
+  `17.14.47+38010.16`, 17,957,851 bytes, SHA-256
+  `bd78f6c7cb9edc1e9247ef071a42c47fb0a5fe5c5636a118744c8388d801dae1`) differed in
+  size and SHA-256 from the `VisualStudio.vsman` entry in `channel.json`
+  (30,443,625 bytes, SHA-256
+  `f026598c793676fad0c8dfd413108f108123689687c6f04063d6d8119c11bcb4`). Instead of
+  trusting the manifest digest alone, all 10 Microsoft VC `.vsix` packages, the
+  Windows SDK NuGet `.nupkg` packages (signed with `.signature.p7s`), and the
+  extracted Microsoft binaries (`cl.exe`, `link.exe`, `rc.exe`, `mt.exe`) were
+  independently checked by package hashes and valid Microsoft signatures.
+- `nasm-2.16.03-win64.zip` (`nasm.zip`, 513,543 bytes) matches the upstream
+  HTTPS download at
+  `https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/win64/nasm-2.16.03-win64.zip`
+  (`3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6`). Upstream
+  publishes no separate checksum or signature file for `2.16.03/win64`, and
+  `nasm.exe` is unsigned.
+- `LLVM-20.1.8-win64.exe` and `libmozjs-x86_64-pc-windows-msvc.tar.gz` match
+  their GitHub release asset SHA-256 digests (`llvmrel.json` and `mozrel.json`).
+  `gstreamer-1.0-msvc-x86_64-1.28.10.exe` matches its published upstream
+  `.sha256sum` (`gst.sha`); the installer executable itself is unsigned.
