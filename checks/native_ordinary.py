@@ -44,12 +44,49 @@ def ordinary_site():
                 self.count()
             super().do_GET()
 
+        def read_body(self, expected=None):
+            lengths = self.headers.get_all("Content-Length") or []
+            if self.headers.get_all("Transfer-Encoding") or len(lengths) != 1:
+                return False
+            raw = lengths[0]
+            if raw != "0" and not (raw.isascii() and raw.isdigit() and not raw.startswith("0")):
+                return False
+            length = int(raw)
+            if length > 4096:
+                return False
+            previous = self.connection.gettimeout()
+            self.connection.settimeout(1.5)
+            try:
+                if expected is not None and length == len(expected):
+                    data = bytearray()
+                    remaining = length
+                    while remaining > 0:
+                        chunk = self.rfile.read(remaining)
+                        if not chunk:
+                            return False
+                        data.extend(chunk)
+                        remaining -= len(chunk)
+                    return bytes(data) == expected
+                remaining = length
+                while remaining > 0:
+                    chunk = self.rfile.read(remaining)
+                    if not chunk:
+                        return False
+                    remaining -= len(chunk)
+                return False
+            except TimeoutError:
+                self.close_connection = True
+                return False
+            finally:
+                self.connection.settimeout(previous)
+
         def do_POST(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}" or self.path != POST_TARGET:
+                self.read_body()
                 return self.reply(b"Wrong fixture", "text/plain", 400)
             self.count()
             expected = ("note=" + POST_VALUE).encode()
-            if self.headers.get("Content-Length") != str(len(expected)) or self.rfile.read(len(expected)) != expected:
+            if not self.read_body(expected):
                 return self.reply(b"Unexpected data", "text/plain", 400)
             self.reply(b"<!doctype html><title>Submission received</title><p>Recorded</p>",
                        "text/html; charset=utf-8")

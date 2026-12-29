@@ -1,4 +1,5 @@
 [workspace]
+exclude = ["winhost"]
 members = ["checks/servo", "engine", "policy", "bridge"]
 default-members = ["policy", "bridge"]
 resolver = "2"

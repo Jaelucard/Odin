@@ -100,6 +100,8 @@ extern "C" fn odin_create(notify: extern "C" fn()) -> *mut OdinEngine {
         rustls::crypto::aws_lc_rs::default_provider()
             .install_default()
             .map_err(|_| "TLS provider was already initialized")?;
+        #[cfg(all(windows, feature = "media"))]
+        gstreamer::init().map_err(|error| format!("GStreamer initialization failed: {error}"))?;
         let wake = Wake {
             queued: Arc::default(),
             notify,

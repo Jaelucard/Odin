@@ -175,6 +175,19 @@ class WindowsReports(unittest.TestCase):
             self.assertNotIn("savings_pct", report)
         self.assertEqual(compare(mac, w, trials)["status"], "invalid")
 
+    def test_windows_rejects_plugin_scanner_in_scored_sample(self):
+        w = workload(1)
+        run, trials = windows_series(w, "scale-1", [750])
+        for name in ("gst-plugin-scanner.exe", "GST-Plugin-Scanner.EXE"):
+            with self.subTest(name=name):
+                altered = deepcopy(trials)
+                altered[1]["samples"][-1]["processes"][1]["name"] = name
+                with self.assertRaisesRegex(ValueError, "plugin scanner"):
+                    validate_trial(altered[1], run["order"][1], run, w)
+                report = compare(run, w, altered)
+                self.assertEqual(report["status"], "invalid")
+                self.assertNotIn("savings_pct", report)
+
 
 class PairedReports(unittest.TestCase):
     @classmethod

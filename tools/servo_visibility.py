@@ -14,6 +14,7 @@ import json
 from pathlib import Path, PurePosixPath
 import tarfile
 import tempfile
+import time
 
 DOCUMENT = "dom/document/document.rs"
 THREAD = "event_loop/script_thread.rs"
@@ -75,6 +76,26 @@ def patch(path, data):
     return source.encode()
 
 
+def cargo_path(path):
+    text = path.as_posix()
+    if text.startswith("//?/UNC/"):
+        return "//" + text[8:]
+    if text.startswith("//?/") and len(text) >= 7 and text[5:7] == ":/":
+        return text[4:]
+    return text
+
+
+def publish(staged, dest):
+    for attempt in range(5):
+        try:
+            staged.rename(dest)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.05 * 2 ** attempt)
+
+
 def materialize(cache, root, package, digest, changed):
     archives = sorted(cache.glob("*/" + package + ".crate"))
     if not archives:
@@ -105,7 +126,7 @@ def materialize(cache, root, package, digest, changed):
                 path = staged / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
-            staged.rename(dest)
+            publish(staged, dest)
     if dest.is_symlink() or {p.relative_to(dest).as_posix() for p in dest.rglob("*")
                              if p.is_file() or p.is_symlink()} != set(files):
         raise ValueError("unexpected file in the private build tree")
@@ -119,13 +140,15 @@ def materialize(cache, root, package, digest, changed):
 def prepare(cache, target):
     root = target.resolve() / "odin-overrides"
     root.mkdir(parents=True, exist_ok=True)
-    dirs = [materialize(cache, root, name, *spec).as_posix() for name, spec in PACKAGES.items()]
+    dirs = [cargo_path(materialize(cache, root, name, *spec)) for name, spec in PACKAGES.items()]
     text = "paths = " + json.dumps(dirs, ensure_ascii=False) + "\n"
-    config = root / (sha256(text.encode()).hexdigest()[:20] + ".toml")
-    if config.is_symlink() or (config.exists() and config.read_text(encoding="utf8") != text):
+    data = text.encode()
+    legacy = text[:-1].encode() + b"\r\n"
+    config = root / (sha256(data).hexdigest()[:20] + ".toml")
+    if config.is_symlink() or (config.exists() and config.read_bytes() not in (data, legacy)):
         raise ValueError("modified private Cargo config")
     if not config.exists():
-        config.write_text(text, encoding="utf8")
+        config.write_bytes(data)
     return config
 
 

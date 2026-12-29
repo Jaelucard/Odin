@@ -4117,6 +4117,7 @@ version = "0.1.0"
 dependencies = [
  "dpi",
  "euclid",
+ "gstreamer",
  "rustls",
  "servo",
  "url",

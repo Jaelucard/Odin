@@ -9,7 +9,7 @@ name = "odin_engine"
 crate-type = ["cdylib"]
 
 [features]
-media = ["servo/media-gstreamer"]
+media = ["servo/media-gstreamer", "dep:gstreamer"]
 
 [dependencies]
 dpi = "0.1"
@@ -17,3 +17,6 @@ euclid = "0.22"
 rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"] }
 servo.workspace = true
 url = "2.5"
+
+[target.'cfg(windows)'.dependencies]
+gstreamer = { version = "=0.25.4", optional = true }

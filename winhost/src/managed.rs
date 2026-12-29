@@ -1,0 +1,488 @@
+mod tab;
+
+use crate::engine_ffi::{Engine, Page};
+use crate::recovery_ffi::{Command, Key, Store};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::rc::Rc;
+use std::time::Instant;
+use tab::{Fixture, Phase, Tab};
+use url::Url;
+
+pub use crate::engine_ffi::{Frame, Pointer, Viewport};
+
+#[derive(Debug)]
+pub enum Event {
+    Completed {
+        id: String,
+        op: String,
+        result: Result<(), String>,
+    },
+    Evaluated {
+        id: String,
+        request: u64,
+        result: Result<String, String>,
+    },
+    Updated {
+        id: String,
+    },
+}
+
+pub struct Managed {
+    engine: Rc<Engine>,
+    store: Store,
+    automatic: bool,
+    viewport: Viewport,
+    start: Instant,
+    tabs: Vec<Tab>,
+    retired: BTreeSet<String>,
+    selected: Option<String>,
+    pending: Vec<Event>,
+    fault: Option<String>,
+}
+
+fn address(value: &str) -> Result<(), String> {
+    let url = Url::parse(value).map_err(|e| format!("Invalid URL: {e}"))?;
+    if !value.contains('\0')
+        && (value == "about:blank"
+            || (matches!(url.scheme(), "http" | "https")
+                && url.has_host()
+                && url.username().is_empty()
+                && url.password().is_none()))
+    {
+        Ok(())
+    } else {
+        Err("Use an HTTP(S) address without embedded credentials or about:blank".into())
+    }
+}
+
+impl Managed {
+    pub fn new(
+        engine_dll: &Path,
+        recovery_dll: &Path,
+        profile: &Path,
+        automatic: bool,
+        wake: extern "C" fn(),
+        viewport: Viewport,
+    ) -> Result<Self, String> {
+        let store = Store::new(recovery_dll, &profile.join("recovery"), automatic)?;
+        let engine = Engine::new(engine_dll, wake)?;
+        Ok(Self {
+            engine,
+            store,
+            automatic,
+            viewport,
+            start: Instant::now(),
+            tabs: vec![],
+            retired: BTreeSet::new(),
+            selected: None,
+            pending: vec![],
+            fault: None,
+        })
+    }
+
+    fn find(&self, id: &str) -> Option<&Tab> {
+        self.tabs.iter().find(|tab| tab.id == id)
+    }
+
+    fn index(&self, id: &str) -> Result<usize, String> {
+        self.tabs
+            .iter()
+            .position(|tab| tab.id == id)
+            .ok_or_else(|| "Unknown tab".into())
+    }
+
+    pub fn ids(&self) -> Vec<String> {
+        self.tabs.iter().map(|tab| tab.id.clone()).collect()
+    }
+
+    pub fn selected(&self) -> Option<&str> {
+        self.selected.as_deref()
+    }
+
+    pub fn visible(&self, id: &str) -> bool {
+        self.find(id).is_some_and(|t| t.visible)
+    }
+
+    pub fn ready(&self, id: &str) -> bool {
+        self.find(id).is_some_and(Tab::ready)
+    }
+
+    pub fn verified(&self, id: &str) -> bool {
+        self.find(id).is_some_and(Tab::verified)
+    }
+
+    pub fn has_saved_restore(&self, id: &str) -> bool {
+        self.find(id).is_some_and(|t| t.saved)
+    }
+
+    pub fn edited(&self, id: &str) -> bool {
+        self.find(id)
+            .and_then(|t| t.page.as_ref())
+            .is_some_and(Page::edited)
+    }
+
+    pub fn restartable(&self, id: &str) -> bool {
+        self.find(id)
+            .is_some_and(|t| t.ready() && t.page.as_ref().is_some_and(|p| p.restartable(&t.url)))
+    }
+
+    pub fn generation(&self, id: &str) -> Option<u64> {
+        self.find(id).map(|t| t.generation)
+    }
+
+    pub fn surface(&self, id: &str) -> Option<u64> {
+        self.find(id)
+            .and_then(|t| t.page.as_ref())
+            .map(Page::surface)
+    }
+
+    pub fn set_viewport(&mut self, viewport: Viewport) {
+        self.viewport = viewport;
+    }
+
+    pub fn url(&self, id: &str) -> Option<&str> {
+        self.find(id).map(|t| t.url.as_str())
+    }
+
+    pub fn title(&self, id: &str) -> Option<&str> {
+        self.find(id).map(|t| t.title.as_str())
+    }
+
+    pub fn load(&self, id: &str) -> Option<&str> {
+        self.find(id).map(|t| t.phase.label())
+    }
+
+    pub fn failure(&self, id: &str) -> Option<&str> {
+        match &self.find(id)?.phase {
+            Phase::Failed(message) => Some(message),
+            _ => None,
+        }
+    }
+
+    pub fn inventory(&self) -> Value {
+        let mut tabs: Vec<_> = self.tabs.iter().collect();
+        tabs.sort_unstable_by_key(|t| &t.id);
+        Value::Array(
+            tabs.into_iter()
+                .map(|t| {
+                    json!({
+                        "id":t.id,"url":t.url,"load":t.phase.label(),"visible":t.visible
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    pub fn open(&mut self, id: &str, url: &str, fixture: Option<&Value>) -> Result<(), String> {
+        if id.is_empty() || self.find(id).is_some() || self.retired.contains(id) {
+            return Err("Invalid or retired page key".into());
+        }
+        address(url)?;
+        let fixture = fixture.map(|f| Fixture::new(f, url)).transpose()?;
+        let page = self.engine.open(1, url, false, self.viewport)?;
+        self.tabs.push(Tab::new(id, url, fixture, page));
+        if let Err(error) = self.select(id) {
+            self.tabs.pop();
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn navigate(&mut self, id: &str, op: &str, url: Option<&str>) -> Result<(), String> {
+        let index = self.index(id)?;
+        let tab = &mut self.tabs[index];
+        let (kind, action) = match (op, url) {
+            ("navigate", Some(value)) => {
+                address(value)?;
+                ("navigate", 1)
+            }
+            ("back", None) => ("back", 2),
+            ("forward", None) => ("forward", 3),
+            ("reload", None) => ("reload", 4),
+            _ => return Err("Invalid navigation command".into()),
+        };
+        let generation = tab.next_generation()?;
+        if !tab.ready() {
+            let target = url.ok_or("Wait for the current document before using history")?;
+            let viewport = tab.page.as_ref().map_or(self.viewport, Page::viewport);
+            let mut replacement = self.engine.open(generation, target, false, viewport)?;
+            let selected = self.selected.as_deref() == Some(id);
+            if tab.visible || selected {
+                replacement.display(true, selected)?;
+                tab.visible = true;
+            }
+            if tab.saved {
+                self.store.cancel(id)?;
+            }
+            tab.page = Some(replacement);
+        } else {
+            let result = tab
+                .page_mut()?
+                .navigate(generation, action, url.unwrap_or_default());
+            if let Err(error) = result {
+                tab.generation = generation;
+                tab.cancel_scripts(&mut self.pending);
+                return Err(error);
+            }
+        }
+        tab.cancel_scripts(&mut self.pending);
+        tab.generation = generation;
+        tab.saved = false;
+        if let Some(url) = url {
+            tab.url = url.to_owned();
+            tab.title.clear();
+            tab.fixture = None;
+        }
+        tab.begin(kind);
+        Ok(())
+    }
+
+    pub fn close(&mut self, id: &str) -> Result<(), String> {
+        let index = self.index(id)?;
+        if self.tabs[index].saved {
+            self.store.cancel(id)?;
+        }
+        let mut tab = self.tabs.remove(index);
+        tab.cancel_scripts(&mut self.pending);
+        if self.selected() == Some(id) {
+            self.selected = None;
+        }
+        self.retired.insert(tab.id);
+        Ok(())
+    }
+
+    pub fn select(&mut self, id: &str) -> Result<bool, String> {
+        let index = self.index(id)?;
+        let restore = matches!(self.tabs[index].phase, Phase::Unloaded);
+        if restore {
+            if let Err(error) = self.start_restore(index) {
+                let _ = self.display_pair(id, None);
+                return Err(error);
+            }
+        }
+        self.display_pair(id, None)?;
+        Ok(restore)
+    }
+
+    pub fn display_pair(&mut self, selected: &str, other: Option<&str>) -> Result<(), String> {
+        let index = self.index(selected)?;
+        if other == Some(selected) {
+            return Err("A split requires two distinct pages".into());
+        }
+        if let Some(id) = other {
+            let peer = self.index(id)?;
+            self.tabs[peer].page_mut()?;
+        }
+        let failed_unloaded = other.is_none()
+            && self.tabs[index].page.is_none()
+            && matches!(self.tabs[index].phase, Phase::Failed(_))
+            && self.tabs[index].saved;
+        if !failed_unloaded {
+            self.tabs[index].page_mut()?;
+        }
+        for tab in &mut self.tabs {
+            if tab.id != selected {
+                let visible = other == Some(&tab.id);
+                if tab.visible != visible || self.selected.as_deref() == Some(&tab.id) {
+                    if let Some(page) = tab.page.as_mut() {
+                        page.display(visible, false)?;
+                    }
+                    tab.visible = visible && tab.page.is_some();
+                }
+            }
+        }
+        let tab = &mut self.tabs[index];
+        if let Some(page) = tab.page.as_mut() {
+            page.display(true, true)?;
+            tab.visible = true;
+        } else {
+            tab.visible = false;
+        }
+        tab.last_interaction = self.start.elapsed().as_millis() as u64;
+        self.selected = Some(selected.into());
+        Ok(())
+    }
+
+    pub fn restore(&mut self, id: &str) -> Result<(), String> {
+        let index = self.index(id)?;
+        if !matches!(self.tabs[index].phase, Phase::Failed(_)) || !self.tabs[index].saved {
+            return Err("No failed restore to retry".into());
+        }
+        self.start_restore(index)?;
+        self.display_pair(id, None)
+    }
+
+    fn start_restore(&mut self, index: usize) -> Result<(), String> {
+        let tab = &mut self.tabs[index];
+        if !tab.saved || tab.fixture.is_none() {
+            return Err("Missing recovery entry".into());
+        }
+        tab.generation = tab.next_generation()?;
+        let command = Command::restore(&tab.id, tab.generation, &tab.url);
+        let replacement = self.store.authorize(&command).and_then(|()| {
+            self.engine
+                .open(tab.generation, &tab.url, true, self.viewport)
+        });
+        match replacement {
+            Ok(page) => {
+                tab.page = Some(page);
+                tab.begin("restore");
+                Ok(())
+            }
+            Err(error) => {
+                tab.phase = Phase::Failed(error.clone());
+                let _ = self.store.cancel(&tab.id);
+                Err(error)
+            }
+        }
+    }
+
+    pub fn pressure(&mut self, level: &str) -> Result<Option<String>, String> {
+        if !matches!(level, "normal" | "warning" | "critical") {
+            return Err("Invalid pressure signal".into());
+        }
+        if !self.automatic || self.fault.is_some() || level == "normal" {
+            return Ok(None);
+        }
+        let eligible: Vec<_> = self
+            .tabs
+            .iter()
+            .filter_map(Tab::release_candidate)
+            .collect();
+        if eligible.is_empty() {
+            return Ok(None);
+        }
+        let command = match self.store.pressure(level, &eligible) {
+            Ok(Some(command)) => command,
+            Ok(None) => return Ok(None),
+            Err(error) => {
+                self.fault = Some(error.clone());
+                return Err(error);
+            }
+        };
+        let Some(index) = self.tabs.iter().position(|tab| tab.id == command.key.tab) else {
+            let error = "Recovery store selected an unsafe release".to_owned();
+            self.fault = Some(error.clone());
+            return Err(error);
+        };
+        let tab = &mut self.tabs[index];
+        if command.kind != "unload"
+            || command.key != Key::test(&tab.id)
+            || command.generation != tab.generation
+            || command.url.is_some()
+            || tab.release_candidate().is_none()
+        {
+            let error = "Recovery store selected an unsafe release".to_owned();
+            self.fault = Some(error.clone());
+            return Err(error);
+        }
+        tab.cancel_scripts(&mut self.pending);
+        tab.page = None;
+        tab.phase = Phase::Unloaded;
+        tab.saved = true;
+        tab.confirmed = false;
+        Ok(Some(tab.id.clone()))
+    }
+
+    pub fn resize(&mut self, id: &str, viewport: Viewport) -> Result<(), String> {
+        let index = self.index(id)?;
+        if let Some(page) = self.tabs[index].page.as_mut() {
+            page.resize(viewport)?;
+        }
+        if self.selected() == Some(id) && self.tabs.iter().filter(|t| t.visible).count() <= 1 {
+            self.viewport = viewport;
+        }
+        Ok(())
+    }
+
+    pub fn frame(&mut self, id: &str) -> Result<Option<Frame>, String> {
+        let index = self.index(id)?;
+        if !self.tabs[index].visible {
+            return Err("Page is not visible".into());
+        }
+        self.tabs[index].page_mut()?.frame()
+    }
+
+    pub fn evaluate(&mut self, id: &str, request: u64, script: &str) -> Result<(), String> {
+        let index = self.index(id)?;
+        self.tabs[index].evaluate(request, script)
+    }
+
+    fn input_target(&mut self, id: &str) -> Result<&mut Page, String> {
+        let index = self.index(id)?;
+        if self.selected() != Some(id) || !self.tabs[index].visible || !self.tabs[index].ready() {
+            return Err("A visible, loaded and focused page is required.".into());
+        }
+        let tab = &mut self.tabs[index];
+        tab.last_interaction = self.start.elapsed().as_millis() as u64;
+        tab.page_mut()
+    }
+
+    pub fn pointer(&mut self, id: &str, event: Pointer) -> Result<(), String> {
+        let page = self.input_target(id)?;
+        let size = page.viewport();
+        if event.action != 4
+            && (!(0.0..size.width as f32 / size.scale).contains(&event.x)
+                || !(0.0..size.height as f32 / size.scale).contains(&event.y))
+        {
+            return Err("Input point lies outside the page.".into());
+        }
+        page.pointer(event)
+    }
+
+    pub fn key(
+        &mut self,
+        id: &str,
+        down: bool,
+        key: &str,
+        code: &str,
+        modifiers: u32,
+        repeat: bool,
+    ) -> Result<(), String> {
+        self.input_target(id)?
+            .key(down, key, code, modifiers, repeat)
+    }
+
+    pub fn animating(&self) -> bool {
+        self.tabs
+            .iter()
+            .filter_map(|t| t.page.as_ref())
+            .any(Page::active)
+    }
+
+    pub fn pump(&mut self) -> Result<Vec<Event>, String> {
+        self.engine.pump()?;
+        let mut events = std::mem::take(&mut self.pending);
+        for tab in &mut self.tabs {
+            tab.poll(&self.store, &mut events)?;
+        }
+        Ok(events)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reject_credentials_nul_and_non_web_urls_before_touching_a_page() {
+        for url in [
+            "",
+            "https://user:pw@example.org",
+            "https://x/\0y",
+            "file:///a",
+            "javascript:alert(1)",
+        ] {
+            assert!(address(url).is_err(), "{url}");
+        }
+        for url in [
+            "about:blank",
+            "https://example.org/path",
+            "http://127.0.0.1:8000/page/t01",
+        ] {
+            assert!(address(url).is_ok(), "{url}");
+        }
+    }
+}

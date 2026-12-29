@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import ctypes as c
 import hashlib
 import json
+import os
 from pathlib import Path
 import time
 
@@ -26,7 +27,18 @@ def wake():
 
 
 def interface(path):
-    lib = c.CDLL(str(Path(path).resolve()))
+    path = Path(path).resolve(strict=True)
+    directories = []
+    if os.name == "nt":
+        directories.append(os.add_dll_directory(str(path.parent)))
+        if prefix := os.environ.get("ODIN_MEDIA_PREFIX"):
+            sdk = Path(prefix).resolve(strict=True)
+            directories.append(os.add_dll_directory(str(sdk / "bin")))
+            plugins = str(sdk / "lib" / "gstreamer-1.0")
+            os.environ.update(GST_PLUGIN_SYSTEM_PATH_1_0=plugins, GST_PLUGIN_PATH_1_0=plugins,
+                              GST_PLUGIN_SCANNER_1_0=str(sdk / "libexec/gstreamer-1.0/gst-plugin-scanner.exe"))
+    lib = c.CDLL(str(path))
+    lib._dll_directories = directories
     pointer, flag, integer, index, text = c.c_void_p, c.c_bool, c.c_uint32, c.c_uint64, c.c_char_p
 
     def bind(name, result, *args):
@@ -58,10 +70,46 @@ def interface(path):
     return lib
 
 
+def windows_gst_handle():
+    if os.name != "nt":
+        return None
+    kernel32 = c.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetModuleHandleW.argtypes = [c.c_wchar_p]
+    kernel32.GetModuleHandleW.restype = c.c_void_p
+    return kernel32.GetModuleHandleW("gstreamer-1.0-0.dll") or None
+
+
+def check_windows_media_ready(gst_handle, registry, fresh_registry):
+    if not gst_handle:
+        return
+    from bench.native_windows import Windows
+
+    gst = c.CDLL("gstreamer-1.0-0.dll", handle=gst_handle)
+    gst.gst_is_initialized.argtypes = []
+    gst.gst_is_initialized.restype = c.c_int
+    require(bool(gst.gst_is_initialized()), "GStreamer not initialized at engine create")
+    if fresh_registry:
+        path = Path(registry)
+        require(path.is_file() and path.stat().st_size > 0,
+                f"fresh GStreamer registry not ready at engine create: {registry}")
+    me = os.getpid()
+    scanners = sorted(p for p, proc in Windows({}).processes().items()
+                      if proc.ppid == me and proc.name.casefold() == "gst-plugin-scanner.exe")
+    require(not scanners, f"plugin scanner still active at engine create: {scanners}")
+
+
 class Engine:
     def __init__(self, path):
         self.lib = interface(path)
+        gst_handle = windows_gst_handle()
+        registry = os.environ.get("GST_REGISTRY_1_0")
+        fresh_registry = bool(registry) and not Path(registry).exists()
         self.raw = self.must(self.lib.odin_create(wake))
+        try:
+            check_windows_media_ready(gst_handle, registry, fresh_registry)
+        except BaseException:
+            self.lib.odin_destroy(self.raw)
+            raise
         self.handles = set()
         self.seq = 0
         self.visible = None

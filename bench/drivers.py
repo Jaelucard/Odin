@@ -7,11 +7,11 @@ from queue import Empty, Queue
 import select
 import subprocess
 import sys
-import tempfile
 from threading import Thread
 import time
 
 from .protocol import HEIGHT, SAVER, WIDTH, canonical, require, strict_json
+from .temporary import owned_directory
 
 
 def remaining(deadline):
@@ -369,7 +369,7 @@ def arguments(executable: Path, profile: Path, variant: str, timed: bool):
 
 @contextmanager
 def launch(executable: Path, variant: str, timed: bool):
-    with tempfile.TemporaryDirectory(prefix="odin-bench-") as temp:
+    with owned_directory(prefix="odin-bench-") as temp:
         profile = Path(temp) / "profile"
         profile.mkdir()
         args = arguments(executable.resolve(), profile, variant, timed)

@@ -8,8 +8,8 @@ import platform
 import re
 import subprocess
 import sys
-import tempfile
 
+from bench.temporary import owned_directory
 from .servo_api import engine, exercise, public, public_cases
 
 
@@ -59,25 +59,36 @@ def main():
             row = dict(kind="servo-abi", platform=platform.system(), arch=platform.machine(),
                        revision=args.revision, library_sha256=sha.hexdigest(), case=name,
                        suite=args.suite, outcome="failed")
-            with tempfile.TemporaryDirectory(prefix="odin-abi-") as root:
-                env = dict(os.environ, HOME=root, TMPDIR=root, XDG_DATA_HOME=root, XDG_CACHE_HOME=root, XDG_RUNTIME_DIR=root,
-                           GST_REGISTRY_1_0=os.path.join(root, "gst.db"), PYTHONDONTWRITEBYTECODE="1")
-                try:
-                    result = subprocess.run([sys.executable, "-m", "checks.adapter", *sys.argv[1:],
-                                             "--single", name], env=env, capture_output=True,
-                                            timeout=300 if args.suite == "sessions" else 70)
-                    row["exit"] = result.returncode
-                    if not remote:
-                        (args.out / (name + ".log")).write_bytes(result.stderr)
-                    steps = [json.loads(line[11:]) for line in result.stdout.splitlines()
-                             if line.startswith(b"ODIN-CHECK ")]
-                    row["steps"] = steps
-                    if not result.returncode and steps and steps[-1] == {"step": "exit", "value": True}:
-                        row["outcome"] = steps[0]["value"]["outcome"] if remote else "passed"
-                    elif not remote:
-                        print(result.stderr.decode(errors="replace")[-800:])
-                except subprocess.TimeoutExpired:
-                    row["error"] = "process timeout"
+            body_done = False
+            try:
+                with owned_directory(prefix="odin-abi-") as root:
+                    env = dict(os.environ, HOME=root, TMPDIR=root, XDG_DATA_HOME=root, XDG_CACHE_HOME=root, XDG_RUNTIME_DIR=root,
+                               GST_REGISTRY_1_0=os.path.join(root, "gst.db"), PYTHONDONTWRITEBYTECODE="1")
+                    if os.name == "nt":
+                        env.update(USERPROFILE=root, LOCALAPPDATA=root, APPDATA=root, TEMP=root, TMP=root)
+                    try:
+                        result = subprocess.run([sys.executable, "-m", "checks.adapter", *sys.argv[1:],
+                                                 "--single", name], env=env, capture_output=True,
+                                                timeout=300 if args.suite == "sessions" else 70)
+                        row["exit"] = result.returncode
+                        if not remote:
+                            (args.out / (name + ".log")).write_bytes(result.stderr)
+                        steps = [json.loads(line[11:]) for line in result.stdout.splitlines()
+                                 if line.startswith(b"ODIN-CHECK ")]
+                        row["steps"] = steps
+                        if not result.returncode and steps and steps[-1] == {"step": "exit", "value": True}:
+                            row["outcome"] = steps[0]["value"]["outcome"] if remote else "passed"
+                        elif not remote:
+                            print(result.stderr.decode(errors="replace")[-800:])
+                    except subprocess.TimeoutExpired:
+                        row["error"] = "process timeout"
+                    body_done = True
+            except OSError as error:
+                if not body_done:
+                    raise
+                row["outcome"] = "failed"
+                detail = f"cleanup failed: {error}"
+                row["error"] = f"{row['error']}; {detail}" if "error" in row else detail
             failures += int(row["outcome"] == "failed")
             print(json.dumps(row, separators=(",", ":")), file=report, flush=True)
             print(name, row["outcome"], flush=True)

@@ -1,0 +1,64 @@
+import json
+from pathlib import Path, PureWindowsPath
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from . import servo_visibility as visibility
+
+
+class OverrideTests(unittest.TestCase):
+    def test_cargo_paths(self):
+        for source, expected in [
+            (r"C:\build space\script", "C:/build space/script"),
+            (r"\\?\D:\build\script", "D:/build/script"),
+            (r"\\?\UNC\server\share\script", "//server/share/script"),
+            (r"\\server\share\script", "//server/share/script"),
+        ]:
+            with self.subTest(source=source):
+                self.assertEqual(visibility.cargo_path(PureWindowsPath(source)), expected)
+
+    def test_config_is_utf8_and_lf(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = PureWindowsPath("\\\\?\\D:\\outil \u00e9")
+            with patch.object(visibility, "materialize", return_value=path):
+                config = visibility.prepare(None, Path(temp))
+                self.assertEqual(config, visibility.prepare(None, Path(temp)))
+            expected = ["D:/outil \u00e9"] * len(visibility.PACKAGES)
+            self.assertEqual(config.read_bytes(), ("paths = " + json.dumps(expected, ensure_ascii=False) + "\n").encode())
+
+    def test_accepts_legacy_crlf_config_and_rejects_modifications(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = PureWindowsPath("\\\\?\\D:\\outil \u00e9")
+            expected = ["D:/outil \u00e9"] * len(visibility.PACKAGES)
+            lf = ("paths = " + json.dumps(expected, ensure_ascii=False) + "\n").encode()
+            crlf = lf[:-1] + b"\r\n"
+            root = Path(temp).resolve() / "odin-overrides"
+            root.mkdir(parents=True, exist_ok=True)
+            digest = visibility.sha256(lf).hexdigest()[:20]
+            existing = root / (digest + ".toml")
+            existing.write_bytes(crlf)
+            with patch.object(visibility, "materialize", return_value=path):
+                self.assertEqual(visibility.prepare(None, Path(temp)), existing)
+                existing.write_bytes(crlf + b"\n")
+                with self.assertRaises(ValueError):
+                    visibility.prepare(None, Path(temp))
+                existing.write_bytes(b"paths = []\r\n")
+                with self.assertRaises(ValueError):
+                    visibility.prepare(None, Path(temp))
+
+    @patch("tools.servo_visibility.time.sleep")
+    def test_publish_retries_a_temporary_lock_only(self, sleep):
+        staged = Mock()
+        staged.rename.side_effect = [PermissionError(), None]
+        visibility.publish(staged, "target")
+        self.assertEqual(staged.rename.call_count, 2)
+        sleep.assert_called_once()
+        staged.rename.side_effect = PermissionError()
+        with self.assertRaises(PermissionError):
+            visibility.publish(staged, "target")
+        self.assertEqual(staged.rename.call_count, 7)
+        staged.rename.side_effect = FileNotFoundError()
+        with self.assertRaises(FileNotFoundError):
+            visibility.publish(staged, "target")
+        self.assertEqual(staged.rename.call_count, 8)

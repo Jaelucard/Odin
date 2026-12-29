@@ -121,6 +121,10 @@ def validate_samples(trial, w):
             require(integer(p, 1) and integer(row["ppid"]) and valid_memory
                     and integer(row["bytes"], 1) and integer(start, 1)
                     and start >= root["start"], "invalid process evidence")
+            if windows:
+                require(isinstance(row.get("name"), str)
+                        and row["name"].casefold() != "gst-plugin-scanner.exe",
+                        "unexpected Windows plugin scanner in scored sample")
             if p == pid:
                 continue
             match row["source"]:
