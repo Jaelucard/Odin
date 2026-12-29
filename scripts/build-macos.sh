@@ -8,7 +8,7 @@ if [[ -f REVISION ]]; then
     rev=$(cat REVISION)
 else
     rev=$(git rev-parse HEAD)
-    [[ -z $(git status --porcelain --untracked-files=normal -- Cargo.toml Cargo.lock scripts tools/servo_visibility.py shared app engine ui policy bridge shell workload) ]] ||
+    [[ -z $(git status --porcelain --untracked-files=normal -- Cargo.toml Cargo.lock scripts tools/servo_visibility.py tools/servo_paint.py shared app engine ui policy bridge shell workload) ]] ||
         { echo 'Commit the build inputs first to preserve revision identity' >&2; exit 2; }
 fi
 [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid revision' >&2; exit 2; }
@@ -63,12 +63,14 @@ if [[ $variant == simulation ]]; then
     cargo build --release --locked "${packages[@]}"
 else
     cache="${CARGO_HOME:-$HOME/.cargo}/registry/cache"
-    if ! compgen -G "$cache/*/servo-script-0.9.0.crate" >/dev/null ||
-       ! compgen -G "$cache/*/servo-script-bindings-0.9.0.crate" >/dev/null; then
-        cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
-    fi
-    override=$(python3 tools/servo_visibility.py --cache "$cache" --target "$CARGO_TARGET_DIR")
-    echo "Using private Servo visibility and navigation overrides $override"
+    for package in servo-script servo-script-bindings servo servo-paint; do
+        if ! compgen -G "$cache/*/$package-0.9.0.crate" >/dev/null; then
+            cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+            break
+        fi
+    done
+    override=$(python3 -B tools/servo_visibility.py --shared-paint --cache "$cache" --target "$CARGO_TARGET_DIR")
+    echo "Using private Servo visibility, navigation and shared painting overrides $override"
     cargo --config "$override" build --release --locked "${packages[@]}"
 fi
 for name in "${libs[@]}"; do

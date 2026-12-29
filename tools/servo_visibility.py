@@ -96,7 +96,7 @@ def publish(staged, dest):
             time.sleep(0.05 * 2 ** attempt)
 
 
-def materialize(cache, root, package, digest, changed):
+def materialize(cache, root, package, digest, changed, transform=patch):
     archives = sorted(cache.glob("*/" + package + ".crate"))
     if not archives:
         raise FileNotFoundError("run cargo fetch --locked for the build host first")
@@ -116,7 +116,7 @@ def materialize(cache, root, package, digest, changed):
             if name in files:
                 raise ValueError("duplicate package member")
             data = archive.extractfile(item).read()
-            files[name] = patch(name, data) if name in changed else data
+            files[name] = transform(name, data) if name in changed else data
     key = sha256(contents + b"".join(files[name] for name in changed)).hexdigest()[:20]
     dest = root / (package + "-" + key)
     if not dest.exists():
@@ -137,10 +137,17 @@ def materialize(cache, root, package, digest, changed):
     return dest
 
 
-def prepare(cache, target):
+def prepare(cache, target, shared_paint=False):
     root = target.resolve() / "odin-overrides"
     root.mkdir(parents=True, exist_ok=True)
     dirs = [cargo_path(materialize(cache, root, name, *spec)) for name, spec in PACKAGES.items()]
+    if shared_paint:
+        if __package__:
+            from . import servo_paint
+        else:
+            import servo_paint
+        for name, spec in servo_paint.PACKAGES.items():
+            dirs.append(cargo_path(materialize(cache, root, name, *spec, servo_paint.patch)))
     text = "paths = " + json.dumps(dirs, ensure_ascii=False) + "\n"
     data = text.encode()
     legacy = text[:-1].encode() + b"\r\n"
@@ -156,5 +163,6 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--cache", required=True, type=Path)
     cli.add_argument("--target", required=True, type=Path)
+    cli.add_argument("--shared-paint", action="store_true")
     args = cli.parse_args()
-    print(prepare(args.cache, args.target))
+    print(prepare(args.cache, args.target, args.shared_paint))
