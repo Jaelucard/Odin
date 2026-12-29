@@ -103,12 +103,12 @@ extension ProductWindowController {
                     let header = lane.button(" \(group)  \(members.count)", icon: folded ? "chevron.right" : "chevron.down",
                                              help: help, x: cursor, y: 6, w: groupWidth, color: hue,
                                              fill: hiddenSelection ? Ink.forest : Ink.panel, border: hiddenSelection ? Ink.mint : nil) { [weak self] in
-                        if folded { space.folded.remove(group) } else { space.folded.insert(group) }
+                        space.apply(.init(op: "fold", group: group))
                         self?.refresh()
                     }
                     header.receiveTab = { [weak self] token in
                         guard let self = self, let item = self.tab(from: token) else { return false }
-                        space.put(item, in: group)
+                        guard space.put(item, in: group) else { return false }
                         self.refresh()
                         return true
                     }
@@ -197,12 +197,7 @@ extension ProductWindowController {
 
     func dropTab(_ token: String, on destination: ProductTab) -> Bool {
         let space = state.workspace
-        guard let source = tab(from: token), source !== destination, source.pin == destination.pin else { return false }
-        if source.group != destination.group { space.put(source, in: destination.group) }
-        guard let from = space.tabs.firstIndex(where: { $0 === source }),
-              let to = space.tabs.firstIndex(where: { $0 === destination }) else { return false }
-        space.tabs.remove(at: from)
-        space.tabs.insert(source, at: to)
+        guard let source = tab(from: token), space.drop(source, on: destination) else { return false }
         refresh()
         return true
     }

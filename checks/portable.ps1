@@ -19,7 +19,7 @@ try {
         $registry = (Resolve-Path -LiteralPath (Join-Path $root "registry/$part")).Path
         $rust += @('--mount',"type=bind,source=$registry,target=/usr/local/cargo/registry/$part,readonly")
     }
-    foreach ($part in @('Cargo.toml','Cargo.lock','engine','policy','bridge','checks/servo')) {
+    foreach ($part in @('Cargo.toml','Cargo.lock','engine','policy','bridge','shell','checks/servo')) {
         $rust += @('--mount',"type=bind,source=$PWD/$part,target=/src/$part,readonly")
     }
     $rust += @('--mount',"type=bind,source=$out,target=/out")
@@ -38,7 +38,7 @@ try {
         'swiftc -frontend -parse scripts/OdinIcon.swift',
         'swiftc -frontend -parse -D SERVO -D PRODUCT -D RECOVERY shared/Browser.swift app/*.swift engine/mac/*.swift ui/*.swift',
         'bash engine/tests/routing.sh',
-        'sh ui/tests/run.sh',
+        'sh ui/tests/run.sh /libs',
         'bash checks/recovery.sh /libs /tmp/recovery-test',
         'bash checks/product.sh /libs /tmp/product-test'
     ) -join '; '

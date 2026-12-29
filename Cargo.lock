@@ -4136,6 +4136,7 @@ name = "odin-recovery"
 version = "0.1.0"
 dependencies = [
  "odin-policy",
+ "odin-shell",
  "serde",
  "serde_json",
 ]
@@ -4146,6 +4147,14 @@ version = "0.1.0"
 dependencies = [
  "dpi",
  "servo",
+]
+
+[[package]]
+name = "odin-shell"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

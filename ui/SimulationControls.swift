@@ -18,10 +18,9 @@ extension ProductWindowController {
         for (url, name) in examples {
             if let page = state.open(url), let tab = state.locate(page.key)?.tab { initial.put(tab, in: name) }
         }
-        initial.folded.insert("Tickets")
+        initial.apply(.init(op: "fold", group: "Tickets"))
         if let first = initial.tabs.first, first.active === dashboard {
-            initial.tabs.removeFirst()
-            initial.tabs.append(first)
+            initial.put(first, in: nil)
         }
         state.addWorkspace("Dev", profile: "work")
         state.addWorkspace("Design", profile: "work")
@@ -373,7 +372,7 @@ extension ProductWindowController {
             perform(.switchPane)
             check("focusedPeer", state.current === b && address.stringValue == bURL && engine.selected == b.key)
             capture("split")
-            state.currentTab?.ratio = 0.59
+            state.workspace.apply(.init(op: "ratio", ratio: 0.59))
             native.setContentSize(NSSize(width: 760, height: 540))
             state.sidebar = true
             refresh()

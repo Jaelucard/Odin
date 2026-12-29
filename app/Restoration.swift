@@ -48,8 +48,10 @@ final class LiveSession {
         }
         let dashboard = state.currentTab
         if plan.session.selected != nil {
-            state.workspace.tabs.removeAll()
-            state.workspace.selected = nil
+            for tab in state.workspace.tabs {
+                guard state.workspace.apply(.init(op: "close", id: tab.active.key.tab, whole: true),
+                                            removing: tab.pages) else { throw LaunchError("Cannot prepare session tabs") }
+            }
         }
         for saved in plan.session.pages {
             let record = saved.record
@@ -60,7 +62,11 @@ final class LiveSession {
             page.title = record.title.isEmpty ? page.host : record.title
             page.generation = record.generation
             page.keep = saved.keep == "keepRunning" ? .running : (saved.keep == "keepLoaded" ? .loaded : .automatic)
-            if saved.pinned { state.currentTab?.pin = .project }
+            if saved.pinned {
+                guard let tab = state.currentTab, state.workspace.pin(tab, as: .project) else {
+                    throw LaunchError("Cannot restore a pinned tab")
+                }
+            }
             page.restoreURL = record.url
             page.needsRestore = true
             if saved.navigation == "get" { originals[record.key] = record }
@@ -76,7 +82,10 @@ final class LiveSession {
                 page.failure = "Odin kept the address. The previous request and any form text cannot be restored."
             }
         }
-        state.workspace.selected = plan.session.selected.flatMap { state.locate($0)?.tab } ?? dashboard
+        guard let key = plan.session.selected ?? dashboard?.active.key, key.profile == state.profile,
+              state.workspace.apply(.init(op: "select", id: key.tab)) else {
+            throw LaunchError("Cannot restore the selected tab")
+        }
     }
 
     func authorize(_ command: PageCommand) throws {
@@ -104,8 +113,9 @@ final class LiveSession {
             let pending = original.flatMap { $0.url == page.restoreURL ? $0 : nil }
             let address = pending?.url ?? page.url
             guard ProductAddress.web(address) == address else { continue }
-            let replay = page.protections.isEmpty && (pending != nil ||
-                (page.load == .ready && canReplay(page.key, page.generation, address)))
+            let confirmed = pending == nil && page.protections.isEmpty && page.load == .ready &&
+                canReplay(page.key, page.generation, address)
+            let replay = SharedShell.safety(page, pendingGet: pending != nil, confirmedGet: confirmed)?.replayGet == true
             var tab = PolicyTab(key: page.key, generation: page.generation,
                                 url: address, title: pending?.title ?? page.title)
             tab.navigation = replay ? "get" : "unknown"

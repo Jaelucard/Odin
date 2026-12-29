@@ -231,7 +231,7 @@ extension ProductSession {
         guard !origin.tab.split else { inform("Unlink the two panes before saving one."); return false }
         let key = page.key
         let generation = page.generation
-        let safeCandidate = !linkOnly && page.load == .ready && page.protections.isEmpty && page.keep == .automatic
+        let safeCandidate = SharedShell.safety(page, split: origin.tab.split, linkOnly: linkOnly)?.archive == true
         if entries.contains(where: { !$0.bookmark && $0.url == url }) {
             inform("Already in Visit Later. The original tab is still open.", action: .library)
             return false
@@ -246,10 +246,13 @@ extension ProductSession {
             } catch { release = false }
         }
         // Confirmation may synchronously trigger navigation, edits, a split or a profile switch.
-        if release, key.profile == profile, let found = locate(key), found.page === page, !found.tab.split,
-           page.generation == generation, page.url == url, page.load == .ready, page.protections.isEmpty,
-           page.keep == .automatic, records.contains(item) {
-            close(key)
+        let found = locate(key)
+        let unchanged = key.profile == profile && found?.page === page && page.generation == generation && page.url == url
+        let approved = release && SharedShell.safety(page, split: found?.tab.split ?? true, linkOnly: linkOnly,
+                                                    persisted: records.contains(item), confirmed: release,
+                                                    unchanged: unchanged)?.close == true
+        if approved { close(key) }
+        if approved && locate(key) == nil {
             inform("Saved to Visit Later.", action: .library)
         } else {
             inform("Link saved. The page stays open to protect your work.", action: .library)

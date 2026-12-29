@@ -136,7 +136,7 @@ private func projectAndSplit() {
         let before = model.current!
         for row in tabs[1...5] { space.put(row, in: "Trails") }
         for row in tabs[6...8] { space.put(row, in: "Tickets") }
-        space.folded.insert("Trails")
+        expect(space.apply(.init(op: "fold", group: "Trails")), "Fold through the shared shell")
         model.strip = true
         space.scrollX = 95
         let order = space.tabs.map(\.id)
@@ -162,7 +162,7 @@ private func projectAndSplit() {
         expect(model.currentTab!.title == b.title + " + " + a.title && model.currentTab!.pages.first === a,
                "Right pane leads the linked title without moving either page")
         expect(!model.savePage(a) && !model.savePage(b), "Unlink before saving one pane")
-        space.selected!.ratio = 0.62
+        expect(space.apply(.init(op: "ratio", ratio: 0.62)), "Set the shared divider ratio")
         model.compactSplit = true
         expect(model.flushCommands().map(\.kind) == [.hide], "Narrow layout hides inactive peer")
         model.compactSplit = false
@@ -196,6 +196,89 @@ private func projectAndSplit() {
         }
     }
     print("PASS split layout across 279 widths and four divider positions")
+}
+
+private func sharedShellProjection() {
+    let model = session()
+    let space = model.workspace
+    let dashboard = model.currentTab!
+    let a = ready(model)
+    let left = model.currentTab!
+    let b = ready(model, url: secondURL)
+    let right = model.currentTab!
+    a.protections.insert("Draft")
+    let generation = a.generation
+    let original = space.tabs.map(\.id)
+    expect(!space.apply(.init(op: "close", id: a.key.tab, whole: true), removing: [b]),
+           "Reject a response that would discard a different page")
+    expect(!space.apply(.init(op: "open", id: a.key.tab)) && !space.apply(.init(op: "fold", group: "Missing")),
+           "Reject duplicate pages and stale groups")
+    expect(space.tabs.map(\.id) == original && model.current === b && model.flushCommands().isEmpty,
+           "Rejected actions change neither the workspace nor the engine")
+    model.cycle(1)
+    expect(model.currentTab === dashboard, "Cycle wraps from the last tab to the first")
+    model.cycle(-1)
+    expect(model.currentTab === right, "Reverse cycle wraps to the last active page")
+    model.split(with: a.key)
+    expect(model.currentTab === right && model.current === b && model.visible.last === a, "Preserve the split owner")
+    expect(!space.apply(.init(op: "ratio", ratio: .nan)) && right.ratio == 0.5, "Reject invalid divider positions")
+    model.select(a.key)
+    model.close(b.key)
+    expect(model.currentTab === right && model.current === a && !right.split &&
+           a.protections.contains("Draft") && a.generation == generation, "Retain the page and tab after closing the left pane")
+    expect(!space.pin(left, as: .profile), "Reject a stale owner after a split")
+    let next = model.addWorkspace("Destination")!
+    let otherDashboard = next.selected!
+    expect(space.pin(right, as: .profile) && space.transfer(right, to: next), "Transfer a pinned tab")
+    expect(space.selected === dashboard && next.selected === otherDashboard && next.tabs.first === right &&
+           next.tabs.last === otherDashboard && right.active === a && right.pin == .profile, "Keep identity, selection and pin order")
+    expect(next.put(right, in: "Travel") && next.apply(.init(op: "fold", group: "Travel")) &&
+           next.renameGroup("Travel", to: "  Tours  ") && next.folded == ["Tours"], "Rename the folded group without a stale fold")
+    let c = ready(model, url: "https://trails.example/c")
+    let last = model.currentTab!
+    expect(next.drop(last, on: right) && last.group == "Tours" && next.folded.isEmpty &&
+           next.tabs.last === right && model.current === c, "Drag into a folded group without changing focus")
+    expect(next.renameGroup("Tours", to: nil) && next.groups.isEmpty, "Ungroup in place")
+    expect(next.put(right, in: "Tours") && next.apply(.init(op: "fold", group: "Tours")),
+           "Prepare a folded group for NFC rename")
+    _ = ready(model, url: "https://trails.example/d")
+    _ = ready(model, url: "https://trails.example/e")
+    let member = model.currentTab!
+    let decomposed = "Cafe\u{0301}"
+    let composed = "Caf\u{00e9}"
+    expect(next.renameGroup("Tours", to: decomposed) && next.groups == [composed] &&
+           next.folded == [composed] && Array(next.groups[0].utf8) == Array(composed.utf8),
+           "Rename normalizes decomposed input to NFC")
+    let header = next.groups[0]
+    expect(next.put(member, in: header) && next.folded.isEmpty, "Add a new member through the folded header name")
+    let rightIndex = next.tabs.firstIndex { $0 === right }
+    let memberIndex = next.tabs.firstIndex { $0 === member }
+    expect(rightIndex != nil && memberIndex == rightIndex! + 1, "Grouped tabs remain contiguous after NFC rename")
+    expect(right.group.map { Array($0.utf8) } == Array(composed.utf8) &&
+           member.group.map { Array($0.utf8) } == Array(composed.utf8),
+           "Group members share identical NFC UTF-8 bytes")
+    expect(next.apply(.init(op: "fold", group: header)) && next.folded == [composed],
+           "Fold the normalized group")
+    let capped = String(repeating: "a", count: 47) + "\u{00e9}"
+    expect(next.renameGroup(header, to: " " + String(repeating: "a", count: 47) + "e\u{0301} ") &&
+           next.folded == [capped] && right.group.map { Array($0.utf8) } == Array(capped.utf8) &&
+           member.group.map { Array($0.utf8) } == Array(capped.utf8),
+           "Normalize before trimming and capping to 48 scalars on rename")
+    expect(next.renameGroup(capped, to: nil) && next.groups.isEmpty && next.folded.isEmpty,
+           "Ungroup after normalized rename")
+    let foreign = model.addWorkspace("Foreign", profile: "work")!
+    expect(!next.transfer(right, to: foreign) && model.locate(a.key)?.tab === right,
+           "Failed cross-profile transfer preserves the source tab")
+    expect(SharedShell.safety(a, pendingGet: true)?.replayGet == false, "Never replay a protected GET")
+    a.protections.removeAll()
+    expect(SharedShell.safety(a, confirmedGet: true)?.replayGet == true &&
+           SharedShell.safety(a)?.replayGet == false, "Only a verified request can replay")
+    let live = session(simulated: false)
+    let edited = ready(live)
+    live.confirmArchive = { _, _, _ in edited.protections.insert("Draft"); return true }
+    expect(live.savePage(edited) && live.current === edited && live.flushCommands().isEmpty,
+           "Recheck edits made during archive confirmation")
+    print("PASS shared shell identity, atomic rejection, workspace moves, group edits and safety")
 }
 
 private func librarySafety() throws {
@@ -545,6 +628,7 @@ private func managedIntegration() throws {
 
 try benchmarkAndGeneration()
 projectAndSplit()
+sharedShellProjection()
 try librarySafety()
 identityAndCleanup()
 addresses()

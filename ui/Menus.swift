@@ -27,14 +27,11 @@ extension ProductWindowController {
         let menu = NSMenu()
         menu.choice("Rename \(name)…") { [weak self] in
             guard let self = self, let new = self.ask("Rename group", ["Name"], values: [name])?.first,
-                  !new.isEmpty, !space.groups.contains(new) else { return }
-            for tab in space.tabs where tab.group == name { tab.group = String(new.prefix(48)) }
-            if space.folded.remove(name) != nil { space.folded.insert(String(new.prefix(48))) }
+                  space.renameGroup(name, to: new) else { return }
             self.refresh()
         }
         menu.choice("Ungroup") { [weak self] in
-            for tab in space.tabs where tab.group == name { tab.group = nil }
-            space.folded.remove(name)
+            guard space.renameGroup(name, to: nil) else { return }
             self?.refresh()
         }
         menu.divider()
@@ -95,15 +92,9 @@ extension ProductWindowController {
 
     func move(_ tab: ProductTab, to other: ProductWorkspace) {
         let space = state.workspace
-        guard other.profile == space.profile, other !== space, !tab.split,
-              let index = space.tabs.firstIndex(where: { $0 === tab }) else { return }
-        space.tabs.remove(at: index)
-        space.folded.formIntersection(Set(space.groups))
-        tab.group = nil
-        other.tabs.append(tab)
-        if tab.pin != .none { other.pin(tab, as: tab.pin) }
-        if space.selected === tab {
-            space.selected = space.tabs.isEmpty ? nil : space.tabs[min(index, space.tabs.count - 1)]
+        let selected = space.selected === tab
+        guard state.profileSpaces.contains(where: { $0 === other }), space.transfer(tab, to: other) else { return }
+        if selected {
             if let next = space.selected { state.select(next.active.key) }
             else { state.show(.dashboard) }
         }

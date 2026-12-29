@@ -167,12 +167,24 @@ fn run(bytes: &[u8]) -> Result<Value, Error> {
 /// Input must be null or point to a NUL-terminated string valid until return.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn odin_recovery_call(json: *const c_char) -> *mut c_char {
+    unsafe { call_json(json, run) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn odin_shell_call(json: *const c_char) -> *mut c_char {
+    unsafe { call_json(json, odin_shell::request) }
+}
+
+unsafe fn call_json<E: std::fmt::Display>(
+    json: *const c_char,
+    operation: fn(&[u8]) -> Result<Value, E>,
+) -> *mut c_char {
     if json.is_null() {
         return std::ptr::null_mut();
     }
     let reply = catch_unwind(|| {
         let bytes = unsafe { CStr::from_ptr(json) }.to_bytes();
-        let message = match run(bytes) {
+        let message = match operation(bytes) {
             Ok(value) => json!({"value": value}),
             Err(error) => json!({"error": error.to_string()}),
         };
@@ -184,10 +196,31 @@ pub unsafe extern "C" fn odin_recovery_call(json: *const c_char) -> *mut c_char 
 }
 
 /// # Safety
-/// Pass null or an outstanding allocation returned by odin_recovery_call exactly once.
+/// Pass null or an outstanding allocation returned by either call exactly once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn odin_recovery_free(reply: *mut c_char) {
     if !reply.is_null() {
         drop(unsafe { CString::from_raw(reply) });
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::*;
+
+    #[test]
+    fn shell_is_available_without_a_profile_and_owns_its_reply() {
+        for (action, field) in [(c"{\"op\":\"workspace\",\"state\":{\"tabs\":[],\"selected\":null,\"folded\":[]},\"action\":{\"op\":\"open\",\"id\":\"test\"}}", "value"), (c"{\"op\":\"x\"}", "error")] {
+            let reply = unsafe { odin_shell_call(action.as_ptr()) };
+            assert!(!reply.is_null());
+            let response = serde_json::from_slice::<Value>(unsafe { CStr::from_ptr(reply) }.to_bytes()).unwrap();
+            unsafe { odin_recovery_free(reply) };
+            assert!(response.get(field).is_some());
+            if field == "value" {
+                assert_eq!(response["value"]["selected"], "test");
+            }
+        }
+        assert!(unsafe { odin_shell_call(std::ptr::null()) }.is_null());
+        assert!(run(br#"{"op":"entries"}"#).is_err());
     }
 }

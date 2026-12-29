@@ -225,7 +225,8 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
             guard let self = self, let tab = self.state.currentTab, tab.split else { return }
             let usable = self.deck.bounds.width - CGFloat(ProductLayout.divider)
             guard usable >= 720 else { return }
-            tab.ratio = Double(min(usable - 360, max(360, position)) / usable)
+            let ratio = Double(min(usable - 360, max(360, position)) / usable)
+            self.state.workspace.apply(.init(op: "ratio", ratio: ratio))
             self.refresh()
         }
         libraryFilter.change = { [weak self] text in

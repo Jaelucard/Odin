@@ -8,6 +8,6 @@ flags=(-swift-version 5 -parse-as-library -D RECOVERY -D PRODUCT -warnings-as-er
 if [[ $(uname -s) == Darwin ]]; then flags+=(-target "$(uname -m)-apple-macosx14.0" ui/Controls.swift); fi
 swiftc "${flags[@]}" -import-objc-header bridge/odin_recovery.h \
     shared/Browser.swift app/{Launch,Recovery,Session,Restoration}.swift \
-    ui/{ProductSession,Library,Navigation,Switching,SimulatedBrowserEngine}.swift checks/RestoredWindow.swift \
+    ui/{SharedShell,ProductSession,Library,Navigation,Switching,SimulatedBrowserEngine}.swift checks/RestoredWindow.swift \
     -L "$lib" -lodin_recovery -Xlinker -rpath -Xlinker "$lib" -o "$bin"
 "$bin"

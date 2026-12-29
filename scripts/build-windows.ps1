@@ -13,7 +13,7 @@ function Get-OdinRevision {
     $id = git rev-parse --verify HEAD
     if ($LASTEXITCODE -or $id -notmatch '^[a-f0-9]{40}$') { throw 'Expected a local Git commit' }
     if ($Development) { return "dev-$id" }
-    $inputs = @('Cargo.toml', 'Cargo.lock', 'winhost', 'engine', 'bridge', 'policy', 'tools',
+    $inputs = @('Cargo.toml', 'Cargo.lock', 'winhost', 'engine', 'bridge', 'policy', 'shell', 'tools',
         'scripts', 'checks', 'bench', 'workload', 'shared', 'app', 'ui', 'evidence/mac/2b205c4/icon05.png')
     $dirty = git status --porcelain --untracked-files=normal -- $inputs
     if ($LASTEXITCODE -or $dirty) { throw 'Commit the build and test inputs or use -Development for an unscored build' }

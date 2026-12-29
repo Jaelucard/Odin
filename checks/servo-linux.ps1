@@ -9,7 +9,7 @@ Push-Location (Join-Path $PSScriptRoot '..')
 try {
     $revision = git rev-parse --verify HEAD
     if ($LASTEXITCODE -or $revision -notmatch '^[a-f0-9]{40}$') { throw 'Expected a local Git commit' }
-    $inputs = @('Cargo.toml','Cargo.lock','checks','engine','bridge','policy','tools','bench','workload')
+    $inputs = @('Cargo.toml','Cargo.lock','checks','engine','bridge','policy','shell','tools','bench','workload')
     $dirty = git status --porcelain -- $inputs
     if ($LASTEXITCODE -or $dirty) { throw 'Commit the test and build inputs before recording evidence' }
     $common = @('run','--rm','--cpus=3','--memory=5g','-w','/src','-e','CARGO_BUILD_JOBS=1',

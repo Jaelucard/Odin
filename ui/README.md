@@ -14,13 +14,33 @@ The integration target is macOS 14 or later in Swift 5 language mode. Compile `u
 
 ## Checks on Jae
 
-Run `sh ui/tests/run.sh` from the repository root in a Swift environment. On Windows with the already available local Swift image, the offline command is
+Run `sh ui/tests/run.sh` from the repository root with Swift and Cargo.
+The runner accepts the folder containing a prebuilt `libodin_recovery` as its
+first argument, or builds the Rust bridge offline with
+`cargo build --locked --offline -p odin-recovery` (using
+`MACOSX_DEPLOYMENT_TARGET=14.0` and `-target $(uname -m)-apple-macosx14.0` on
+macOS). That offline fallback uses `CARGO_HOME` if set, `.local/cargo` when
+`.local/cargo/registry` is present, or Cargo's default `~/.cargo` cache; seed a
+cache beforehand with `cargo fetch --locked` (optionally with
+`CARGO_HOME="$PWD/.local/cargo"`). On Jae, run `.\checks\portable.ps1` in
+PowerShell. It supplies that library from the offline Rust container to the
+Swift container.
 
-```powershell
-docker run --rm --network none --mount "type=bind,source=$PWD,target=/src,readonly" -w /src swift:6.2.3-noble sh ui/tests/run.sh
-```
+The Swift model projects the current workspace into [odin-shell](../shell/src/lib.rs)
+for tab actions, pane dimensions, linked titles and archive and replay decisions.
+Group names are NFC-normalized, trimmed and bounded to 48 Unicode scalars so
+Swift and Rust agree on group identity without extra dependencies. It applies a
+validated reply to existing page objects so engines and drafts keep their
+identity. Both simulation and the live build link the same bridge. A failed
+safety decision leaves the page open and prevents automatic replay. Native
+controls, window lifetimes, storage and engine requests stay in the platform
+hosts.
 
-The runner parses every UI source, then compiles and runs the production Foundation model and simulated engine against the shared contract in a temporary directory. It checks benchmark identity and command sequencing, stale generations, failed restores and writes, library retention, profile scoping, 24 and 38 tabs, cleanup, split visibility, overview safety and layout thresholds. With the integrated app sources present, the same command also exercises the production ManagedEngine wrapper using synthetic fixture verification and a controlled recovery port. This does not exercise Rust policy or Servo. A Linux parse cannot check AppKit symbols or native input.
+The tests compile the production Foundation model, the simulated engine and
+the ManagedEngine wrapper with a controlled recovery port. They exercise
+command ordering, stale generations, failed writes and restores, saved links,
+profile scoping, cleanup, overview, split visibility, layout and 24 and 38 tabs.
+The Linux Swift parse cannot validate AppKit symbols, native input or live Servo.
 
 ## Checks for the lead's Mac tester
 

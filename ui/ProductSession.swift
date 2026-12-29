@@ -31,7 +31,7 @@ enum ProductKeep: String, CaseIterable {
     }
 }
 
-enum ProductPin { case none, project, profile }
+enum ProductPin: String, Codable { case none, project, profile }
 
 final class ProductPage {
     static let editWarning = "Possible unsaved edits"
@@ -103,7 +103,7 @@ final class ProductTab {
     // without swapping the panes or changing their divider.
     var title: String {
         guard let peer = pages.first(where: { $0 !== active }) else { return active.title }
-        return active.title + " + " + peer.title
+        return SharedShell.title(active.title, peer: peer.title)
     }
     func contains(_ key: PageKey) -> Bool { pages.contains { $0.key == key } }
 }
@@ -124,48 +124,22 @@ final class ProductWorkspace {
     }
 
     // Keep the members contiguous. Moving between groups is an explicit action.
-    func put(_ tab: ProductTab, in group: String?) {
-        guard tabs.contains(where: { $0 === tab }) else { return }
-        let name = group?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        tabs.removeAll { $0 === tab }
-        tab.group = name.isEmpty ? nil : String(name.prefix(48))
-        if let group = tab.group {
-            tab.pin = .none
-            folded.remove(group)
-            let last = tabs.lastIndex { $0.group == group }
-            tabs.insert(tab, at: last.map { $0 + 1 } ?? tabs.count)
-        } else {
-            tabs.append(tab)
-        }
-        folded.formIntersection(Set(groups))
+    @discardableResult
+    func put(_ tab: ProductTab, in group: String?) -> Bool {
+        guard tabs.contains(where: { $0 === tab }) else { return false }
+        return apply(.init(op: "group", id: tab.active.key.tab, group: group?.precomposedStringWithCanonicalMapping))
     }
 
-    func pin(_ tab: ProductTab, as kind: ProductPin) {
-        guard tabs.contains(where: { $0 === tab }) else { return }
-        put(tab, in: nil)
-        tab.pin = kind
-        if kind != .none {
-            tabs.removeAll { $0 === tab }
-            tabs.insert(tab, at: tabs.prefix(while: { $0.pin != .none }).count)
-        }
+    @discardableResult
+    func pin(_ tab: ProductTab, as kind: ProductPin) -> Bool {
+        guard tabs.contains(where: { $0 === tab }) else { return false }
+        return apply(.init(op: "pin", id: tab.active.key.tab, pin: kind))
     }
 
+    // Crossing another group moves the whole block without splitting it.
     func reorder(_ tab: ProductTab, by delta: Int) {
-        guard let index = tabs.firstIndex(where: { $0 === tab }), delta != 0 else { return }
-        let next = index + delta
-        guard tabs.indices.contains(next), (tabs[next].pin == .none) == (tab.pin == .none) else { return }
-        if tabs[next].group == tab.group {
-            tabs.swapAt(index, next)
-        } else {
-            // Crossing another group moves the whole block without splitting it.
-            let source = tabs.filter { $0 === tab || (tab.group != nil && $0.group == tab.group) }
-            let other = tabs[next]
-            let target = tabs.filter { $0 === other || (other.group != nil && $0.group == other.group) }
-            let start = min(index, next) - ((delta < 0 ? target : source).count - 1)
-            let end = start + source.count + target.count
-            guard start >= 0, end <= tabs.count else { return }
-            tabs.replaceSubrange(start..<end, with: delta < 0 ? source + target : target + source)
-        }
+        guard tabs.contains(where: { $0 === tab }) else { return }
+        apply(.init(op: "reorder", id: tab.active.key.tab, delta: delta))
     }
 }
 
@@ -186,7 +160,7 @@ struct ProductNotice {
     let action: Action?
 }
 
-struct ProductLayout: Equatable {
+struct ProductLayout: Equatable, Decodable {
     let overlay: Bool
     let collapsed: Bool
     let sidebar: Double
@@ -195,19 +169,15 @@ struct ProductLayout: Equatable {
     static let divider = 10.0
     static let minPane = 360.0
     init(width: Double, split: Bool, ratio: Double, showLibrary: Bool) {
-        let minimum = split ? 2 * Self.minPane + Self.divider : Self.minPane
-        overlay = showLibrary && width < 320 + minimum
-        sidebar = showLibrary && !overlay ? 320 : 0
-        let available = max(0, width - sidebar)
-        collapsed = split && available < minimum
-        if split && !collapsed {
-            let usable = available - Self.divider
-            left = max(Self.minPane, min((usable * ratio).rounded(), usable - Self.minPane))
-            right = usable - left
-        } else {
-            left = available
-            right = 0
+        if let result = SharedShell.layout(width: width, split: split, ratio: ratio, showLibrary: showLibrary) {
+            self = result
+            return
         }
+        overlay = showLibrary
+        collapsed = split
+        sidebar = 0
+        left = width.isFinite ? max(0, width) : 0
+        right = 0
     }
 }
 
@@ -315,11 +285,10 @@ final class ProductSession {
     @discardableResult
     func newTab(_ screen: ProductScreen = .dashboard, key suppliedKey: PageKey? = nil) -> ProductPage? {
         let key = suppliedKey ?? PageKey(profile: profile, tab: UUID().uuidString)
-        guard key.profile == profile, !key.tab.isEmpty, seenKeys.insert(key).inserted else { return nil }
+        guard key.profile == profile, !key.tab.isEmpty, !seenKeys.contains(key) else { return nil }
         let page = ProductPage(key, screen: screen, now: clock())
-        let tab = ProductTab(page)
-        workspace.tabs.append(tab)
-        workspace.selected = tab
+        guard workspace.apply(.init(op: "open", id: key.tab), adding: page) else { return nil }
+        seenKeys.insert(key)
         return page
     }
 
@@ -358,11 +327,10 @@ final class ProductSession {
 
     func select(_ key: PageKey) {
         // Cross-profile switches always go through the explicit workspace picker.
-        guard key.profile == profile, let found = locate(key) else { return }
+        guard key.profile == profile, let found = locate(key),
+              found.space.apply(.init(op: "select", id: key.tab)) else { return }
         workspace = found.space
         if !isPrivate { lastRegularWorkspace = workspace }
-        workspace.selected = found.tab
-        found.tab.active = found.page
         activate(found.page)
     }
 
@@ -372,28 +340,18 @@ final class ProductSession {
     }
 
     func cycle(_ delta: Int) {
-        guard let selected = currentTab, let index = workspace.tabs.firstIndex(where: { $0 === selected }) else { return }
-        let count = workspace.tabs.count
-        select(workspace.tabs[(index + count + delta) % count].active.key)
+        guard workspace.apply(.init(op: "cycle", delta: delta)), let page = current else { return }
+        if !isPrivate { lastRegularWorkspace = workspace }
+        activate(page)
     }
 
     func close(_ key: PageKey, entireTab: Bool = false) {
-        guard key.profile == profile, let found = locate(key),
-              let index = found.space.tabs.firstIndex(where: { $0 === found.tab }) else { return }
+        guard key.profile == profile, let found = locate(key) else { return }
         let pages = entireTab ? found.tab.pages : [found.page]
+        guard found.space.apply(.init(op: "close", id: key.tab, whole: entireTab), removing: pages) else { return }
         for page in pages {
             if page.generation > 0 { emit(.close, page) }
             presented[page.key] = nil
-            found.tab.pages.removeAll { $0 === page }
-        }
-        if let other = found.tab.pages.first {
-            found.tab.active = other
-        } else {
-            found.space.tabs.remove(at: index)
-            found.space.folded.formIntersection(Set(found.space.groups))
-            if found.space.selected === found.tab {
-                found.space.selected = found.space.tabs.isEmpty ? nil : found.space.tabs[min(index, found.space.tabs.count - 1)]
-            }
         }
         if workspace === found.space {
             if current == nil && !benchmark { _ = newTab() }
@@ -402,26 +360,17 @@ final class ProductSession {
     }
 
     func split(with key: PageKey) {
-        guard let tab = currentTab, !tab.split, tab.active.screen == .web,
-              let second = locate(key), second.space === workspace, second.tab !== tab,
-              !second.tab.split, second.page.screen == .web, second.tab.pin == .none, tab.pin == .none else {
+        guard current?.screen == .web, key.profile == profile,
+              let second = locate(key), second.space === workspace, second.page.screen == .web,
+              workspace.apply(.init(op: "split", id: key.tab)) else {
             inform("Choose two unpinned pages in this workspace.")
             return
         }
-        workspace.tabs.removeAll { $0 === second.tab }
-        workspace.folded.formIntersection(Set(workspace.groups))
-        tab.pages.append(second.page)
         activate(second.page)
     }
 
     func unlink() {
-        guard let tab = currentTab, tab.split, let index = workspace.tabs.firstIndex(where: { $0 === tab }) else { return }
-        let right = tab.pages.removeLast()
-        let new = ProductTab(right)
-        new.group = tab.group
-        workspace.tabs.insert(new, at: index + 1)
-        if tab.active === right { workspace.selected = new }
-        tab.active = tab.pages[0]
+        workspace.apply(.init(op: "unlink"))
     }
 
     func setKeep(_ keep: ProductKeep, for page: ProductPage) {

@@ -8,7 +8,7 @@ if [[ -f REVISION ]]; then
     rev=$(cat REVISION)
 else
     rev=$(git rev-parse HEAD)
-    [[ -z $(git status --porcelain --untracked-files=normal -- Cargo.toml Cargo.lock scripts tools/servo_visibility.py shared app engine ui policy bridge workload) ]] ||
+    [[ -z $(git status --porcelain --untracked-files=normal -- Cargo.toml Cargo.lock scripts tools/servo_visibility.py shared app engine ui policy bridge shell workload) ]] ||
         { echo 'Commit the build inputs first to preserve revision identity' >&2; exit 2; }
 fi
 [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid revision' >&2; exit 2; }
@@ -33,11 +33,15 @@ if [[ $variant != minimal ]]; then
     sources+=(ui/*.swift)
     flags+=(-D PRODUCT)
 fi
+packages=(-p odin-recovery)
+libs=(odin_recovery)
+flags+=(-L "$frameworks" -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+printf '#include "%s/bridge/odin_recovery.h"\n' "$PWD" > "$dest/Imports.h"
 if [[ $variant != simulation ]]; then
-    packages=(-p odin-engine)
-    libs=(odin_engine)
+    packages+=(-p odin-engine)
+    libs+=(odin_engine)
     sources+=(engine/mac/*.swift)
-    flags+=(-D SERVO -L "$frameworks" -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+    flags+=(-D SERVO -D RECOVERY)
     if [[ -n "${ODIN_MEDIA_PREFIX:-}" ]]; then
         sdk=$(cd "$ODIN_MEDIA_PREFIX" && pwd -P)
         export PKG_CONFIG="$sdk/bin/pkg-config"
@@ -47,19 +51,17 @@ if [[ $variant != simulation ]]; then
         flags+=(-Xlinker -rpath -Xlinker "$sdk/lib")
         plutil -insert OdinMediaPrefix -string "$sdk" "$bundle/Contents/Info.plist"
     fi
-    printf '#include "%s/engine/include/odin_engine.h"\n' "$PWD" > "$dest/Imports.h"
-    if [[ -f bridge/Cargo.toml ]]; then
-        packages+=(-p odin-recovery)
-        libs+=(odin_recovery)
-        flags+=(-D RECOVERY)
-        printf '#include "%s/bridge/odin_recovery.h"\n' "$PWD" >> "$dest/Imports.h"
-    fi
-    flags+=(-import-objc-header "$dest/Imports.h")
-    if [[ "${ODIN_TYPECHECK_ONLY:-0}" == 1 ]]; then
-        xcrun swiftc -swift-version 5 -typecheck scripts/OdinIcon.swift
-        xcrun swiftc "${flags[@]}" -typecheck "${sources[@]}"
-        exit 0
-    fi
+    printf '#include "%s/engine/include/odin_engine.h"\n' "$PWD" >> "$dest/Imports.h"
+fi
+flags+=(-import-objc-header "$dest/Imports.h")
+if [[ "${ODIN_TYPECHECK_ONLY:-0}" == 1 ]]; then
+    xcrun swiftc -swift-version 5 -typecheck scripts/OdinIcon.swift
+    xcrun swiftc "${flags[@]}" -typecheck "${sources[@]}"
+    exit 0
+fi
+if [[ $variant == simulation ]]; then
+    cargo build --release --locked "${packages[@]}"
+else
     cache="${CARGO_HOME:-$HOME/.cargo}/registry/cache"
     if ! compgen -G "$cache/*/servo-script-0.9.0.crate" >/dev/null ||
        ! compgen -G "$cache/*/servo-script-bindings-0.9.0.crate" >/dev/null; then
@@ -68,14 +70,14 @@ if [[ $variant != simulation ]]; then
     override=$(python3 tools/servo_visibility.py --cache "$cache" --target "$CARGO_TARGET_DIR")
     echo "Using private Servo visibility and navigation overrides $override"
     cargo --config "$override" build --release --locked "${packages[@]}"
-    for name in "${libs[@]}"; do
-        file="lib$name.dylib"
-        cp "$CARGO_TARGET_DIR/release/$file" "$frameworks/$file"
-        install_name_tool -id "@rpath/$file" "$frameworks/$file"
-        codesign --force --sign - "$frameworks/$file"
-        flags+=("-l$name")
-    done
 fi
+for name in "${libs[@]}"; do
+    file="lib$name.dylib"
+    cp "$CARGO_TARGET_DIR/release/$file" "$frameworks/$file"
+    install_name_tool -id "@rpath/$file" "$frameworks/$file"
+    codesign --force --sign - "$frameworks/$file"
+    flags+=("-l$name")
+done
 xcrun swift -swift-version 5 scripts/OdinIcon.swift "$dest/Odin.iconset"
 iconutil --convert icns "$dest/Odin.iconset" --output "$resources/Odin.icns"
 test -s "$resources/Odin.icns"
