@@ -309,6 +309,25 @@ extension ProductSession {
             if page.key.profile == profile { inform(page.failure!, action: .retry(page.key)) }
             return
         }
+        if !entry.permanent {
+            var durable = false
+            do {
+                if let confirmSession = confirmReopenSession {
+                    durable = try confirmSession(page.key, command.generation, actual)
+                } else {
+                    durable = simulated
+                }
+            } catch {
+                durable = false
+            }
+            guard locate(page.key)?.page === page, page.generation == command.generation, page.savedID == id,
+                  page.url == actual, page.load == .ready, records.indices.contains(index), records[index] == entry else { return }
+            guard durable else {
+                page.failure = "The page opened, but session changes could not be confirmed. The saved entry was kept."
+                if page.key.profile == profile { inform(page.failure!, action: .retry(page.key)) }
+                return
+            }
+        }
         var next = records
         if entry.permanent {
             next[index].visits += 1

@@ -1,6 +1,9 @@
+mod product;
 use crate::bitmap::Bitmap;
 use crate::managed::{Frame, Managed, Pointer, Viewport};
+use crate::product_ui::Command;
 use crate::toolbar::{Toolbar, FOOT, TOP};
+use product::ProductView;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
@@ -14,6 +17,12 @@ use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+#[link(name = "user32")]
+extern "system" {
+    fn ShutdownBlockReasonCreate(hwnd: HWND, reason: *const u16) -> i32;
+    fn ShutdownBlockReasonDestroy(hwnd: HWND) -> i32;
+}
+
 static TARGET: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(null_mut());
 
 thread_local! {
@@ -21,10 +30,14 @@ thread_local! {
     static COMMANDS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     static RELAYOUT: Cell<bool> = const { Cell::new(false) };
     static CAPTURE_LOST: Cell<bool> = const { Cell::new(false) };
+    static END_SESSION: RefCell<EndSessionState> = const { RefCell::new(EndSessionState::new()) };
+    static END_SESSION_HOOK: Cell<Option<*mut dyn FnMut() -> bool>> = const { Cell::new(None) };
+    static END_SESSION_RUNNING: Cell<bool> = const { Cell::new(false) };
 }
 
 pub enum Action {
     Quit,
+    EndSession,
     New,
     Close,
     Next(bool),
@@ -36,6 +49,9 @@ pub enum Action {
     Text(String),
     Key(&'static str, bool, u32, bool),
     Layout,
+    Product(Command),
+    Ratio(f64),
+    Index(usize),
 }
 
 pub extern "C" fn wake() {
@@ -45,6 +61,30 @@ pub extern "C" fn wake() {
             PostMessageW(hwnd, WM_APP + 1, 0, 0);
         }
     }
+}
+
+pub(crate) fn is_retained_child(owner: HWND, child: HWND) -> bool {
+    product::is_retained_child(owner, child)
+}
+
+pub(crate) fn clear_retained_child(child: HWND) {
+    product::clear_retained_child(child);
+}
+
+pub(crate) fn clear_focus(owner: HWND) {
+    product::clear_focus(owner);
+}
+
+pub(crate) fn note_focus(owner: HWND, child: HWND) {
+    product::note_focus(owner, child);
+}
+
+pub(crate) fn note_disabled_focus(owner: HWND, child: HWND) {
+    product::note_disabled_focus(owner, child);
+}
+
+pub(crate) fn note_child_focus_change(owner: HWND, child: HWND, gaining: bool, next_focus: HWND) {
+    product::note_child_focus_change(owner, child, gaining, next_focus);
 }
 
 pub fn wide(text: &str) -> Vec<u16> {
@@ -82,7 +122,22 @@ fn scale_for(hwnd: HWND) -> f32 {
 }
 
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if product::active() {
+        if let Some(result) = crate::product_ui::message(hwnd, msg, wp, lp) {
+            return result;
+        }
+    }
     match msg {
+        WM_PRINTCLIENT if product::active() => {
+            let mut rect = RECT::default();
+            GetClientRect(hwnd, &mut rect);
+            product::paint(wp as HDC, &rect);
+            0
+        }
+        WM_SETCURSOR if product::over_divider(hwnd) && (lp & 0xffff) as u32 == HTCLIENT => {
+            SetCursor(LoadCursorW(null_mut(), IDC_SIZEWE));
+            1
+        }
         WM_GETMINMAXINFO => {
             let scale = scale_for(hwnd);
             (*(lp as *mut MINMAXINFO)).ptMinTrackSize = POINT {
@@ -94,7 +149,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let dc = BeginPaint(hwnd, &mut ps);
-            if !dc.is_null() {
+            if !dc.is_null() && product::active() {
+                product::paint(dc, &ps.rcPaint);
+            } else if !dc.is_null() {
                 FillRect(dc, &ps.rcPaint, GetSysColorBrush(COLOR_BTNFACE));
                 VIEW.with_borrow(|view| {
                     if let Some((rect, bitmap)) = view {
@@ -112,14 +169,22 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             0
         }
         WM_COMMAND => {
-            if wp >> 16 <= 1 {
+            if product::active() || wp >> 16 <= 1 {
                 COMMANDS.with_borrow_mut(|queue| queue.push(wp));
                 PostMessageW(hwnd, WM_APP + 1, 0, 0);
             }
             0
         }
         WM_ERASEBKGND => 1,
-        WM_SIZE | WM_EXITSIZEMOVE => {
+        WM_SIZE => {
+            if product::active() && wp == SIZE_MINIMIZED as WPARAM {
+                product::begin_minimize(hwnd);
+            }
+            RELAYOUT.set(true);
+            PostMessageW(hwnd, WM_APP + 2, 0, 0);
+            0
+        }
+        WM_EXITSIZEMOVE => {
             RELAYOUT.set(true);
             PostMessageW(hwnd, WM_APP + 2, 0, 0);
             0
@@ -146,11 +211,184 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
             0
         }
+        WM_QUERYENDSESSION => {
+            let decision = END_SESSION.with_borrow_mut(|state| state.query(lp));
+            if decision.set_reason {
+                ShutdownBlockReasonCreate(hwnd, w!("Odin has pages with unsaved edits."));
+            } else if decision.clear_reason {
+                ShutdownBlockReasonDestroy(hwnd);
+            }
+            if decision.allow {
+                1
+            } else {
+                0
+            }
+        }
+        WM_ENDSESSION => {
+            let can_commit = END_SESSION_HOOK.get().is_some() && !END_SESSION_RUNNING.get();
+            let decision = END_SESSION.with_borrow_mut(|state| state.end(wp, can_commit));
+            if decision.clear_reason {
+                ShutdownBlockReasonDestroy(hwnd);
+            }
+            if decision.commit {
+                if let Some(hook) = END_SESSION_HOOK.get() {
+                    END_SESSION_RUNNING.set(true);
+                    let committed = (*hook)();
+                    END_SESSION_RUNNING.set(false);
+                    END_SESSION.with_borrow_mut(|state| state.finish_commit(committed));
+                }
+            }
+            if decision.exit {
+                EndMenu();
+                PostQuitMessage(0);
+            }
+            0
+        }
+        WM_SYSCOMMAND if product::active() && (wp & 0xfff0) == SC_MINIMIZE as usize => {
+            product::begin_minimize(hwnd);
+            let result = DefWindowProcW(hwnd, msg, wp, lp);
+            if IsIconic(hwnd) == 0 {
+                product::finish_restore(hwnd);
+            }
+            result
+        }
+        WM_ACTIVATE if product::active() => {
+            if product::handle_activate(hwnd, wp) {
+                0
+            } else {
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+        }
+        WM_ENABLE if product::active() => {
+            product::handle_enable(hwnd, wp != 0);
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+        msg if msg == WM_APP + 2 && product::active() => {
+            product::finish_restore(hwnd);
+            0
+        }
+        WM_DESTROY | WM_NCDESTROY => {
+            product::destroy_focus(hwnd);
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
         WM_CLOSE => {
             PostQuitMessage(0);
             0
         }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+#[derive(Default)]
+struct EndSessionState {
+    has_edits: bool,
+    controlled: bool,
+    blocked: bool,
+    ending: bool,
+    committed: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct QueryDecision {
+    allow: bool,
+    set_reason: bool,
+    clear_reason: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct EndDecision {
+    clear_reason: bool,
+    commit: bool,
+    exit: bool,
+}
+
+impl EndSessionState {
+    const fn new() -> Self {
+        Self {
+            has_edits: false,
+            controlled: false,
+            blocked: false,
+            ending: false,
+            committed: false,
+        }
+    }
+
+    fn sync_guard(&mut self, has_edits: bool, controlled: bool) -> (bool, bool) {
+        self.has_edits = has_edits;
+        self.controlled = controlled;
+        let should_block = has_edits && !controlled && !self.ending;
+        if should_block && !self.blocked {
+            self.blocked = true;
+            (true, false)
+        } else if !should_block && self.blocked {
+            self.blocked = false;
+            (false, true)
+        } else {
+            (false, false)
+        }
+    }
+
+    fn query(&mut self, lparam: LPARAM) -> QueryDecision {
+        let critical = (lparam as u32 & ENDSESSION_CRITICAL) != 0;
+        if self.has_edits && !self.controlled && !critical {
+            let set_reason = !self.blocked;
+            self.blocked = true;
+            QueryDecision {
+                allow: false,
+                set_reason,
+                clear_reason: false,
+            }
+        } else {
+            let clear_reason = self.blocked;
+            self.blocked = false;
+            QueryDecision {
+                allow: true,
+                set_reason: false,
+                clear_reason,
+            }
+        }
+    }
+
+    fn end(&mut self, wparam: WPARAM, can_commit: bool) -> EndDecision {
+        let clear_reason = self.blocked;
+        self.blocked = false;
+        if wparam == 0 {
+            return EndDecision {
+                clear_reason,
+                commit: false,
+                exit: false,
+            };
+        }
+        self.ending = true;
+        let commit = can_commit && !self.committed;
+        EndDecision {
+            clear_reason,
+            commit,
+            exit: true,
+        }
+    }
+
+    fn finish_commit(&mut self, succeeded: bool) {
+        if succeeded {
+            self.committed = true;
+        }
+    }
+}
+
+struct EndSessionHookGuard;
+
+impl EndSessionHookGuard {
+    fn enter(callback: &mut dyn FnMut() -> bool) -> Self {
+        let ptr: *mut dyn FnMut() -> bool = callback;
+        let static_ptr: *mut (dyn FnMut() -> bool + 'static) = unsafe { std::mem::transmute(ptr) };
+        END_SESSION_HOOK.set(Some(static_ptr));
+        Self
+    }
+}
+
+impl Drop for EndSessionHookGuard {
+    fn drop(&mut self) {
+        END_SESSION_HOOK.set(None);
     }
 }
 
@@ -360,16 +598,22 @@ impl PointerState {
 
 pub struct Window {
     hwnd: HWND,
-    pub toolbar: Toolbar,
+    toolbar: Option<Toolbar>,
+    product: Option<Box<ProductView>>,
     pub viewport: Viewport,
     area: RECT,
     mounted: Option<(String, u64)>,
     high_surrogate: Option<u16>,
+    swallowed_escape: bool,
     pointer: PointerState,
 }
 
 impl Window {
-    pub fn open(width: u32, height: u32) -> Result<Self, String> {
+    pub fn minimal(&mut self) -> &mut Toolbar {
+        self.toolbar.as_mut().expect("minimal window")
+    }
+
+    pub fn open(width: u32, height: u32, full: bool) -> Result<Self, String> {
         unsafe {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(procedure),
@@ -382,10 +626,17 @@ impl Window {
             if RegisterClassW(&class) == 0 {
                 return Err(error());
             }
+            if full {
+                product::begin();
+            }
             let hwnd = CreateWindowExW(
                 0,
                 class.lpszClassName,
-                w!("Odin · Minimal"),
+                if full {
+                    w!("Odin")
+                } else {
+                    w!("Odin · Minimal")
+                },
                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -397,11 +648,22 @@ impl Window {
                 null(),
             );
             if hwnd.is_null() {
+                if full {
+                    product::end();
+                }
                 return Err(error());
             }
-            let toolbar = match Toolbar::new(hwnd) {
-                Ok(toolbar) => toolbar,
+            let controls = if full {
+                ProductView::new(hwnd).map(|view| (None, Some(Box::new(view))))
+            } else {
+                Toolbar::new(hwnd).map(|toolbar| (Some(toolbar), None))
+            };
+            let (toolbar, product) = match controls {
+                Ok(controls) => controls,
                 Err(e) => {
+                    if full {
+                        product::end();
+                    }
                     DestroyWindow(hwnd);
                     return Err(e);
                 }
@@ -409,9 +671,11 @@ impl Window {
             let mut window = Window {
                 hwnd,
                 toolbar,
+                product,
                 mounted: None,
                 area: RECT::default(),
                 high_surrogate: None,
+                swallowed_escape: false,
                 pointer: PointerState::default(),
                 viewport: Viewport {
                     width: 1,
@@ -468,6 +732,19 @@ impl Window {
             return Err(error());
         }
         let scale = scale_for(self.hwnd);
+        if let Some(view) = &mut self.product {
+            let size = (rect.right, rect.bottom);
+            let changed = view.size != size || self.viewport.scale != scale;
+            view.size = size;
+            if changed {
+                self.viewport = Viewport {
+                    width: rect.right.max(1) as u32,
+                    height: (rect.bottom - px(TOP, scale)).max(1) as u32,
+                    scale,
+                };
+            }
+            return Ok(changed);
+        }
         let top = px(TOP, scale);
         let bottom = (rect.bottom - px(FOOT, scale)).max(top + 1);
         let viewport = Viewport {
@@ -478,11 +755,12 @@ impl Window {
         if viewport == self.viewport {
             return Ok(false);
         }
-        self.toolbar.layout(
+        let dpi_changed = scale != self.viewport.scale;
+        self.minimal().layout(
             px(rect.right, 1.0 / scale),
             px(rect.bottom, 1.0 / scale),
             scale,
-            scale != self.viewport.scale,
+            dpi_changed,
         );
         self.viewport = viewport;
         self.area = RECT {
@@ -503,18 +781,70 @@ impl Window {
         self.layout()
     }
 
+    fn message_box(&self, text: *const u16, caption: *const u16, flags: u32) -> i32 {
+        if self.session_ending() {
+            return 0;
+        }
+        let _focus = self
+            .product
+            .is_some()
+            .then(|| product::ModalFocusGuard::enter(self.hwnd));
+        let result = unsafe { MessageBoxW(self.hwnd, text, caption, flags) };
+        modal_result(self.session_ending(), result)
+    }
+
     pub fn discard_edits(&self) -> bool {
-        unsafe {
-            MessageBoxW(
-                self.hwnd,
-                w!("Leaving this page could lose unsaved edits. Discard the edits?"),
-                w!("Odin"),
-                MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
-            ) == IDYES
+        self.message_box(
+            w!("Leaving this page could lose unsaved edits. Discard the edits?"),
+            w!("Odin"),
+            MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
+        ) == IDYES
+    }
+
+    pub fn quit_checkpoint_choice(&self, error: &str) -> crate::runtime::QuitCheckpointChoice {
+        let text = format!(
+            "Odin could not confirm saving your session:\n\n{error}\n\nChoose Try Again to retry saving, Cancel to stay open, or Continue to close without saving."
+        );
+        let choice = self.message_box(
+            wide(&text).as_ptr(),
+            w!("Odin"),
+            MB_CANCELTRYCONTINUE | MB_DEFBUTTON1 | MB_ICONWARNING,
+        );
+        match choice {
+            IDTRYAGAIN => crate::runtime::QuitCheckpointChoice::Retry,
+            IDCONTINUE => crate::runtime::QuitCheckpointChoice::QuitAnyway,
+            _ => crate::runtime::QuitCheckpointChoice::Stay,
         }
     }
 
+    pub fn sync_end_session_guard(&self, has_edits: bool, controlled: bool) {
+        let (set_reason, clear_reason) =
+            END_SESSION.with_borrow_mut(|state| state.sync_guard(has_edits, controlled));
+        unsafe {
+            if set_reason {
+                ShutdownBlockReasonCreate(self.hwnd, w!("Odin has pages with unsaved edits."));
+            } else if clear_reason {
+                ShutdownBlockReasonDestroy(self.hwnd);
+            }
+        }
+    }
+
+    pub fn session_ending(&self) -> bool {
+        END_SESSION.with_borrow(|state| state.ending)
+    }
+
+    pub fn end_session_committed(&self) -> bool {
+        END_SESSION.with_borrow(|state| state.committed)
+    }
+
+    pub fn mark_end_session_committed(&self) {
+        END_SESSION.with_borrow_mut(|state| state.committed = true);
+    }
+
     pub fn focus(&self) {
+        if self.product.is_some() {
+            product::clear_focus(self.hwnd);
+        }
         unsafe {
             SetFocus(self.hwnd);
         }
@@ -538,7 +868,7 @@ impl Window {
 
     pub fn refresh(&mut self, engine: &mut Managed, chrome: bool) -> Result<(), String> {
         if chrome {
-            self.toolbar.refresh(engine);
+            self.minimal().refresh(engine);
         }
         let Some(id) = engine.selected().map(str::to_owned) else {
             if self.mounted.is_some() {
@@ -574,6 +904,9 @@ impl Window {
     }
 
     pub fn capture(&self, id: &str, surface: u64) -> Result<Value, String> {
+        if self.product.is_some() {
+            return product::capture(id, surface);
+        }
         if !self
             .mounted
             .as_ref()
@@ -598,26 +931,60 @@ impl Window {
         }
     }
 
-    pub fn actions(&mut self) -> Result<Vec<Action>, String> {
+    pub fn actions_with_end_session(
+        &mut self,
+        mut on_end_session: impl FnMut() -> bool,
+    ) -> Result<Vec<Action>, String> {
+        let _guard = EndSessionHookGuard::enter(&mut on_end_session);
+        self.actions_inner()
+    }
+
+    fn actions_inner(&mut self) -> Result<Vec<Action>, String> {
         let mut actions = Vec::new();
+        if self.session_ending() {
+            actions.push(Action::EndSession);
+            return Ok(actions);
+        }
         let mut msg = MSG::default();
+        self.drain_commands(&mut actions);
+        if !actions.is_empty() {
+            return Ok(actions);
+        }
         for _ in 0..128 {
             if unsafe { PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) } == 0 {
+                if self.session_ending() {
+                    actions.push(Action::EndSession);
+                }
                 break;
             }
             if msg.message == WM_QUIT {
-                actions.push(Action::Quit);
+                actions.push(if self.session_ending() {
+                    Action::EndSession
+                } else {
+                    Action::Quit
+                });
                 break;
             }
             if msg.hwnd == self.hwnd && msg.message == WM_APP + 2 {
                 RELAYOUT.set(true);
+                if self.product.is_some() {
+                    unsafe {
+                        product::finish_restore(self.hwnd);
+                    }
+                }
                 continue;
+            }
+            if self.product.is_some() && self.tab_actions(&msg, &mut actions) {
+                break;
             }
             if matches!(
                 msg.message,
                 WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP
             ) && self.keyboard(&msg, &mut actions)
             {
+                if self.product.is_some() && !actions.is_empty() {
+                    break;
+                }
                 continue;
             }
             if msg.hwnd == self.hwnd {
@@ -641,10 +1008,23 @@ impl Window {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            if self.session_ending() {
+                actions.push(Action::EndSession);
+                break;
+            }
+            if self.product.is_some() {
+                self.drain_commands(&mut actions);
+                if !actions.is_empty() {
+                    break;
+                }
+            }
             if RELAYOUT.replace(false) && self.layout()? {
                 actions.push(Action::Layout);
             }
             if CAPTURE_LOST.replace(false) {
+                if let Some(view) = &mut self.product {
+                    view.dragging = false;
+                }
                 for event in self
                     .pointer
                     .cancel_capture(self.area, self.viewport, modifiers())
@@ -657,6 +1037,9 @@ impl Window {
             actions.push(Action::Layout);
         }
         if CAPTURE_LOST.replace(false) {
+            if let Some(view) = &mut self.product {
+                view.dragging = false;
+            }
             for event in self
                 .pointer
                 .cancel_capture(self.area, self.viewport, modifiers())
@@ -664,14 +1047,22 @@ impl Window {
                 actions.push(Action::Input(event));
             }
         }
-        COMMANDS.with_borrow_mut(|queue| {
-            for value in queue.drain(..) {
-                if let Some(action) = self.toolbar.command(value) {
-                    actions.push(action);
-                }
-            }
-        });
+        self.drain_commands(&mut actions);
         Ok(actions)
+    }
+
+    fn drain_commands(&mut self, actions: &mut Vec<Action>) {
+        let commands = COMMANDS.with_borrow_mut(std::mem::take);
+        for value in commands {
+            let action = if let Some(view) = &mut self.product {
+                view.controls.command(value).map(Action::Product)
+            } else {
+                self.minimal().command(value)
+            };
+            if let Some(action) = action {
+                actions.push(action);
+            }
+        }
     }
 
     fn character(&mut self, unit: u16, actions: &mut Vec<Action>) {
@@ -691,29 +1082,63 @@ impl Window {
     }
 
     fn keyboard(&mut self, msg: &MSG, actions: &mut Vec<Action>) -> bool {
+        self.keyboard_with_mods(msg, KeyModifiers::current(), actions)
+    }
+
+    fn keyboard_with_mods(
+        &mut self,
+        msg: &MSG,
+        mods: KeyModifiers,
+        actions: &mut Vec<Action>,
+    ) -> bool {
         let down = matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN);
         let key = msg.wParam as u16;
-        let mods = modifiers();
+        let Some(bits) = mods.shortcut_bits() else {
+            return false;
+        };
+        if !down && key == VK_ESCAPE && self.swallowed_escape {
+            self.swallowed_escape = false;
+            return true;
+        }
+        if down && self.product.is_some() {
+            if let Some(action) = self.product_key(msg, key, bits) {
+                if key == VK_ESCAPE {
+                    self.swallowed_escape = true;
+                }
+                actions.push(action);
+                return true;
+            }
+            if key == VK_ESCAPE {
+                self.swallowed_escape = false;
+            }
+            return self.named_key(msg, actions, down, bits);
+        }
         if down {
-            match (mods, key) {
-                (2, VK_L) => self.toolbar.focus_address(),
+            match (bits, key) {
+                (2, VK_L) => self.minimal().focus_address(),
                 (2, VK_T) => actions.push(Action::New),
                 (2, VK_W) => actions.push(Action::Close),
                 (2, VK_R) | (0, VK_F5) => actions.push(Action::Navigate("reload")),
                 (4, VK_LEFT) => actions.push(Action::Navigate("back")),
                 (4, VK_RIGHT) => actions.push(Action::Navigate("forward")),
-                (2 | 3, VK_TAB) => actions.push(Action::Next(mods == 3)),
-                (0, VK_RETURN) if self.toolbar.editing() => {
-                    actions.push(Action::Address(self.toolbar.read_address()))
+                (2 | 3, VK_TAB) => actions.push(Action::Next(bits == 3)),
+                (0, VK_RETURN) if self.minimal().editing() => {
+                    actions.push(Action::Address(self.minimal().read_address()))
                 }
-                (0, VK_ESCAPE) if self.toolbar.editing() => {
+                (0, VK_ESCAPE) if self.minimal().editing() => {
+                    self.swallowed_escape = true;
                     actions.push(Action::CancelAddress);
                 }
-                _ => return self.named_key(msg, actions, down, mods),
+                _ => {
+                    if key == VK_ESCAPE {
+                        self.swallowed_escape = false;
+                    }
+                    return self.named_key(msg, actions, down, bits);
+                }
             }
             return true;
         }
-        self.named_key(msg, actions, down, mods)
+        self.named_key(msg, actions, down, bits)
     }
 
     fn named_key(&self, msg: &MSG, actions: &mut Vec<Action>, down: bool, mods: u32) -> bool {
@@ -777,6 +1202,9 @@ impl Window {
             WM_RBUTTONDOWN | WM_RBUTTONUP => 2,
             _ => 0,
         };
+        if self.product.is_some() && self.product_pointer(point, input, actions) {
+            return true;
+        }
         let outcome = self.pointer.pointer(self.area, self.viewport, point, input);
         if outcome.focus {
             self.focus();
@@ -808,19 +1236,87 @@ impl Window {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct KeyModifiers {
+    shift: bool,
+    left_ctrl: bool,
+    right_ctrl: bool,
+    left_alt: bool,
+    right_alt: bool,
+}
+
+impl KeyModifiers {
+    fn current() -> Self {
+        let held = |key: u16| unsafe { GetKeyState(key.into()) } < 0;
+        let left_ctrl = held(VK_LCONTROL);
+        let right_ctrl = held(VK_RCONTROL);
+        let left_alt = held(VK_LMENU);
+        let right_alt = held(VK_RMENU);
+        let ctrl = left_ctrl || right_ctrl || held(VK_CONTROL);
+        let alt = left_alt || right_alt || held(VK_MENU);
+        Self {
+            shift: held(VK_SHIFT),
+            left_ctrl: left_ctrl || (ctrl && !right_ctrl),
+            right_ctrl,
+            left_alt: left_alt || (alt && !right_alt),
+            right_alt,
+        }
+    }
+
+    fn is_altgr(self) -> bool {
+        self.right_alt && self.left_ctrl && !self.left_alt && !self.right_ctrl
+    }
+
+    fn bits(self) -> u32 {
+        u32::from(self.shift)
+            | (u32::from(self.left_ctrl || self.right_ctrl) << 1)
+            | (u32::from(self.left_alt || self.right_alt) << 2)
+    }
+
+    fn shortcut_bits(self) -> Option<u32> {
+        if self.is_altgr() {
+            None
+        } else {
+            Some(self.bits())
+        }
+    }
+}
+
+fn modal_result(ending: bool, value: i32) -> i32 {
+    if ending {
+        0
+    } else {
+        value
+    }
+}
+
 fn modifiers() -> u32 {
-    let held = |key: u16| u32::from(unsafe { GetKeyState(key.into()) } < 0);
-    held(VK_SHIFT) | held(VK_CONTROL) << 1 | held(VK_MENU) << 2
+    KeyModifiers::current().bits()
 }
 
 impl Drop for Window {
     fn drop(&mut self) {
         TARGET.store(null_mut(), Ordering::Release);
+        if self.product.is_some() {
+            product::end();
+        } else {
+            product::destroy_focus(self.hwnd);
+        }
         VIEW.with_borrow_mut(|view| *view = None);
         COMMANDS.with_borrow_mut(Vec::clear);
         RELAYOUT.set(false);
         CAPTURE_LOST.set(false);
+        END_SESSION_HOOK.set(None);
+        END_SESSION_RUNNING.set(false);
+        let clear_reason = END_SESSION.with_borrow_mut(|state| {
+            let blocked = state.blocked;
+            *state = EndSessionState::new();
+            blocked
+        });
         unsafe {
+            if clear_reason {
+                ShutdownBlockReasonDestroy(self.hwnd);
+            }
             DestroyWindow(self.hwnd);
         }
     }
@@ -963,5 +1459,433 @@ mod tests {
             },
         );
         assert!(!wheel.handled && wheel.events.is_empty());
+    }
+
+    #[test]
+    fn query_end_session_guards_edited_work_and_cancelled_end_session_does_not_commit() {
+        let mut state = EndSessionState {
+            has_edits: true,
+            controlled: false,
+            ..Default::default()
+        };
+        let query = state.query(0);
+        assert_eq!(
+            query,
+            QueryDecision {
+                allow: false,
+                set_reason: true,
+                clear_reason: false,
+            }
+        );
+        let cancelled = state.end(0, true);
+        assert_eq!(
+            cancelled,
+            EndDecision {
+                clear_reason: true,
+                commit: false,
+                exit: false,
+            }
+        );
+        assert!(!state.ending && !state.committed);
+
+        let deferred = state.end(1, false);
+        assert_eq!(
+            deferred,
+            EndDecision {
+                clear_reason: false,
+                commit: false,
+                exit: true,
+            }
+        );
+        assert!(state.ending && !state.committed);
+
+        let confirmed = state.end(1, true);
+        assert_eq!(
+            confirmed,
+            EndDecision {
+                clear_reason: false,
+                commit: true,
+                exit: true,
+            }
+        );
+        assert!(!state.committed);
+        state.finish_commit(false);
+        assert!(!state.committed);
+
+        let retried = state.end(1, true);
+        assert_eq!(
+            retried,
+            EndDecision {
+                clear_reason: false,
+                commit: true,
+                exit: true,
+            }
+        );
+        state.finish_commit(true);
+        assert!(state.committed);
+
+        let duplicate = state.end(1, true);
+        assert_eq!(
+            duplicate,
+            EndDecision {
+                clear_reason: false,
+                commit: false,
+                exit: true,
+            }
+        );
+    }
+
+    #[test]
+    fn query_end_session_allows_clean_controlled_or_critical_shutdown() {
+        let mut clean = EndSessionState::default();
+        assert!(clean.query(0).allow);
+
+        let mut controlled = EndSessionState {
+            has_edits: true,
+            controlled: true,
+            ..Default::default()
+        };
+        assert!(controlled.query(0).allow);
+
+        let mut critical = EndSessionState {
+            has_edits: true,
+            controlled: false,
+            ..Default::default()
+        };
+        assert!(critical.query(ENDSESSION_CRITICAL as LPARAM).allow);
+    }
+
+    fn hidden_window(full: bool) -> Window {
+        unsafe {
+            let name = if full {
+                wide("OdinHiddenFullKeyTest")
+            } else {
+                wide("OdinHiddenMinimalKeyTest")
+            };
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(DefWindowProcW),
+                hInstance: GetModuleHandleW(null()),
+                lpszClassName: name.as_ptr(),
+                ..Default::default()
+            };
+            let _ = RegisterClassW(&class);
+            let hwnd = CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                class.lpszClassName,
+                w!(""),
+                WS_POPUP | WS_CLIPCHILDREN,
+                -32000,
+                -32000,
+                1280,
+                800,
+                null_mut(),
+                null_mut(),
+                class.hInstance,
+                null(),
+            );
+            assert!(!hwnd.is_null());
+            let (toolbar, product) = if full {
+                (None, Some(Box::new(ProductView::new(hwnd).unwrap())))
+            } else {
+                (Some(Toolbar::new(hwnd).unwrap()), None)
+            };
+            Window {
+                hwnd,
+                toolbar,
+                product,
+                viewport: Viewport {
+                    width: 1280,
+                    height: 800,
+                    scale: 1.0,
+                },
+                area: RECT {
+                    left: 0,
+                    top: 80,
+                    right: 1280,
+                    bottom: 800,
+                },
+                mounted: None,
+                high_surrogate: None,
+                swallowed_escape: false,
+                pointer: PointerState::default(),
+            }
+        }
+    }
+
+    fn key_msg(hwnd: HWND, message: u32, vk: u16) -> MSG {
+        MSG {
+            hwnd,
+            message,
+            wParam: vk as WPARAM,
+            lParam: 1,
+            time: 0,
+            pt: POINT::default(),
+        }
+    }
+
+    #[test]
+    fn altgr_filters_shortcuts_while_ctrl_left_alt_and_wm_char_work_in_both_windows() {
+        let altgr = KeyModifiers {
+            left_ctrl: true,
+            right_alt: true,
+            ..Default::default()
+        };
+        let shift_altgr = KeyModifiers {
+            shift: true,
+            left_ctrl: true,
+            right_alt: true,
+            ..Default::default()
+        };
+        let left_ctrl_left_alt = KeyModifiers {
+            left_ctrl: true,
+            left_alt: true,
+            ..Default::default()
+        };
+        let right_ctrl_left_alt = KeyModifiers {
+            right_ctrl: true,
+            left_alt: true,
+            ..Default::default()
+        };
+        assert!(altgr.is_altgr());
+        assert!(shift_altgr.is_altgr());
+        assert_eq!(altgr.shortcut_bits(), None);
+        assert_eq!(shift_altgr.shortcut_bits(), None);
+        assert_eq!(left_ctrl_left_alt.shortcut_bits(), Some(6));
+        assert_eq!(right_ctrl_left_alt.shortcut_bits(), Some(6));
+
+        let mut full = hidden_window(true);
+        let model = crate::product_ui::Model {
+            tabs: vec![crate::product_ui::Item {
+                id: "t1".into(),
+                title: "Page".into(),
+                active: true,
+                pinned: false,
+            }],
+            url: "http://127.0.0.1:8080/page/t01".into(),
+            panes: vec![crate::product_ui::Item {
+                id: "t1".into(),
+                title: "Page".into(),
+                active: true,
+                pinned: false,
+            }],
+            ..Default::default()
+        };
+        full.product
+            .as_mut()
+            .unwrap()
+            .controls
+            .update(&model, 1280, 800, 1.0);
+        let mut actions = Vec::new();
+        for vk in [VK_S, VK_0, VK_1, VK_9, VK_P, VK_B, VK_I, VK_R, VK_LEFT] {
+            assert!(!full.keyboard_with_mods(
+                &key_msg(full.hwnd, WM_KEYDOWN, vk),
+                altgr,
+                &mut actions
+            ));
+        }
+        assert!(actions.is_empty());
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYDOWN, VK_1),
+            KeyModifiers {
+                left_ctrl: true,
+                ..Default::default()
+            },
+            &mut actions
+        ));
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYDOWN, VK_9),
+            KeyModifiers {
+                left_ctrl: true,
+                ..Default::default()
+            },
+            &mut actions
+        ));
+        assert!(matches!(
+            actions.as_slice(),
+            [Action::Index(0), Action::Index(8)]
+        ));
+        actions.clear();
+        full.character('ś' as u16, &mut actions);
+        full.character('}' as u16, &mut actions);
+        assert!(
+            matches!(actions.as_slice(), [Action::Text(a), Action::Text(b)] if a == "ś" && b == "}")
+        );
+
+        actions.clear();
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYDOWN, VK_S),
+            left_ctrl_left_alt,
+            &mut actions
+        ));
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYDOWN, VK_0),
+            left_ctrl_left_alt,
+            &mut actions
+        ));
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYDOWN, VK_P),
+            right_ctrl_left_alt,
+            &mut actions
+        ));
+        assert!(matches!(
+            actions.as_slice(),
+            [
+                Action::Product(Command::Library),
+                Action::Product(Command::Divider(0)),
+                Action::Product(Command::Pane),
+            ]
+        ));
+
+        let mut minimal = hidden_window(false);
+        actions.clear();
+        for vk in [VK_L, VK_S, VK_0, VK_R] {
+            assert!(!minimal.keyboard_with_mods(
+                &key_msg(minimal.hwnd, WM_KEYDOWN, vk),
+                altgr,
+                &mut actions
+            ));
+        }
+        assert!(actions.is_empty());
+        minimal.character('ś' as u16, &mut actions);
+        assert!(matches!(actions.as_slice(), [Action::Text(t)] if t == "ś"));
+        actions.clear();
+        assert!(minimal.keyboard_with_mods(
+            &key_msg(minimal.hwnd, WM_KEYDOWN, VK_T),
+            KeyModifiers {
+                left_ctrl: true,
+                ..Default::default()
+            },
+            &mut actions
+        ));
+        assert!(matches!(actions.as_slice(), [Action::New]));
+    }
+
+    #[test]
+    fn full_window_escape_passes_through_without_transient_ui_and_consumes_when_active() {
+        let mut full = hidden_window(true);
+        let mut model = crate::product_ui::Model {
+            tabs: vec![crate::product_ui::Item {
+                id: "t1".into(),
+                title: "Key probe".into(),
+                active: true,
+                pinned: false,
+            }],
+            url: "http://127.0.0.1:8080/checks/keys".into(),
+            panes: vec![crate::product_ui::Item {
+                id: "t1".into(),
+                title: "Key probe".into(),
+                active: true,
+                pinned: false,
+            }],
+            ..Default::default()
+        };
+        full.product
+            .as_mut()
+            .unwrap()
+            .controls
+            .update(&model, 1280, 800, 1.0);
+        unsafe {
+            SetFocus(full.hwnd);
+        }
+        let none = KeyModifiers::default();
+        let mut actions = Vec::new();
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYDOWN, VK_ESCAPE),
+            none,
+            &mut actions
+        ));
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYUP, VK_ESCAPE),
+            none,
+            &mut actions
+        ));
+        assert!(matches!(
+            actions.as_slice(),
+            [
+                Action::Key("Escape", true, 0, false),
+                Action::Key("Escape", false, 0, false),
+            ]
+        ));
+
+        model.panel = Some(crate::product_ui::Section {
+            kind: crate::product_ui::Panel::Later,
+            query: String::new(),
+            items: vec![],
+            selected: 0,
+            pinned: true,
+        });
+        full.product
+            .as_mut()
+            .unwrap()
+            .controls
+            .update(&model, 1280, 800, 1.0);
+        unsafe {
+            SetFocus(full.hwnd);
+        }
+        actions.clear();
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYDOWN, VK_ESCAPE),
+            none,
+            &mut actions
+        ));
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYUP, VK_ESCAPE),
+            none,
+            &mut actions
+        ));
+        assert!(matches!(
+            actions.as_slice(),
+            [
+                Action::Key("Escape", true, 0, false),
+                Action::Key("Escape", false, 0, false),
+            ]
+        ));
+
+        model.has_notice = true;
+        model.status = "Saved".into();
+        full.product
+            .as_mut()
+            .unwrap()
+            .controls
+            .update(&model, 1280, 800, 1.0);
+        actions.clear();
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYDOWN, VK_ESCAPE),
+            none,
+            &mut actions
+        ));
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYUP, VK_ESCAPE),
+            none,
+            &mut actions
+        ));
+        assert!(matches!(
+            actions.as_slice(),
+            [Action::Product(Command::Dismiss)]
+        ));
+
+        model.has_notice = false;
+        model.status.clear();
+        model.panel.as_mut().unwrap().pinned = false;
+        full.product
+            .as_mut()
+            .unwrap()
+            .controls
+            .update(&model, 1280, 800, 1.0);
+        actions.clear();
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYDOWN, VK_ESCAPE),
+            none,
+            &mut actions
+        ));
+        assert!(full.keyboard_with_mods(
+            &key_msg(full.hwnd, WM_KEYUP, VK_ESCAPE),
+            none,
+            &mut actions
+        ));
+        assert!(matches!(
+            actions.as_slice(),
+            [Action::Product(Command::Dismiss)]
+        ));
     }
 }

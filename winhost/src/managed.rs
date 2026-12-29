@@ -1,16 +1,19 @@
+mod session;
 mod tab;
 
 use crate::engine_ffi::{Engine, Page};
 use crate::recovery_ffi::{Command, Key, Store};
 use serde_json::{json, Value};
+use session::Scope;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Instant;
-use tab::{Fixture, Phase, Tab};
+use tab::{Fixture, Phase, Restore, Tab};
 use url::Url;
 
 pub use crate::engine_ffi::{Frame, Pointer, Viewport};
+pub use session::{SessionPlan, SessionTab};
 
 #[derive(Debug)]
 pub enum Event {
@@ -39,10 +42,11 @@ pub struct Managed {
     retired: BTreeSet<String>,
     selected: Option<String>,
     pending: Vec<Event>,
+    session: Option<Scope>,
     fault: Option<String>,
 }
 
-fn address(value: &str) -> Result<(), String> {
+fn address(value: &str) -> Result<Url, String> {
     let url = Url::parse(value).map_err(|e| format!("Invalid URL: {e}"))?;
     if !value.contains('\0')
         && (value == "about:blank"
@@ -51,7 +55,7 @@ fn address(value: &str) -> Result<(), String> {
                 && url.username().is_empty()
                 && url.password().is_none()))
     {
-        Ok(())
+        Ok(url)
     } else {
         Err("Use an HTTP(S) address without embedded credentials or about:blank".into())
     }
@@ -78,6 +82,7 @@ impl Managed {
             retired: BTreeSet::new(),
             selected: None,
             pending: vec![],
+            session: None,
             fault: None,
         })
     }
@@ -114,7 +119,7 @@ impl Managed {
     }
 
     pub fn has_saved_restore(&self, id: &str) -> bool {
-        self.find(id).is_some_and(|t| t.saved)
+        self.find(id).is_some_and(|t| t.restore.repeatable())
     }
 
     pub fn edited(&self, id: &str) -> bool {
@@ -123,9 +128,42 @@ impl Managed {
             .is_some_and(Page::edited)
     }
 
+    pub fn any_edited(&self) -> bool {
+        self.tabs
+            .iter()
+            .filter_map(|t| t.page.as_ref())
+            .any(Page::edited)
+    }
+
     pub fn restartable(&self, id: &str) -> bool {
         self.find(id)
             .is_some_and(|t| t.ready() && t.page.as_ref().is_some_and(|p| p.restartable(&t.url)))
+    }
+
+    pub fn can_retry_ordinary(&self, id: &str) -> bool {
+        self.find(id).is_some_and(Tab::can_retry_ordinary)
+    }
+
+    pub fn retry_ordinary(&mut self, id: &str) -> Result<(), String> {
+        let index = self.index(id)?;
+        let tab = &self.tabs[index];
+        if tab.restore != Restore::Live {
+            return Err("Keep this saved address. Open a fresh tab for a new request.".into());
+        }
+        if !matches!(tab.phase, Phase::Failed(_)) {
+            return Err("No failed page to retry".into());
+        }
+        if tab.page.as_ref().is_some_and(Page::edited) {
+            return Err("Retry paused to protect unsaved edits in this tab.".into());
+        }
+        if !tab.can_retry_ordinary() {
+            return Err(
+                "Cannot safely retry this request automatically. Review the address to open a fresh page."
+                    .into(),
+            );
+        }
+        let url = tab.url.clone();
+        self.navigate(id, "navigate", Some(&url))
     }
 
     pub fn generation(&self, id: &str) -> Option<u64> {
@@ -162,7 +200,11 @@ impl Managed {
     }
 
     pub fn inventory(&self) -> Value {
-        let mut tabs: Vec<_> = self.tabs.iter().collect();
+        let mut tabs: Vec<_> = self
+            .tabs
+            .iter()
+            .filter(|t| t.page.is_some() || t.restore == Restore::Released)
+            .collect();
         tabs.sort_unstable_by_key(|t| &t.id);
         Value::Array(
             tabs.into_iter()
@@ -176,11 +218,18 @@ impl Managed {
     }
 
     pub fn open(&mut self, id: &str, url: &str, fixture: Option<&Value>) -> Result<(), String> {
-        if id.is_empty() || self.find(id).is_some() || self.retired.contains(id) {
+        if id.is_empty()
+            || id.contains('\0')
+            || self.find(id).is_some()
+            || self.retired.contains(id)
+        {
             return Err("Invalid or retired page key".into());
         }
         address(url)?;
-        let fixture = fixture.map(|f| Fixture::new(f, url)).transpose()?;
+        let fixture = match &self.session {
+            Some(scope) => scope.classify(url)?,
+            None => fixture.map(|f| Fixture::new(f, url)).transpose()?,
+        };
         let page = self.engine.open(1, url, false, self.viewport)?;
         self.tabs.push(Tab::new(id, url, fixture, page));
         if let Err(error) = self.select(id) {
@@ -193,6 +242,13 @@ impl Managed {
     pub fn navigate(&mut self, id: &str, op: &str, url: Option<&str>) -> Result<(), String> {
         let index = self.index(id)?;
         let tab = &mut self.tabs[index];
+        if self.session.is_some() && tab.restore != Restore::Live {
+            return Err("Keep this saved address. Open a fresh tab for a new request.".into());
+        }
+        let fixture = match (&self.session, url) {
+            (Some(scope), Some(url)) => scope.classify(url)?,
+            _ => None,
+        };
         let (kind, action) = match (op, url) {
             ("navigate", Some(value)) => {
                 address(value)?;
@@ -202,6 +258,17 @@ impl Managed {
             ("forward", None) => ("forward", 3),
             ("reload", None) => ("reload", 4),
             _ => return Err("Invalid navigation command".into()),
+        };
+        let next_retry_url = match (op, url) {
+            ("navigate", Some(value)) => (fixture.as_ref().is_none_or(Fixture::safe_get)
+                && value != "about:blank")
+                .then(|| value.to_owned()),
+            ("reload", None) => (tab.ready()
+                && tab.page.as_ref().is_some_and(|p| p.restartable(&tab.url))
+                && tab.fixture.as_ref().is_none_or(Fixture::safe_get)
+                && tab.url != "about:blank")
+                .then(|| tab.url.clone()),
+            _ => None,
         };
         let generation = tab.next_generation()?;
         if !tab.ready() {
@@ -213,7 +280,7 @@ impl Managed {
                 replacement.display(true, selected)?;
                 tab.visible = true;
             }
-            if tab.saved {
+            if tab.restore.release() {
                 self.store.cancel(id)?;
             }
             tab.page = Some(replacement);
@@ -229,11 +296,12 @@ impl Managed {
         }
         tab.cancel_scripts(&mut self.pending);
         tab.generation = generation;
-        tab.saved = false;
+        tab.restore = Restore::Live;
+        tab.set_retry_url(next_retry_url);
         if let Some(url) = url {
             tab.url = url.to_owned();
             tab.title.clear();
-            tab.fixture = None;
+            tab.fixture = fixture;
         }
         tab.begin(kind);
         Ok(())
@@ -241,7 +309,7 @@ impl Managed {
 
     pub fn close(&mut self, id: &str) -> Result<(), String> {
         let index = self.index(id)?;
-        if self.tabs[index].saved {
+        if self.tabs[index].restore.release() {
             self.store.cancel(id)?;
         }
         let mut tab = self.tabs.remove(index);
@@ -257,7 +325,7 @@ impl Managed {
         let index = self.index(id)?;
         let restore = matches!(self.tabs[index].phase, Phase::Unloaded);
         if restore {
-            if let Err(error) = self.start_restore(index) {
+            if let Err(error) = self.start_restore(index, false) {
                 let _ = self.display_pair(id, None);
                 return Err(error);
             }
@@ -271,16 +339,16 @@ impl Managed {
         if other == Some(selected) {
             return Err("A split requires two distinct pages".into());
         }
-        if let Some(id) = other {
-            let peer = self.index(id)?;
-            self.tabs[peer].page_mut()?;
+        let peer = other.map(|id| self.index(id)).transpose()?;
+        if let Some(peer) = peer {
+            self.tabs[index].split = true;
+            self.tabs[peer].split = true;
+            if matches!(self.tabs[peer].phase, Phase::Unloaded) {
+                self.start_restore(peer, true)?;
+            }
         }
-        let failed_unloaded = other.is_none()
-            && self.tabs[index].page.is_none()
-            && matches!(self.tabs[index].phase, Phase::Failed(_))
-            && self.tabs[index].saved;
-        if !failed_unloaded {
-            self.tabs[index].page_mut()?;
+        if matches!(self.tabs[index].phase, Phase::Unloaded) {
+            self.start_restore(index, false)?;
         }
         for tab in &mut self.tabs {
             if tab.id != selected {
@@ -294,8 +362,10 @@ impl Managed {
             }
         }
         let tab = &mut self.tabs[index];
-        if let Some(page) = tab.page.as_mut() {
-            page.display(true, true)?;
+        if let Some(page) = &mut tab.page {
+            if !tab.visible || self.selected.as_deref() != Some(selected) {
+                page.display(true, true)?;
+            }
             tab.visible = true;
         } else {
             tab.visible = false;
@@ -305,36 +375,77 @@ impl Managed {
         Ok(())
     }
 
+    pub fn hide_all(&mut self) -> Result<(), String> {
+        for tab in &mut self.tabs {
+            if tab.visible {
+                tab.page_mut()?.display(false, false)?;
+                tab.visible = false;
+            }
+        }
+        self.selected = None;
+        Ok(())
+    }
+
     pub fn restore(&mut self, id: &str) -> Result<(), String> {
         let index = self.index(id)?;
-        if !matches!(self.tabs[index].phase, Phase::Failed(_)) || !self.tabs[index].saved {
+        if !matches!(self.tabs[index].phase, Phase::Failed(_))
+            || !self.tabs[index].restore.repeatable()
+        {
             return Err("No failed restore to retry".into());
         }
-        self.start_restore(index)?;
+        self.start_restore(index, false)?;
         self.display_pair(id, None)
     }
 
-    fn start_restore(&mut self, index: usize) -> Result<(), String> {
+    fn start_restore(&mut self, index: usize, background: bool) -> Result<(), String> {
         let tab = &mut self.tabs[index];
-        if !tab.saved || tab.fixture.is_none() {
+        if !tab.restore.repeatable() || (tab.restore.release() && tab.fixture.is_none()) {
             return Err("Missing recovery entry".into());
         }
         tab.generation = tab.next_generation()?;
         let command = Command::restore(&tab.id, tab.generation, &tab.url);
-        let replacement = self.store.authorize(&command).and_then(|()| {
+        let reserved = if tab.restore == Restore::Released {
+            self.store.authorize(&command)
+        } else {
+            self.store.activate(&command, background)
+        };
+        self.dispatch_restore(index, reserved)
+    }
+
+    fn dispatch_restore(
+        &mut self,
+        index: usize,
+        reserved: Result<(), String>,
+    ) -> Result<(), String> {
+        let tab = &mut self.tabs[index];
+        let replacement = reserved.and_then(|()| {
             self.engine
                 .open(tab.generation, &tab.url, true, self.viewport)
         });
         match replacement {
             Ok(page) => {
                 tab.page = Some(page);
+                tab.visible = false;
                 tab.begin("restore");
                 Ok(())
             }
             Err(error) => {
+                tab.page = None;
+                tab.visible = false;
                 tab.phase = Phase::Failed(error.clone());
-                let _ = self.store.cancel(&tab.id);
-                Err(error)
+                if tab.restore.release() {
+                    self.store.cancel(&tab.id)?;
+                }
+                if self.session.is_some() {
+                    self.pending.push(Event::Completed {
+                        id: tab.id.clone(),
+                        op: "restore".into(),
+                        result: Err(error),
+                    });
+                    Ok(())
+                } else {
+                    Err(error)
+                }
             }
         }
     }
@@ -381,7 +492,7 @@ impl Managed {
         tab.cancel_scripts(&mut self.pending);
         tab.page = None;
         tab.phase = Phase::Unloaded;
-        tab.saved = true;
+        tab.restore = Restore::Released;
         tab.confirmed = false;
         Ok(Some(tab.id.clone()))
     }
@@ -441,8 +552,14 @@ impl Managed {
         modifiers: u32,
         repeat: bool,
     ) -> Result<(), String> {
-        self.input_target(id)?
-            .key(down, key, code, modifiers, repeat)
+        let watch_edits = self.session.is_some();
+        let page = self.input_target(id)?;
+        let edited = watch_edits && page.edited();
+        page.key(down, key, code, modifiers, repeat)?;
+        if watch_edits && !edited && page.edited() {
+            self.pending.push(Event::Updated { id: id.into() });
+        }
+        Ok(())
     }
 
     pub fn animating(&self) -> bool {

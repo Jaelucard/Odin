@@ -30,6 +30,19 @@ def site(*, restart_fault=None, disconnect=False):
 
     class Fault(Handler):
         def do_GET(self):
+            if self.path == "/checks/keys":
+                self.reply(b'<!doctype html><title>Preparing keyboard</title><script src="/checks/keys.js"></script>'
+                           b'<p>Keyboard input</p><textarea autofocus></textarea>',
+                           "text/html; charset=utf-8")
+                return
+            if self.path == "/checks/keys.js":
+                self.reply(b'let down = null; addEventListener("keydown", e => { down = e.key });'
+                           b'addEventListener("keyup", e => { if (down === e.key) document.title = "Key " + e.key });'
+                           b'addEventListener("input", () => { document.title = "Edited draft" });'
+                           b'addEventListener("load", () => { document.querySelector("textarea").focus();'
+                           b'requestAnimationFrame(() => requestAnimationFrame(() => { document.title = "Key probe" })) })',
+                           "text/javascript; charset=utf-8")
+                return
             if ((refuse.is_set() and self.path == "/page/t19") or
                     (restart_fault is not None and restart_fault.is_set() and self.path == "/page/t24")):
                 if disconnect:
@@ -121,7 +134,7 @@ class Window:
     def frame(self, tab, *, workspace=False):
         operation = "workspace-frame" if workspace else "frame"
         image = until(lambda: self.op(operation, id=tab), lambda v: v["ink"] > 20,
-                      "expected foreground ink in AppKit frame")
+                      "expected foreground ink in native frame")
         png = base64.b64decode(image.pop("png"), validate=True)
         require(png.startswith(b"\x89PNG\r\n\x1a\n"), "missing PNG")
         path = self.out / (("workspace-" if workspace else "") + tab + ".png")

@@ -221,6 +221,8 @@ private func sharedShellProjection() {
     expect(model.currentTab === right, "Reverse cycle wraps to the last active page")
     model.split(with: a.key)
     expect(model.currentTab === right && model.current === b && model.visible.last === a, "Preserve the split owner")
+    expect(right.stripTitle(hosts: true) == "atlas.example + trails.example" && right.title == b.title + " + " + a.title,
+           "Host titles keep the active pane first without replacing page names")
     expect(!space.apply(.init(op: "ratio", ratio: .nan)) && right.ratio == 0.5, "Reject invalid divider positions")
     model.select(a.key)
     model.close(b.key)
@@ -321,6 +323,46 @@ private func librarySafety() throws {
     }
     live.confirmReopen = { _, _, _ in true }
     live.retry(live.current!)
+    let uncheckedSession = live.current!
+    let uncheckedCmd = navigation(live, .open)
+    live.receive(PageEvent(command: uncheckedCmd, outcome: .succeeded, url: firstURL))
+    expect(store.disk == [entry] && live.entries == [entry] && live.sidebar && uncheckedSession.savedID == entry.id,
+           "Unconfirmed session keeps saved link")
+
+    live.confirmReopenSession = { _, _, _ in throw ProductStoreError.simulatedFailure }
+    live.retry(live.current!)
+    let failedSession = live.current!
+    let failedSessionCmd = navigation(live, .open)
+    live.receive(PageEvent(command: failedSessionCmd, outcome: .succeeded, url: firstURL))
+    expect(store.disk == [entry] && live.entries == [entry] && live.sidebar &&
+           failedSession.savedID == entry.id && failedSession.failure != nil,
+           "Disk failure during session checkpoint keeps saved link")
+
+    live.confirmReopenSession = { _, _, _ in false }
+    live.retry(live.current!)
+    let rejectedSessionCmd = navigation(live, .open)
+    live.receive(PageEvent(command: rejectedSessionCmd, outcome: .succeeded, url: firstURL))
+    expect(store.disk == [entry] && live.entries == [entry] && live.sidebar,
+           "Missing reopened tab in session keeps saved link")
+
+    var sessionCheckedBeforeDelete = false
+    live.confirmReopenSession = { key, generation, url in
+        sessionCheckedBeforeDelete = store.disk == [entry] && key == live.current?.key &&
+            generation == live.current?.generation && url == firstURL
+        return sessionCheckedBeforeDelete
+    }
+    store.fail = true
+    live.retry(live.current!)
+    let libFailPage = live.current!
+    let libFailCmd = navigation(live, .open)
+    live.receive(PageEvent(command: libFailCmd, outcome: .succeeded, url: firstURL))
+    expect(sessionCheckedBeforeDelete && store.disk == [entry] && live.entries == [entry] &&
+           libFailPage.savedID == entry.id && libFailPage.failure != nil,
+           "Library write failure after session commit keeps saved link")
+    store.fail = false
+    sessionCheckedBeforeDelete = false
+
+    live.retry(live.current!)
     let reopened = live.current!
     let success = navigation(live, .open)
     expect(!live.receive(PageEvent(command: initial, outcome: .succeeded, url: firstURL)), "Late initial success cannot consume")
@@ -328,7 +370,8 @@ private func librarySafety() throws {
                               generation: success.generation, url: firstURL)
     expect(!live.receive(PageEvent(command: foreign, outcome: .succeeded, url: firstURL)), "Wrong profile cannot consume")
     live.receive(PageEvent(command: success, outcome: .succeeded, url: firstURL))
-    expect(store.disk.isEmpty && live.entries.isEmpty && !live.sidebar, "Consume exactly once after confirmation")
+    expect(sessionCheckedBeforeDelete && store.disk.isEmpty && live.entries.isEmpty && !live.sidebar,
+           "Consume exactly once after session commit and confirmation")
     let removed = session()
     removed.confirmReopen = { _, _, _ in false }
     expect(removed.saveLink(firstURL), "Save a link for an unconfirmed reopen")
@@ -407,17 +450,69 @@ private func identityAndCleanup() {
     print("PASS profile boundaries, private simulation, explicit web search and three-day cleanup")
 }
 
+private func timelinePreferences() {
+    let model = session()
+    ready(model)
+    expect(model.history.count == 1 && model.rememberHistory, "Timeline starts enabled")
+    let original = model.workspace
+    model.rememberHistory = false
+    let paused = ready(model, url: secondURL)
+    expect(model.history.count == 1 && paused.history.isEmpty, "Pause new visits and saved navigation hints")
+    _ = model.addWorkspace("Other", profile: "work")
+    expect(model.rememberHistory && model.history.isEmpty, "Pause applies only to the current profile")
+    ready(model)
+    model.switchWorkspace(original)
+    expect(!model.rememberHistory && model.history.count == 1, "Switching preserves profile choice")
+    model.rememberHistory = true
+    ready(model, url: secondURL)
+    expect(model.history.count == 2 && model.history.first?.url == secondURL, "Resume records future visits")
+    print("PASS pause and resume history independently in each profile")
+}
+
 private func addresses() {
     expect(ProductAddress.parse("localhost:8000/page/1") == .url("http://localhost:8000/page/1"), "Local fixture")
     expect(ProductAddress.parse("example.test/path?next=1#there") == .url("https://example.test/path?next=1#there"), "Full URL")
     expect(ProductAddress.parse("val gardena") == .query("val gardena"), "Ask for provider")
+    expect(ProductAddress.parse("TCP/IP basics") == .query("TCP/IP basics"), "Multi-word slash query")
+    expect(ProductAddress.parse("24/7 pharmacy") == .query("24/7 pharmacy"), "Multi-word numeric slash query")
     for input in ["javascript:alert(1)", "https://user:secret@host.example/", "file:///tmp/profile",
-                  "data:text/html,ok", "not://valid", "https://example.test/\nspoof", "https://", "auth@example.com"] {
+                  "data:text/html,ok", "not://valid", "https://example.test/\nspoof", "https://", "auth@example.com",
+                  "../notes", "C:\\Private", "file:/notes", "TCP/IP", "24/7", "notes/draft",
+                  "/etc/hosts check", "../notes draft", "./run test", "~/dir notes", "C:\\Private doc",
+                  "auth@example.com help", "file:///tmp/profile notes", "javascript:alert(1) test"] {
         expect(ProductAddress.parse(input) == .invalid, "Disallowed input: \(input)")
     }
     for provider in ProductProvider.allCases {
         let url = provider.search("x+y & z?#")
         expect(URLComponents(string: url)?.queryItems?.first?.value == "x+y & z?#" && !url.contains("+"), "Search escaping")
+        for (query, encoded) in [("TCP/IP basics", "TCP%2FIP%20basics"), ("24/7 pharmacy", "24%2F7%20pharmacy")] {
+            let searchURL = provider.search(query)
+            expect(searchURL.hasSuffix("?q=\(encoded)") &&
+                   URLComponents(string: searchURL)?.queryItems?.first?.value == query,
+                   "Percent-encoded slash search for \(query)")
+        }
+    }
+    let model = session()
+    let prefs = ProductPreferences()
+    for query in ["TCP/IP basics", "24/7 pharmacy"] {
+        let choices = model.palette(query, preferences: prefs)
+        let matches = choices.filter {
+            if case let .search(text) = $0.destination { return text == query && $0.label == "Choose provider" }
+            return false
+        }
+        expect(matches.count == 1 && model.provider == nil && model.flushCommands().isEmpty,
+               "Palette offers explicit search without sending or picking a provider for \(query)")
+    }
+    for blocked in ["TCP/IP", "notes/draft", "../notes draft", "/etc/hosts check"] {
+        let choices = model.palette(blocked, preferences: prefs)
+        let hasExternal = choices.contains {
+            switch $0.destination {
+            case .search, .visit: return true
+            default: return false
+            }
+        }
+        expect(!hasExternal && model.provider == nil && model.flushCommands().isEmpty,
+               "Palette blocks invalid external search or visit for \(blocked)")
     }
     print("PASS address routing and explicit search encoding")
 }
@@ -626,11 +721,113 @@ private func managedIntegration() throws {
 }
 #endif
 
+
+private func stripPositionShortcuts() {
+    let model = session()
+    let spaceA = model.workspace
+    let pinA = ready(model, url: "https://trails.example/pin-a", title: "Pin A")
+    expect(spaceA.pin(model.currentTab!, as: .profile), "Pin tab across same-profile workspaces")
+    _ = ready(model, url: "https://trails.example/local-a", title: "Local A")
+
+    let spaceB = model.addWorkspace("Second")!
+    let b0 = spaceB.tabs[0].active
+    let f1a = ready(model, url: "https://trails.example/f1a", title: "F1A")
+    let f1b = ready(model, url: "https://trails.example/f1b", title: "F1B")
+    model.split(with: f1a.key)
+    let f1Tab = model.currentTab!
+    expect(f1Tab.active === f1b, "Split keeps right active pane before folding")
+    let f2 = ready(model, url: "https://trails.example/f2", title: "F2")
+    let f2Tab = model.currentTab!
+    let e1 = ready(model, url: "https://trails.example/e1", title: "E1")
+    let e1Tab = model.currentTab!
+    let e2 = ready(model, url: "https://trails.example/e2", title: "E2")
+    let e2Tab = model.currentTab!
+    expect(spaceB.put(f1Tab, in: "Folded") && spaceB.put(f2Tab, in: "Folded"), "Group folded tabs")
+    expect(spaceB.put(e1Tab, in: "Open") && spaceB.put(e2Tab, in: "Open"), "Group expanded tabs")
+    let t1 = ready(model, url: "https://trails.example/t1", title: "T1")
+    let t2 = ready(model, url: "https://trails.example/t2", title: "T2")
+    model.split(with: t1.key)
+    let tailTab = model.currentTab!
+    expect(tailTab.active === t2, "Tail split keeps active pane")
+    expect(spaceB.apply(.init(op: "fold", group: "Folded")), "Fold target group")
+    _ = model.flushCommands()
+
+    for missing in [0, 7, 8, 10] {
+        expect(!model.selectStripPosition(missing), "Out-of-range strip position \(missing) is a no-op")
+    }
+    expect(model.workspace === spaceB && model.current === t2 && spaceB.folded == ["Folded"] &&
+           model.flushCommands().isEmpty, "Missing strip targets leave state and commands untouched")
+
+    expect(model.selectStripPosition(2) && model.current === b0, "Position 2 targets first local tab after shared pin")
+    expect(model.selectStripPosition(4) && model.current === e1, "Folded group counts as one target and expanded heading takes no number")
+    expect(model.selectStripPosition(5) && model.current === e2, "Position 5 targets second tab in expanded group")
+    expect(model.selectStripPosition(9) && model.current === t2 && model.currentTab === tailTab, "Position 9 targets last visual item and honors split active pane")
+
+    expect(model.selectStripPosition(3) && !spaceB.folded.contains("Folded") &&
+           model.currentTab === f1Tab && model.current === f1b,
+           "Targeting folded group expands via shared fold and selects first member honoring split pane")
+
+    model.select(f2.key)
+    expect(spaceB.apply(.init(op: "fold", group: "Folded")), "Refold group with second member selected")
+    expect(model.selectStripPosition(3) && !spaceB.folded.contains("Folded") &&
+           model.currentTab === f2Tab && model.current === f2,
+           "Targeting folded group keeps currently selected member")
+
+    expect(model.selectStripPosition(4) && model.current === f2 &&
+           model.selectStripPosition(5) && model.current === e1 &&
+           model.selectStripPosition(7) && model.current === t2 &&
+           !model.selectStripPosition(8),
+           "Expanded group members take consecutive numbers")
+
+    model.close(t2.key, entireTab: true)
+    expect(spaceB.apply(.init(op: "fold", group: "Open")), "Fold trailing group")
+    model.select(b0.key)
+    expect(model.selectStripPosition(9) && !spaceB.folded.contains("Open") && model.current === e1,
+           "Position 9 expands a trailing folded group and selects its first member")
+
+    expect(model.selectStripPosition(1) && model.workspace === spaceA && model.current === pinA,
+           "Position 1 targets same-profile shared pin in another workspace")
+
+    let work = model.addWorkspace("Work", profile: "work")!
+    let w1 = work.tabs[0].active
+    _ = model.flushCommands()
+    expect(model.selectStripPosition(1) && model.workspace === work && model.current === w1 && model.profile == "work",
+           "Other profile ignores foreign shared pins")
+    expect(!model.selectStripPosition(2) && model.workspace === work && model.current === w1 && model.flushCommands().isEmpty,
+           "Out of range in second profile never crosses profiles")
+    expect(model.selectStripPosition(9) && model.workspace === work && model.current === w1,
+           "Position 9 in single-tab profile targets its only tab")
+
+    let privateModel = ProductSession(simulated: true, isPrivate: true, libraryStore: FixtureStore())
+    privateModel.clock = { start }
+    let p0 = privateModel.current!
+    let p1 = ready(privateModel, url: "https://trails.example/p1", title: "P1")
+    let p1Tab = privateModel.currentTab!
+    let p2 = ready(privateModel, url: "https://trails.example/p2", title: "P2")
+    let p2Tab = privateModel.currentTab!
+    expect(privateModel.workspace.put(p1Tab, in: "PrivateGroup") && privateModel.workspace.put(p2Tab, in: "PrivateGroup") &&
+           privateModel.workspace.apply(.init(op: "fold", group: "PrivateGroup")), "Fold group in private window")
+    privateModel.select(p0.key)
+    _ = privateModel.flushCommands()
+    expect(!privateModel.selectStripPosition(3) && privateModel.current === p0 && privateModel.flushCommands().isEmpty,
+           "Out-of-range position in private window is a no-op")
+    expect(privateModel.selectStripPosition(9) && !privateModel.workspace.folded.contains("PrivateGroup") &&
+           privateModel.current === p1, "Private window position 9 expands folded group")
+    expect(privateModel.selectStripPosition(3) && privateModel.current === p2, "Private window selects expanded member")
+
+    let emptyBench = ProductSession(simulated: false, benchmark: true)
+    expect(!emptyBench.selectStripPosition(1) && !emptyBench.selectStripPosition(9) && emptyBench.flushCommands().isEmpty,
+           "Empty benchmark workspace treats all strip positions as no-op")
+    print("PASS visual strip Command+1..9 numbering for shared pins, folded groups, splits, out-of-range, last and profile isolation")
+}
+
 try benchmarkAndGeneration()
 projectAndSplit()
+stripPositionShortcuts()
 sharedShellProjection()
 try librarySafety()
 identityAndCleanup()
+timelinePreferences()
 addresses()
 interruptedRecovery()
 MainActor.assumeIsolated { livePageSafety() }

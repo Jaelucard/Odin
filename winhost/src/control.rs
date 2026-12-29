@@ -126,7 +126,11 @@ pub struct Control {
 }
 
 impl Control {
-    pub fn start(dir: &Path) -> Result<Self, String> {
+    pub fn tasks(&self) -> &[Value] {
+        &self.tasks
+    }
+
+    pub fn start(dir: &Path, origin: Option<String>) -> Result<Self, String> {
         let output = output()?;
         let manifest = std::fs::read(dir.join("manifest.json")).map_err(|e| e.to_string())?;
         if manifest != include_bytes!("../../workload/manifest.json") {
@@ -161,7 +165,7 @@ impl Control {
             input,
             output,
             tasks,
-            origin: None,
+            origin,
             last: 0,
             pending: None,
         })
@@ -209,6 +213,7 @@ impl Control {
         options: &Options,
         window: &mut Window,
         engine: &mut Managed,
+        product: Option<&mut crate::product::Product>,
     ) -> Result<bool, String> {
         if self.pending.is_some() {
             return Ok(true);
@@ -231,7 +236,7 @@ impl Control {
             self.reply(seq, Ok(Value::Null))?;
             return Ok(false);
         }
-        match self.dispatch(&request, options, window, engine) {
+        match self.dispatch(&request, options, window, engine, product) {
             Ok(Some(value)) => self.reply(seq, Ok(value))?,
             Err(message) => self.reply(seq, Err(message))?,
             Ok(None) => (),
@@ -245,12 +250,25 @@ impl Control {
         options: &Options,
         window: &mut Window,
         engine: &mut Managed,
+        mut product: Option<&mut crate::product::Product>,
     ) -> Result<Option<Value>, String> {
+        if let Some(app) = product.as_deref_mut().filter(|app| app.workflow()) {
+            if let Some(value) = app.workflow_action(
+                &r.op,
+                r.id.as_deref(),
+                r.text.as_deref(),
+                &self.tasks,
+                window,
+                engine,
+            )? {
+                return Ok(Some(value));
+            }
+        }
         match r.op.as_str() {
             "info" => {
                 let (width, height) = window.outer()?;
                 return Ok(Some(
-                    json!({"window":"minimal","width":width,"height":height,
+                    json!({"window":if options.full {"full"}else{"minimal"},"width":width,"height":height,
                     "policy":if options.automatic {"on"} else {"off"}, "build":REVISION}),
                 ));
             }
@@ -258,7 +276,11 @@ impl Control {
             "pressure" => {
                 let selected =
                     engine.pressure(r.level.as_deref().ok_or("Missing pressure level")?)?;
-                window.toolbar.refresh(engine);
+                if let Some(app) = product {
+                    app.update(window, engine, true)?;
+                } else {
+                    window.minimal().refresh(engine);
+                }
                 return Ok(Some(json!(selected.unwrap_or_default())));
             }
             "resize" => {
@@ -271,7 +293,11 @@ impl Control {
                     .filter(|v| (420..=4096).contains(v))
                     .ok_or("Bad dimensions")?;
                 window.resize(width, height)?;
-                resize_active(window, engine)?;
+                if let Some(app) = product {
+                    app.update(window, engine, true)?;
+                } else {
+                    resize_active(window, engine)?;
+                }
                 return Ok(Some(Value::Null));
             }
             _ => (),
@@ -280,17 +306,29 @@ impl Control {
         let pending = match r.op.as_str() {
             "open" => {
                 let task = fixture(&self.tasks, r, &mut self.origin)?;
-                if window.sync_layout()? {
-                    resize_active(window, engine)?;
+                let url = r.url.as_deref().ok_or("Missing address")?;
+                if let Some(app) = product {
+                    app.open(engine, id, url, Some(task))?;
+                    app.update(window, engine, true)?;
                 } else {
-                    engine.set_viewport(window.viewport);
+                    if window.sync_layout()? {
+                        resize_active(window, engine)?;
+                    } else {
+                        engine.set_viewport(window.viewport);
+                    }
+                    engine.open(id, url, Some(task))?;
+                    window.focus();
                 }
-                engine.open(id, r.url.as_deref().ok_or("Missing address")?, Some(task))?;
-                window.focus();
                 "open"
             }
             "select" => {
-                let restored = focus_tab(window, engine, id)?;
+                let restored = if let Some(app) = product {
+                    let restore = app.select(engine, id)?;
+                    app.update(window, engine, true)?;
+                    restore
+                } else {
+                    focus_tab(window, engine, id)?
+                };
                 if !restored {
                     return Ok(Some(json!({"deactivated":false})));
                 }
@@ -303,7 +341,12 @@ impl Control {
                 }
                 match r.op.as_str() {
                     "close" => {
-                        close_tab(window, engine)?;
+                        if let Some(app) = product {
+                            app.close(engine, id)?;
+                            app.update(window, engine, true)?;
+                        } else {
+                            close_tab(window, engine)?;
+                        }
                         return Ok(Some(Value::Null));
                     }
                     "restore" => engine.restore(id)?,
@@ -312,7 +355,7 @@ impl Control {
                 &r.op
             }
             _ => {
-                if !engine.ready(id)
+                if engine.load(id) != Some("ready")
                     || !engine
                         .url(id)
                         .zip(self.origin.as_ref())
@@ -322,10 +365,16 @@ impl Control {
                 {
                     return Err("No ready document on the current test origin".into());
                 }
+                if r.op == "get-intent" && options.workflow.is_some() {
+                    return Ok(Some(json!(engine.restartable(id))));
+                }
                 if r.op == "eval" {
                     engine.evaluate(id, r.seq, r.script.as_deref().ok_or("Missing script")?)?;
                     "eval"
                 } else {
+                    if !engine.ready(id) {
+                        return Err("No ready document for this request.".into());
+                    }
                     return surface(window, engine, id, r).map(Some);
                 }
             }
@@ -345,7 +394,7 @@ fn surface(
     id: &str,
     r: &Request,
 ) -> Result<Value, String> {
-    let viewport = window.viewport;
+    let viewport = window.page_viewport(id);
     let focused = engine.selected() == Some(id) && window.focused();
     if r.op == "view" {
         return Ok(

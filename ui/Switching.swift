@@ -42,6 +42,7 @@ enum ProductOverview: String, CaseIterable {
 
 struct ProductPreferences {
     var minimumTabWidth: Double = 120
+    var compactTitles = false
     var wrapAddress = false
     var separateAddresses = false
     var projectFirst = true

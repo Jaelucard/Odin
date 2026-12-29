@@ -2,15 +2,13 @@
 import argparse
 from contextlib import contextmanager
 import json
-import os
 from pathlib import Path
-import subprocess
-import tempfile
 import threading
 import time
 
 from bench.__main__ import exclusive
-from bench.drivers import Odin, Pipe
+from bench.temporary import owned_directory
+from bench.drivers import launch_command
 from bench.protocol import Workload, require
 from .native_window import Window, check_fault, site, until
 
@@ -23,25 +21,12 @@ def product(executable, revision, root, origin, resume, record, *, unclassified=
         command.append("--resume-workflow")
     if unclassified:
         command.append("--unclassified-pages")
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
-                          start_new_session=True, env={**os.environ, "TMPDIR": str(root)}) as process:
-        try:
-            driver = Odin(Pipe(process, b"\n"), "full-off")
-            info = driver.info(time.monotonic() + 30)
-            require(info["build"] == revision, "wrong app revision")
-            record("relaunch" if resume else "launch", {**info, "pid": process.pid})
-            yield driver
-            driver.quit(time.monotonic() + 10)
-            require(process.wait(timeout=12) == 0, "app did not exit cleanly")
-            record("quit", True)
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
+    with launch_command(command, "full-off", False, root, quit_timeout=10, exit_timeout=12) as (pid, driver):
+        info = driver.info(time.monotonic() + 30)
+        require(info["build"] == revision, "wrong app revision")
+        record("relaunch" if resume else "launch", {**info, "pid": pid})
+        yield driver
+    record("quit", True)
 
 
 def snapshot(win, name, accept=lambda workspace: True):
@@ -54,7 +39,41 @@ def pages(workspace):
     return {tab["id"]: tab for tab in workspace["pages"]}
 
 
-def exercise(win, refuse, *, disconnect=False):
+def session_contains(profile, tab, generation, url):
+    file = profile / "recovery" / "odin-74657374.json"
+    if not file.is_file():
+        return False
+    saved = json.loads(file.read_text(encoding="utf-8"))["session"]["pages"]
+    found = [page["record"] for page in saved if page["record"]["key"] == {"profile": "test", "tab": tab}]
+    return len(found) == 1 and found[0]["generation"] == generation and found[0]["url"] == url
+
+
+def checkpoint_fault(win, profile):
+    win.open("t19")
+    win.op("library-save", id="t19")
+    archived = snapshot(win, "fault-archived", lambda w: "t19" not in pages(w) and len(w["links"]) == 1)
+    entry = archived["links"][0]
+    library = profile / "library-v1.json"
+    before = library.read_bytes()
+    stage = profile / "recovery" / "odin-74657374.next"
+    stage.mkdir()
+    try:
+        tab = win.op("library-open", id=entry["id"])
+        shown = snapshot(win, "fault-reopened", lambda w: pages(w)[tab]["load"] == "Loaded")
+        generation = pages(shown)[tab]["generation"]
+        live = json.loads(win.op("eval", id=tab, script="JSON.stringify(window.odin.read())"))
+        require(live["id"] == "t19" and not live["fault"], "expected a verified reopen during storage failure")
+        require(not session_contains(profile, tab, generation, entry["url"]), "fixture failed to block the session write")
+        require(entry in shown["links"] and library.read_bytes() == before,
+                "failed checkpoint lost the only saved link")
+    finally:
+        stage.rmdir()
+    until(lambda: session_contains(profile, tab, generation, entry["url"]), bool,
+          "session checkpoint retry after storage recovery", seconds=15)
+    win.record("checkpoint-recovered", True)
+
+
+def exercise(win, refuse, profile, *, disconnect=False):
     draft = win.open("t01")
     win.enter("t01", "draft", "unsaved")
     win.open("t04")
@@ -110,6 +129,9 @@ def exercise(win, refuse, *, disconnect=False):
     ok = snapshot(win, "confirmed-content", lambda w:
                   pages(w)[retry]["load"] == "Loaded" and entry not in w["links"])
     require(ok["current"] == retry and retry != "t19", "saved entry targeted another page")
+    require(session_contains(profile, retry, pages(ok)[retry]["generation"], entry["url"]),
+            "saved link consumed before the reopened page was durable")
+    win.record("reopened-page-on-disk", True)
     result = win.op("eval", id=retry, script="JSON.stringify(window.odin.read())")
     live = json.loads(result)
     win.record("real-retry-document", live)
@@ -191,6 +213,16 @@ def resumed(win, last_attempt):
     win.op("shortcut", id=new_id, text="close-tab")
     snapshot(win, "tab-closed", lambda w: new_id not in pages(w))
     require(new_id not in {row["id"] for row in win.op("inventory")}, "closed tab retained a renderer")
+    win.select("t20")
+    win.op("split", id="t24")
+    win.select("t24")
+    pair = {"t20", "t24"}
+    linked = snapshot(win, "split-before-close", lambda w: w["split"] and w["current"] == "t24")
+    require(all(not pages(linked)[key]["possibleEdits"] for key in pair), "unexpected edits on paired pages")
+    win.op("shortcut", id="t24", text="close-tab")
+    closed = snapshot(win, "split-tab-closed", lambda w: pair.isdisjoint(pages(w)))
+    require(set(pages(closed)) == set(pages(linked)) - pair, "split close affected unrelated pages")
+    require(pair.isdisjoint(row["id"] for row in win.op("inventory")), "split close left an active renderer")
 
 
 def main():
@@ -203,7 +235,7 @@ def main():
     tasks = {task["id"]: task for task in Workload.load(24).tasks}
     restart_fault = threading.Event()
     with (exclusive(), site(restart_fault=restart_fault, disconnect=args.disconnect) as (origin, refuse),
-          tempfile.TemporaryDirectory(prefix="odin-workflow-") as temp):
+          owned_directory(prefix="odin-workflow-") as temp):
         args.out.mkdir(parents=True, exist_ok=False)
         with (args.out / "workflow.jsonl").open("x", encoding="utf-8") as stream:
             def record(step, data):
@@ -218,11 +250,16 @@ def main():
                     with product(args.odin, args.revision, Path(temp), origin, stage != "initial", record) as driver:
                         win = Window(driver, tasks, origin, record, args.out)
                         if stage == "initial":
-                            exercise(win, refuse, disconnect=args.disconnect)
+                            exercise(win, refuse, Path(temp) / "profile", disconnect=args.disconnect)
                         elif stage == "offline":
                             last_attempt = failed_restart(win, disconnect=args.disconnect)
                         else:
                             resumed(win, last_attempt)
+                if not args.disconnect:
+                    failure_root = Path(temp) / "checkpoint"
+                    failure_root.mkdir()
+                    with product(args.odin, args.revision, failure_root, origin, False, record) as driver:
+                        checkpoint_fault(Window(driver, tasks, origin, record, args.out), failure_root / "profile")
                 record("passed", True)
                 print("PASS live split, shortcuts, protected draft, Visit Later retry, offline restart, overview and lazy activation")
             except Exception as error:

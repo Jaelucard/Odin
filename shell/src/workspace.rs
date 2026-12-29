@@ -48,18 +48,52 @@ pub struct Workspace {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
-    Open { id: String },
-    Select { id: String },
-    Cycle { delta: i32 },
-    Close { id: String, whole: bool },
-    Split { id: String },
+    Open {
+        id: String,
+    },
+    Select {
+        id: String,
+    },
+    Cycle {
+        delta: i32,
+    },
+    Close {
+        id: String,
+        whole: bool,
+    },
+    Split {
+        id: String,
+    },
     Unlink,
-    Reorder { id: String, delta: i32 },
-    Group { id: String, group: Option<String> },
-    Pin { id: String, pin: Pin },
-    Ratio { ratio: f64 },
-    Fold { group: String },
-    SelectIndex { index: usize },
+    Reorder {
+        id: String,
+        delta: i32,
+    },
+    Group {
+        id: String,
+        group: Option<String>,
+    },
+    Pin {
+        id: String,
+        pin: Pin,
+    },
+    Ratio {
+        ratio: f64,
+    },
+    Fold {
+        group: String,
+    },
+    SelectIndex {
+        index: usize,
+    },
+    RenameGroup {
+        group: String,
+        replacement: Option<String>,
+    },
+    DropTab {
+        id: String,
+        target: String,
+    },
 }
 
 fn group_name(value: &str) -> Option<String> {
@@ -144,6 +178,82 @@ impl Workspace {
         Ok(())
     }
 
+    pub fn transfer(&self, destination: &Self, id: &str) -> Result<(Self, Self), String> {
+        self.validate()?;
+        destination.validate()?;
+        let tab = &self.tabs[self.index(id)?];
+        if tab.split() {
+            return Err("Unlink the panes before moving this tab.".into());
+        }
+        let mut source = self.clone();
+        let mut target = destination.clone();
+        source.apply(Action::Close {
+            id: id.into(),
+            whole: true,
+        })?;
+        target.apply(Action::Open { id: id.into() })?;
+        if tab.pin != Pin::None {
+            target.apply(Action::Pin {
+                id: id.into(),
+                pin: tab.pin,
+            })?;
+        }
+        if let Some(current) = &destination.selected {
+            target.apply(Action::Select {
+                id: current.clone(),
+            })?;
+        }
+        Ok((source, target))
+    }
+
+    fn rename_group(&mut self, group: String, replacement: Option<String>) -> Result<(), String> {
+        if !self.tabs.iter().any(|t| t.group.as_ref() == Some(&group)) {
+            return Err("Unknown group".into());
+        }
+        let next = if let Some(name) = replacement {
+            let name = group_name(&name).ok_or("Enter a group name.")?;
+            if self.tabs.iter().any(|t| t.group.as_ref() == Some(&name)) {
+                return Err("That group name is already in use.".into());
+            }
+            Some(name)
+        } else {
+            None
+        };
+        for tab in self
+            .tabs
+            .iter_mut()
+            .filter(|t| t.group.as_ref() == Some(&group))
+        {
+            tab.group.clone_from(&next);
+        }
+        if self.folded.remove(&group) {
+            if let Some(name) = next {
+                self.folded.insert(name);
+            }
+        }
+        Ok(())
+    }
+
+    fn drop_tab(&mut self, id: String, target: String) -> Result<(), String> {
+        let source = self.index(&id)?;
+        let to = self.index(&target)?;
+        if source == to || self.tabs[source].pin != self.tabs[to].pin {
+            return Err("Choose a different tab with the same pin scope.".into());
+        }
+        if self.tabs[source].group != self.tabs[to].group {
+            let group = self.tabs[to].group.clone();
+            self.reduce(Action::Group {
+                id: id.clone(),
+                group,
+            })?;
+        }
+        let from = self.index(&id)?;
+        let to = self.index(&target)?;
+        let row = self.tabs.remove(from);
+        self.tabs.insert(to, row);
+        Ok(())
+    }
+
     fn index(&self, id: &str) -> Result<usize, String> {
         self.tabs
             .iter()
@@ -164,6 +274,8 @@ impl Workspace {
 
     fn reduce(&mut self, action: Action) -> Result<(), String> {
         match action {
+            Action::RenameGroup { group, replacement } => self.rename_group(group, replacement)?,
+            Action::DropTab { id, target } => self.drop_tab(id, target)?,
             Action::Open { id } => {
                 self.selected = Some(id.clone());
                 self.tabs.push(Tab::new(id));

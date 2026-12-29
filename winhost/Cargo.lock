@@ -260,12 +260,22 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "libloading",
+ "odin-shell",
  "png",
  "serde",
  "serde_json",
  "tempfile",
  "url",
  "windows-sys",
+]
+
+[[package]]
+name = "odin-shell"
+version = "0.1.0"
+dependencies = [
+ "percent-encoding",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

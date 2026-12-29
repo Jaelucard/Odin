@@ -57,7 +57,7 @@ private enum RestoredWindow {
         let second = try DiskRecovery(root: location, enabled: false)
         defer { second.stop() }
         let state = ProductSession(simulated: false, libraryStore: library)
-        let restored = LiveSession(state: state, disk: second, origin: origin) { _, _, _ in false }
+        let restored = LiveSession(state: state, disk: second, origin: origin, sessionFile: location.appendingPathComponent("odin-74657374.json")) { _, _, _ in false }
         try restored.resume()
         precondition(state.current?.key == active.key)
         precondition(state.profilePages.count == 5 && state.entries.count == 1)
@@ -92,7 +92,10 @@ private enum RestoredWindow {
         _ = state.receive(PageEvent(command: retry, outcome: .succeeded, url: retry.url))
         let remaining = try library.load()
         precondition(remaining.isEmpty && state.current?.load == .ready)
-        print("PASS verified reopen in a fresh tab consumes only its temporary library record")
+        let savedSession = try sessionContains(location.appendingPathComponent("odin-74657374.json"),
+                                               key: retry.key, generation: retry.generation, url: saved[0].url)
+        precondition(savedSession)
+        print("PASS verified reopen commits replacement session before consuming its temporary library record")
         state.select(form.key)
         let placeholder = state.current!
         let review = state.newTab()!
@@ -110,6 +113,8 @@ private enum RestoredWindow {
         try interruption(root.appendingPathComponent("interruption"), origin: origin)
         try protectedRestart(root.appendingPathComponent("protected"), origin: origin)
         try peerSelection(root.appendingPathComponent("peer"), origin: origin)
+        try reopenDurabilityAndClose(root.appendingPathComponent("reopen-durability"), origin: origin)
+        try continuousUpdatesAndModalTimer(root.appendingPathComponent("continuous-updates"), origin: origin)
     }
 
     @MainActor static func protectedRestart(_ root: URL, origin: String) throws {
@@ -210,5 +215,173 @@ private enum RestoredWindow {
             }
         }
         print("PASS preserve original GET through redirect, offline quit and interruption after retry dispatch")
+    }
+
+    private struct DiskSnapshot: Decodable {
+        let session: RestartPlan.Session
+    }
+
+    private static func sessionContains(_ file: URL, key: PageKey, generation: UInt64, url: String) throws -> Bool {
+        let snapshot = try JSONDecoder().decode(DiskSnapshot.self, from: Data(contentsOf: file))
+        return snapshot.session.pages.contains {
+            $0.record.key == key && $0.record.generation == generation && $0.record.url == url
+        }
+    }
+
+    @MainActor static func reopenDurabilityAndClose(_ root: URL, origin: String) throws {
+        let fs = FileManager.default
+        try fs.createDirectory(at: root, withIntermediateDirectories: true)
+        let location = root.appendingPathComponent("recovery")
+        let sessionFile = location.appendingPathComponent("odin-74657374.json")
+        let blocker = location.appendingPathComponent("odin-74657374.next")
+        let library = ProductFileLibrary(file: root.appendingPathComponent("links.json"))
+        let disk = try DiskRecovery(root: location, enabled: false)
+        defer {
+            try? fs.removeItem(at: blocker)
+            disk.stop()
+        }
+        let browser = ProductSession(simulated: false, libraryStore: library)
+        let live = LiveSession(state: browser, disk: disk, origin: origin, sessionFile: sessionFile) { _, _, _ in true }
+        live.retryBaseInterval = 0.05
+        live.retryCapInterval = 0.2
+        let url = origin + "/page/t19"
+        precondition(browser.saveLink(url, title: "Saved"))
+        let entry = try library.load()[0]
+        browser.confirmReopen = { _, _, _ in true }
+        try fs.createDirectory(at: blocker, withIntermediateDirectories: false)
+        browser.reopen(entry.id)
+        let opened = browser.flushCommands().first { $0.kind == .open }!
+        _ = browser.receive(PageEvent(command: opened, outcome: .succeeded, url: url))
+        let keptOnFailure = try library.load()
+        precondition(keptOnFailure == [entry])
+        precondition(browser.entries == [entry])
+        precondition(browser.current?.savedID == entry.id && browser.current?.failure != nil)
+        precondition(live.hasPendingCheckpoint && live.scheduledRetryCount >= 1)
+
+        let expectedDelays: [TimeInterval] = [0.5, 1.0, 2.0, 4.0, 8.0, 8.0]
+        for (index, expected) in expectedDelays.enumerated() {
+            precondition(LiveSession.backoffDelay(failures: index) == expected)
+        }
+        precondition(LiveSession.backoffDelay(failures: 12) == 8.0)
+
+        try fs.removeItem(at: blocker)
+        let deadline = Date().addingTimeInterval(3.0)
+        while live.hasPendingCheckpoint && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        }
+        precondition(!live.hasPendingCheckpoint && live.scheduledRetryCount == 0)
+        let keptAfterRecovery = try library.load()
+        precondition(keptAfterRecovery == [entry])
+        let persistedAfterRecovery = try sessionContains(sessionFile, key: opened.key, generation: opened.generation, url: url)
+        precondition(persistedAfterRecovery)
+
+        try fs.createDirectory(at: blocker, withIntermediateDirectories: false)
+        var nestedPrompted = false
+        precondition(!live.prepareClose { _ in
+            let reentrant = live.prepareClose { _ in
+                nestedPrompted = true
+                return .closeAnyway
+            }
+            precondition(!reentrant && !nestedPrompted)
+            return .stay
+        })
+        precondition(live.hasPendingCheckpoint)
+
+        var retryCount = 0
+        precondition(live.prepareClose { _ in
+            retryCount += 1
+            try? fs.removeItem(at: blocker)
+            return .retry
+        })
+        precondition(retryCount == 1 && !live.hasPendingCheckpoint)
+
+        let second = LiveSession(state: browser, disk: disk, origin: origin, sessionFile: sessionFile) { _, _, _ in true }
+        try fs.createDirectory(at: blocker, withIntermediateDirectories: false)
+        precondition(second.prepareClose { _ in .closeAnyway })
+        try fs.removeItem(at: blocker)
+        print("PASS failed reopen checkpoint preserves link, retries with bounded backoff, and close allows stay or retry")
+    }
+
+    private static func savedTitle(_ file: URL, key: PageKey) throws -> String? {
+        let snapshot = try JSONDecoder().decode(DiskSnapshot.self, from: Data(contentsOf: file))
+        return snapshot.session.pages.first { $0.record.key == key }?.record.title
+    }
+
+    @MainActor static func continuousUpdatesAndModalTimer(_ root: URL, origin: String) throws {
+        let fs = FileManager.default
+        try fs.createDirectory(at: root, withIntermediateDirectories: true)
+        let location = root.appendingPathComponent("recovery")
+        let sessionFile = location.appendingPathComponent("odin-74657374.json")
+        let blocker = location.appendingPathComponent("odin-74657374.next")
+        let disk = try DiskRecovery(root: location, enabled: false)
+        defer {
+            try? fs.removeItem(at: blocker)
+            disk.stop()
+        }
+        let browser = ProductSession(simulated: false, libraryStore: nil)
+        let live = LiveSession(state: browser, disk: disk, origin: origin, sessionFile: sessionFile) { _, _, _ in true }
+        live.debounceInterval = 0.12
+        live.retryBaseInterval = 0.05
+        live.retryCapInterval = 0.2
+        let key = PageKey(profile: "test", tab: "t19")
+        let url = origin + "/page/t19"
+        let page = browser.open(url, key: key, force: true)!
+        let openCmd = browser.flushCommands().first { $0.kind == .open }!
+        _ = browser.receive(PageEvent(command: openCmd, outcome: .succeeded, url: url, title: "Initial"))
+        try live.checkpoint()
+        let initialTitle = try savedTitle(sessionFile, key: key)
+        precondition(initialTitle == "Initial")
+
+        var tick = 0
+        var checkpointedWhileUpdating = false
+        let deadline = Date().addingTimeInterval(1.2)
+        while Date() < deadline {
+            tick += 1
+            page.title = "Tick \(tick)"
+            live.schedule()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.04))
+            let onDisk = try savedTitle(sessionFile, key: key)
+            if let onDisk, onDisk.hasPrefix("Tick ") {
+                checkpointedWhileUpdating = true
+                break
+            }
+        }
+        precondition(checkpointedWhileUpdating && tick >= 3)
+
+        page.title = "Settled"
+        live.schedule()
+        let settleDeadline = Date().addingTimeInterval(1.0)
+        while live.hasPendingCheckpoint && Date() < settleDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        }
+        let settledTitle = try savedTitle(sessionFile, key: key)
+        precondition(settledTitle == "Settled" && !live.hasPendingCheckpoint)
+
+        try fs.createDirectory(at: blocker, withIntermediateDirectories: false)
+        var nestedPrompted = false
+        live.debounceInterval = 0.04
+        precondition(!live.prepareClose { _ in
+            page.title = "During Close Dialog"
+            live.schedule()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.10))
+            let reentrant = live.prepareClose { _ in
+                nestedPrompted = true
+                return .closeAnyway
+            }
+            precondition(!reentrant && !nestedPrompted)
+            return .stay
+        })
+        precondition(live.hasPendingCheckpoint)
+
+        try fs.removeItem(at: blocker)
+        page.title = "After Stay"
+        live.schedule()
+        let recoverDeadline = Date().addingTimeInterval(2.0)
+        while live.hasPendingCheckpoint && Date() < recoverDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        }
+        let recoveredTitle = try savedTitle(sessionFile, key: key)
+        precondition(!live.hasPendingCheckpoint && recoveredTitle == "After Stay")
+        print("PASS continuous updates checkpoint without starvation and modal close timer does not block future saves")
     }
 }

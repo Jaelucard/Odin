@@ -4,8 +4,11 @@ mod bitmap;
 mod cli;
 mod control;
 mod engine_ffi;
+mod library;
 pub mod managed;
 mod pressure;
+mod product;
+mod product_ui;
 mod recovery_ffi;
 mod runtime;
 mod toolbar;
@@ -22,7 +25,7 @@ fn report_error(message: &str) {
     use windows_sys::Win32::System::Console::{
         AttachConsole, GetConsoleWindow, GetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE,
     };
-    let bench = std::env::args_os().any(|arg| arg == "--bench");
+    let bench = std::env::args_os().any(|arg| arg == "--bench" || arg == "--workflow-origin");
     let stderr = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
     let mut flags = 0;
     let has_stderr = !stderr.is_null()

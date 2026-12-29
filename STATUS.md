@@ -7,10 +7,16 @@ All commits are local. No installer or public distribution was created.
 
 ### Windows
 
-[Build 1de9e64](evidence/jae/1de9e64/build.json) is the native minimal
-Windows 11 build for Jae. [Launch it](README.md#open-on-windows) from its
-revision directory with the adjacent DLLs and workload manifest. Automatic
-unloading defaults to off.
+The [current Windows workspace](README.md#open-on-windows) uses the same
+executable as the minimal window. Select `--window full` for the workspace.
+The minimal window remains the default and automatic unloading is off.
+The [native checks](scripts/windows.md#check-the-full-window) cover
+the workspace and recovery using disposable profiles and local pages.
+
+#### Minimal release evidence
+
+[Build 1de9e64](evidence/jae/1de9e64/build.json) predates the full Windows
+window. Keep the original record separate from later builds.
 
 [All 297 task attempts](evidence/jae/1de9e64/functional.jsonl) passed across
 Chrome and both minimal policy settings at 1, 8 and 24 tabs. The 13
@@ -23,14 +29,28 @@ session at 87% memory load before process scanning or child attribution.
 Heavy memory use would distort a comparison.
 
 See the [Windows measurement record](bench/REPORT.md#windows-readiness)
-for the remaining gates. The `ui`, `final` and `stress` suites require
-`--window full` and are unavailable for this minimal Windows build. There is
-no RAM or return-time result on either platform.
+for the remaining gates. The current build supports `ui`, `final` and
+`stress`. The functional records here do not establish RAM savings or return times.
 
 ### Mac
 
-**The [tested Mac app](README.md#open-the-tested-build) is available for disposable browsing.**
-Its [build and signature record](evidence/mac/66b4445/build08.txt) identifies
+The verified `af93164` snapshot passed the three native builds, strict
+code-signing checks, 3,362 Swift model checks and 80 simulation checks
+on the M2 Pro. All six live page cases passed in minimal mode with policy
+off and full mode with policy on. The workspace passed normal and dropped
+connections. The ordinary-page test retained links without replaying
+submissions or drafts. Five app-generated images showed intact content.
+The renderer still logged a texture warning also seen on earlier builds.
+These are functional checks. The Mac keeps the logs in the test snapshot.
+
+In a separate [five-pair Mac comparison](bench/REPORT.md#mac-result-for-af93164),
+the same revision met the 250 ms standby return target and missed the 25%
+memory-saving target. The Mac retains the full evidence for that revision.
+
+#### Earlier signed release
+
+Use the [Mac launch instructions](README.md#open-on-mac) with the matching release.
+The archived [build and signature record](evidence/mac/66b4445/build08.txt) identifies
 `66b44458cbb5723b1b4d075e1521e749c4b9f126` and the hashes of the executable,
 both libraries and icon. Automatic unloading defaults to off. For the current
 functional evidence, see [the compatibility matrix](workload/COMPATIBILITY.md).
@@ -45,11 +65,11 @@ pressure verified a release and retry in both windows. The
 returned HTTP 200 and matched the expected page checks, but Servo reported
 one JavaScript exception. Its cause remains unknown.
 
-The [latest Mac preflight](evidence/mac/cc43dd7/probe11.txt) detected a competing
+The [archived Mac preflight](evidence/mac/cc43dd7/probe11.txt) detected a competing
 Chrome process. The [screen check](evidence/mac/cc43dd7/tests11-stdout.txt)
 reported a locked session. The [runner](evidence/mac/cc43dd7/identity11.txt)
 is `cc43dd7d918dcfca51b5a1f94a9cc6c8e5565581`.
-No valid timed pairs exist. Do not use smoke records to estimate RAM or
+That preflight produced no valid timed pairs. Do not use smoke records to estimate RAM or
 latency. Recheck Chrome's hidden timer on an unlocked Mac with a fresh
 profile and normal pressure before any comparison.
 

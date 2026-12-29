@@ -51,14 +51,14 @@ source, power plan and battery saver setting for a series. Allow an unobscured
 1280 by 800 logical window. The timed collector needs Python 3.13 or newer
 with a high-resolution monotonic performance counter. The environment helper
 sets `ODIN_MEDIA_PREFIX` for SDK identity checks. Run each command separately.
-Use a new output path on every attempt. The commands below pin the tested
-`1de9e64` release because docs-only commits change `HEAD`. Replace `$rev` with
-a new build's printed revision when available.
+Use a new output path on every attempt. Use the release built for the current
+revision. For a previous build, set `$rev` to the revision printed when it
+was built and use the matching source and test scripts.
 
 ```powershell
 . .\scripts\windows-env.ps1
 Set-OdinWindowsEnvironment
-$rev = '1de9e64342afe30bf3d458af280c4f3886e5d68b'
+$rev = git rev-parse HEAD
 $odin = Join-Path $PWD "out\$rev\minimal-media\odin.exe"
 uv run --no-project --python 3.13 python -m bench plan --system Windows --suite minimal-final
 uv run --no-project --python 3.13 python -m checks.chrome_visibility --balanced --out "out\$rev\visibility"
@@ -95,8 +95,19 @@ Only use `--quiet-confirmed` after personally verifying quiet conditions
 and an active display. The policy retains tabs under normal pressure.
 Injected recovery checks belong outside a measured series.
 
+For the full window, repeat the smoke and replay commands with
+`--window full` and `--variant full-on` or `--variant full-off` as
+appropriate. The same Windows binary supports both windows. Run
+`checks.native_workflow`, including its separate `--disconnect` case, and
+`checks.native_ordinary` before measuring. Each uses disposable profiles
+and the private fixture server. Verify both policy modes with
+`checks.native_window` in each window. See the
+[workspace checks](../scripts/windows.md#check-the-full-window).
+
 After all gates pass, start with `scale-1`, then `scale-8`, `baseline`,
 `policy` and `minimal-final`, checking each report before proceeding.
+Then `ui` compares minimal and full, and `final` compares the full window
+against Chrome Balanced. Keep timing deferred until all controls hold.
 For example, in a verified quiet session run the following commands.
 
 ```powershell
@@ -106,21 +117,17 @@ uv run --no-project --python 3.13 python -m bench report "out\$rev\$suite"
 ```
 
 Windows `minimal-final` uses five pairs of Chrome Balanced and minimal
-policy on at 24 tabs. It is descriptive and Windows only. It is excluded from
-Darwin plans. Because this minimal Windows build supports only `--window minimal`,
-the `ui`, `final` and `stress` suites (which require `full-on`) are unavailable
-on Windows until a full window exists. A full-window `final` comparison is
-required for a product decision. Historical Mac functional evidence without a
-platform field replays as Darwin.
+policy on at 24 tabs. This Windows-only suite describes the minimal
+window. Only the full-window `final` comparison can decide the target.
+Historical Mac records without an explicit platform replay as Darwin.
 
 ## Single Mac tester
 
 Use the exact source snapshot and release bundle from the integration lead.
-The [measurement report](REPORT.md) gives the tested paths and remaining gates.
+The [measurement report](REPORT.md) gives the run sequence and remaining gates.
 Keep the original minimal release for historical inspection. Use the minimal
 mode of the signed, media-enabled binary for the functional baseline.
-Use one Mac, one browser
-at a time, a stable power source and mode, the same display, and room for a
+Use one Mac, one browser at a time, a stable power source and mode, the same display, and room for a
 1280 by 800 point window. Leave the test window frontmost and unobscured.
 Pause project builds, other GUI automation and stress tests. Defer if the Mac
 is busy or under pressure. Never close unrelated apps. An existing Chrome or
@@ -189,15 +196,14 @@ python3.12 -m bench run --suite stress --odin "$FULL" --revision "$REV" --quiet-
 | baseline | 24 | 2 | Chrome Balanced | Minimal, policy off | Mac, Windows |
 | policy | 24 | 2 | Minimal, policy off | Minimal, policy on | Mac, Windows |
 | minimal-final | 24 | 5 | Chrome Balanced | Minimal, policy on | Windows only (descriptive) |
-| ui | 24 | 2 | Minimal, policy on | Full, policy on | Mac (unavailable on minimal Windows build) |
-| final | 24 | 5 | Chrome Balanced | Full, policy on | Mac (unavailable on minimal Windows build) |
-| stress | 38 | 1 | Chrome Balanced | Full, policy on | Mac (unavailable on minimal Windows build) |
+| ui | 24 | 2 | Minimal, policy on | Full, policy on | Mac, Windows |
+| final | 24 | 5 | Chrome Balanced | Full, policy on | Mac, Windows |
+| stress | 38 | 1 | Chrome Balanced | Full, policy on | Mac, Windows |
 
 The optional scale cases isolate collection and background behavior before the
 baseline. Odd pairs start with the reference. Even pairs reverse the order. Policy and UI
-checks run the same full binary with different launch switches. On Windows,
-`minimal-final` is descriptive and `ui`, `final` and `stress` are unavailable
-for this minimal build because they require `--window full`. The 38-tab
+checks run the same full binary with different launch switches. Windows
+`minimal-final` is descriptive. The 38-tab
 case stays separate. Only `final` can meet or miss the 25% target.
 
 ## What counts
@@ -284,8 +290,7 @@ environment, smoke or evidence-loading failure.
 ## Odin control interface
 
 Launch the real binary with `--bench --profile-dir <empty-path> --window minimal|full
---policy off|on --width 1280 --height 800` (the current Windows build accepts
-`--window minimal` only). Use UTF-8 JSON lines over
+--policy off|on --width 1280 --height 800` on either platform. Use UTF-8 JSON lines over
 stdin/stdout, logs on stderr, one request at a time and increasing integer
 `seq`. Reply with `{"seq":1,"ok":true,"value":null}` or
 `{"seq":1,"ok":false,"error":"reason"}`. Startup allows 30 seconds, requests

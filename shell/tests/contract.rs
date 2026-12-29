@@ -349,3 +349,177 @@ fn wire_contract_accepts_only_supported_queries() {
         assert!(request(malformed.as_bytes()).is_err(), "{malformed}");
     }
 }
+
+#[test]
+fn renaming_and_dropping_are_atomic_for_whole_groups() {
+    let mut state = workspace(&["a", "b", "c", "d"]);
+    for id in ["a", "b"] {
+        command(&mut state, json!({"op":"group","id":id,"group":"Old"}));
+    }
+    command(&mut state, json!({"op":"fold","group":"Old"}));
+    command(
+        &mut state,
+        json!({"op":"rename_group","group":"Old","replacement":"  New  "}),
+    );
+    assert_eq!(order(&state), ["c", "d", "a", "b"]);
+    assert!(state.folded.contains("New"));
+    command(&mut state, json!({"op":"drop_tab","id":"d","target":"a"}));
+    assert_eq!(order(&state), ["c", "d", "a", "b"]);
+    assert_eq!(state.tabs[1].group.as_deref(), Some("New"));
+    assert!(state.folded.is_empty());
+    command(&mut state, json!({"op":"group","id":"c","group":"Other"}));
+    let prior = state.clone();
+    for op in [
+        json!({"op":"rename_group","group":"New","replacement":"Other"}),
+        json!({"op":"rename_group","group":"New","replacement":"    "}),
+        json!({"op":"drop_tab","id":"a","target":"a"}),
+        json!({"op":"drop_tab","id":"a","target":"missing"}),
+    ] {
+        assert!(state.apply(serde_json::from_value(op).unwrap()).is_err());
+        assert_eq!(state, prior);
+    }
+    command(&mut state, json!({"op":"rename_group","group":"New"}));
+    assert_eq!(order(&state), ["d", "a", "b", "c"]);
+    assert!(state.tabs.iter().take(3).all(|t| t.group.is_none()));
+}
+
+#[test]
+fn move_between_workspaces_preserves_both_selections_and_pin() {
+    let mut a = workspace(&["a", "b", "c"]);
+    let b = workspace(&["d", "e"]);
+    command(&mut a, json!({"op":"pin","id":"b","pin":"profile"}));
+    let payload = |left: &Workspace, right: &Workspace, id: &str| {
+        serde_json::to_vec(&json!({
+            "op":"transfer","source":left,"destination":right,"id":id
+        }))
+        .unwrap()
+    };
+    let pair = request(&payload(&a, &b, "b")).unwrap();
+    let source: Workspace = serde_json::from_value(pair["source"].clone()).unwrap();
+    let target: Workspace = serde_json::from_value(pair["destination"].clone()).unwrap();
+    assert_eq!(order(&source), ["a", "c"]);
+    assert_eq!(order(&target), ["b", "d", "e"]);
+    assert_eq!(source.active(), Some("c"));
+    assert_eq!(target.active(), Some("e"));
+    assert_eq!(target.tabs[0].pin, Pin::Profile);
+    assert!(request(&payload(&a, &target, "b")).is_err());
+    command(&mut a, json!({"op":"split","id":"a"}));
+    assert!(request(&payload(&a, &b, "a")).is_err());
+}
+
+#[test]
+fn search_needs_a_provider_and_rejects_ambiguous_private_input() {
+    let input = |text: &str, provider: Option<&str>| {
+        request(
+            &serde_json::to_vec(&json!({"op":"search","text":text,"provider":provider})).unwrap(),
+        )
+    };
+    let query = "x+y & z?#";
+    assert_eq!(input(query, None).unwrap(), json!({"url":null}));
+    for (provider, prefix) in [
+        ("Brave Search", "https://search.brave.com/search"),
+        ("DuckDuckGo", "https://duckduckgo.com/"),
+        ("Google", "https://www.google.com/search"),
+    ] {
+        assert_eq!(
+            input(query, Some(provider)).unwrap()["url"],
+            format!("{prefix}?q=x%2By%20%26%20z%3F%23")
+        );
+        for (slash_query, encoded) in [
+            ("TCP/IP basics", "TCP%2FIP%20basics"),
+            ("24/7 pharmacy", "24%2F7%20pharmacy"),
+        ] {
+            assert_eq!(input(slash_query, None).unwrap(), json!({"url":null}));
+            assert_eq!(
+                input(slash_query, Some(provider)).unwrap()["url"],
+                format!("{prefix}?q={encoded}")
+            );
+        }
+    }
+    assert!(input("tea", Some("unknown")).is_err());
+    for raw in [
+        "",
+        "  ",
+        r"C:\private",
+        r"C:\private notes",
+        "~/Library/notes",
+        "~/Library/notes extra",
+        "../private",
+        "../private notes",
+        "./local notes",
+        "/etc/hosts",
+        "/etc/hosts check",
+        "TCP/IP",
+        "24/7",
+        "notes/draft",
+        "a@b.test",
+        "a@b.test login",
+        "http://user:pw@test",
+        "http://user:pw@test query",
+        "data:text/plain,ok",
+        "data:text/plain,ok extra",
+        "javascript:1",
+        "javascript:1 test",
+        "file:///etc/hosts query",
+        "user\nlocal",
+        "example.org:0",
+        "file.xyz",
+    ] {
+        assert!(input(raw, None).is_err(), "Unexpected query {raw:?}");
+        assert!(input(raw, Some("Google")).is_err());
+    }
+}
+
+#[test]
+fn address_bar_rejects_paths_before_expanding_bare_hosts() {
+    let route =
+        |text: &str| request(&serde_json::to_vec(&json!({"op":"address","text":text})).unwrap());
+    for raw in [
+        "../notes",
+        "../notes draft",
+        "./file",
+        "./file draft",
+        ".secret",
+        "/home/a",
+        "/home/a b",
+        "~/dir",
+        "~/dir notes",
+        r"C:\Private",
+        r"C:\Private doc",
+        "TCP/IP",
+        "24/7",
+        "notes/draft",
+        "data:text/plain,ok",
+        "auth@example.test",
+        "auth@example.test help",
+        "https://user:pass@host.test",
+        "https://..",
+        "http:///host",
+        "http://",
+        "file:/notes",
+        "file:///tmp/notes extra",
+        "http://exam\nple.org",
+        "loop:123",
+        "example..test",
+    ] {
+        assert!(route(raw).is_err(), "Unexpected address {raw:?}");
+    }
+    for (raw, result) in [
+        ("localhost:8080/demo", "http://localhost:8080/demo"),
+        ("127.0.0.1:8123", "http://127.0.0.1:8123"),
+        ("[::1]:8000/test", "http://[::1]:8000/test"),
+        (
+            "ExAmPle.test/a?to=https://site.test",
+            "https://ExAmPle.test/a?to=https://site.test",
+        ),
+        (
+            "HTTPS://example.test/path?a=b#c",
+            "HTTPS://example.test/path?a=b#c",
+        ),
+    ] {
+        assert_eq!(route(raw).unwrap(), json!({"url":result}));
+    }
+    for query in ["val gardena", "TCP/IP basics", "24/7 pharmacy"] {
+        assert_eq!(route(query).unwrap(), json!({"url":null}));
+    }
+}

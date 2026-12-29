@@ -4,10 +4,10 @@ from collections import Counter
 from contextlib import contextmanager
 import json
 from pathlib import Path
-import tempfile
 import threading
 
 from bench.__main__ import exclusive
+from bench.temporary import owned_directory
 from bench.protocol import Workload, require
 from workload.server import FixtureServer, Handler
 from .native_window import Window, until
@@ -237,7 +237,7 @@ def main():
     tasks = {t["id"]: t for t in Workload.load(24).tasks}
     args.out.mkdir(parents=True, exist_ok=False)
     with (exclusive(), ordinary_site() as (origin, requests),
-          tempfile.TemporaryDirectory(prefix="odin-ordinary-") as folder,
+          owned_directory(prefix="odin-ordinary-") as folder,
           (args.out / "ordinary.jsonl").open("x", encoding="utf-8") as stream):
         def record(step, data):
             print(json.dumps(dict(kind="untimed-unclassified", revision=args.revision, step=step, value=data),

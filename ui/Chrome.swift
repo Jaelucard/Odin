@@ -11,11 +11,11 @@ extension ProductWindowController {
         let space = state.workspace
         let tabs = space.tabs
         let count = state.suggestions.count
-        let tabState = tabs.map { "\($0.id):\($0.active.key.tab):\($0.title):\($0.active.load):\($0.group ?? ""):\($0.pin):\($0.active.keep)" }
+        let tabState = tabs.map { "\($0.id):\($0.active.key.tab):\($0.stripTitle(hosts: prefs.compactTitles)):\($0.active.title):\($0.active.load):\($0.group ?? ""):\($0.pin):\($0.active.keep)" }
         let projects = state.workspaces.map { "\($0.id):\($0.name):\($0.tabs.count)" }
         let signature = (tabState + projects + space.folded.sorted() + [
-            "\(space.id):\(space.selected?.id.uuidString ?? ""):\(width):\(hasStrip):\(state.sidebar):\(count):\(prefs.minimumTabWidth)",
-            state.sharedPins.map { $0.title }.joined(separator: "|")
+            "\(space.id):\(space.selected?.id.uuidString ?? ""):\(width):\(hasStrip):\(state.sidebar):\(count):\(prefs.minimumTabWidth):\(prefs.compactTitles)",
+            state.sharedPins.map { $0.stripTitle(hosts: prefs.compactTitles) }.joined(separator: "|")
         ]).joined(separator: "\u{1f}")
         if signature == tabFrameKey {
             if reveal { revealSelectedTab() }
@@ -81,7 +81,7 @@ extension ProductWindowController {
         let tabWidth = min(184, max(CGFloat(prefs.minimumTabWidth), rawWidth.rounded(.down)))
         var cursor: CGFloat = 0
         for pin in shared {
-            lane.button(" \(pin.title)", icon: "pin", help: "Shared pin · \(pin.title). Switch to its workspace.",
+            lane.button(" \(pin.stripTitle(hosts: prefs.compactTitles))", icon: "pin", help: "Shared pin · \(pin.title). Switch to its workspace.",
                         x: cursor, y: 6, w: 110, color: Ink.mint, fill: Ink.panel) { [weak self] in self?.select(pin.active.key) }
             cursor += 115
         }
@@ -125,7 +125,7 @@ extension ProductWindowController {
             let help = (selected ? "Selected. " : "") + tab.pages.map { page in
                 (tab.split ? (page === tab.active ? "Active pane. " : "Other pane. ") : "") + page.details
             }.joined(separator: "\n")
-            let row = holder.button(" \(tab.title)", icon: symbol, help: help, x: 5, y: 3,
+            let row = holder.button(" \(tab.stripTitle(hosts: prefs.compactTitles))", icon: symbol, help: help, x: 5, y: 3,
                                     w: tabWidth - 36, color: selected ? Ink.ink : Ink.muted, left: true) { [weak self] in
                 self?.select(tab.active.key)
             }

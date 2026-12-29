@@ -41,6 +41,64 @@ impl Command {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Keep {
+    #[default]
+    Automatic,
+    #[serde(rename = "keepLoaded")]
+    Loaded,
+    #[serde(rename = "keepRunning")]
+    Running,
+}
+
+impl Keep {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "automatic" => Ok(Self::Automatic),
+            "keep_loaded" => Ok(Self::Loaded),
+            "keep_running" => Ok(Self::Running),
+            _ => Err("Invalid Keep option".into()),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Automatic => "automatic",
+            Self::Loaded => "keep_loaded",
+            Self::Running => "keep_running",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Record {
+    pub key: Key,
+    pub generation: u64,
+    pub url: String,
+    pub title: String,
+}
+
+#[derive(Deserialize)]
+pub struct StoredPage {
+    pub record: Record,
+    pub navigation: String,
+    pub keep: Option<Keep>,
+    pub pinned: bool,
+}
+
+#[derive(Deserialize)]
+pub struct Session {
+    pub pages: Vec<StoredPage>,
+    pub selected: Option<Key>,
+}
+
+#[derive(Deserialize)]
+pub struct Restart {
+    pub session: Session,
+    pub starts: Vec<Command>,
+}
+
 struct Api {
     call: unsafe extern "C" fn(*const c_char) -> *mut c_char,
     free: unsafe extern "C" fn(*mut c_char),
@@ -98,6 +156,43 @@ impl Store {
         let reserved: Command = serde_json::from_value(saved).map_err(|e| e.to_string())?;
         if &reserved != command {
             return Err("Restore mismatch".into());
+        }
+        Ok(())
+    }
+
+    pub fn checkpoint(&self, tabs: &[Value], selected: Option<Key>) -> Result<(), String> {
+        if self
+            .0
+            .request(json!({"op":"checkpointTabs","tabs":tabs,"selected":selected}))?
+            != true
+        {
+            return Err("Session save failed".into());
+        }
+        Ok(())
+    }
+
+    pub fn restart(&self) -> Result<Restart, String> {
+        let value = self.0.request(json!({"op":"restart"}))?;
+        serde_json::from_value(value).map_err(|e| format!("Invalid restart plan: {e}"))
+    }
+
+    pub fn releases(&self) -> Result<Vec<Record>, String> {
+        let value = self.0.request(json!({"op":"entries"}))?;
+        let entries: Vec<(String, Record)> =
+            serde_json::from_value(value).map_err(|e| e.to_string())?;
+        Ok(entries
+            .into_iter()
+            .filter_map(|(kind, entry)| (kind == "unload").then_some(entry))
+            .collect())
+    }
+
+    pub fn activate(&self, expected: &Command, background: bool) -> Result<(), String> {
+        let value = self.0.request(json!({
+            "op":"activate","key":expected.key,"generation":expected.generation,"background":background
+        }))?;
+        let reserved: Command = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        if &reserved != expected {
+            return Err("The saved session changed".into());
         }
         Ok(())
     }

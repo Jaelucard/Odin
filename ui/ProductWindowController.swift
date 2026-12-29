@@ -22,6 +22,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
     var simulation: SimulatedBrowserEngine? { engine as? SimulatedBrowserEngine }
     var sessionChanged: (() -> Void)?
     var beforeClose: (() -> Void)?
+    var confirmCloseSession: (() -> Bool)?
     var confirmArchive: ((PageKey, UInt64, String) throws -> Bool)? {
         get { state.confirmArchive }
         set { state.confirmArchive = newValue }
@@ -191,10 +192,31 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard warnBeforeDiscardingEdits, !isClosing, state.hasPossibleEdits else { return true }
-        return confirm("Close with possible unsaved edits?",
-                       "Text entered in a page will be lost. Save your work on the page before closing.",
-                       accept: "Close anyway")
+        guard warnBeforeDiscardingEdits, !isClosing else { return true }
+        if state.hasPossibleEdits &&
+            !confirm("Close with possible unsaved edits?",
+                     "Text entered in a page will be lost. Save your work on the page before closing.",
+                     accept: "Close anyway") {
+            return false
+        }
+        return confirmCloseSession?() ?? true
+    }
+
+    func chooseCloseOnSaveFailure(_ detail: String) -> SessionCloseChoice {
+        let alert = NSAlert()
+        alert.messageText = "Could not confirm saving your session"
+        alert.informativeText = "\(detail)\n\nTry Again to retry saving, Stay Open to keep working, or Close Anyway to close without saving."
+        let retry = alert.addButton(withTitle: "Try Again")
+        retry.keyEquivalent = ""
+        let stay = alert.addButton(withTitle: "Stay Open")
+        stay.keyEquivalent = "\r"
+        let close = alert.addButton(withTitle: "Close Anyway")
+        close.keyEquivalent = ""
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .retry
+        case .alertThirdButtonReturn: return .closeAnyway
+        default: return .stay
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

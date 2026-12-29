@@ -33,6 +33,8 @@ enum ProductKeep: String, CaseIterable {
 
 enum ProductPin: String, Codable { case none, project, profile }
 
+enum SessionCloseChoice { case retry, stay, closeAnyway }
+
 final class ProductPage {
     static let editWarning = "Possible unsaved edits"
     static let unverifiedNavigation = "Unverified navigation"
@@ -101,9 +103,13 @@ final class ProductTab {
     var split: Bool { pages.count == 2 }
     // Only the beginning fits in a narrow tab. Keep the command target first
     // without swapping the panes or changing their divider.
-    var title: String {
-        guard let peer = pages.first(where: { $0 !== active }) else { return active.title }
-        return SharedShell.title(active.title, peer: peer.title)
+    var title: String { stripTitle(hosts: false) }
+    func stripTitle(hosts: Bool) -> String {
+        func name(_ page: ProductPage) -> String {
+            hosts && page.screen == .web ? page.host : page.title
+        }
+        guard let peer = pages.first(where: { $0 !== active }) else { return name(active) }
+        return SharedShell.title(name(active), peer: name(peer))
     }
     func contains(_ key: PageKey) -> Bool { pages.contains { $0.key == key } }
 }
@@ -189,6 +195,7 @@ final class ProductSession {
     var clock: () -> Date = Date.init
     var confirmArchive: ((PageKey, UInt64, String) throws -> Bool)?
     var confirmReopen: ((PageKey, UInt64, String) -> Bool)?
+    var confirmReopenSession: ((PageKey, UInt64, String) throws -> Bool)?
     var onKeepChange: ((PageKey, UInt64, String) -> Bool)?
     var workspaces: [ProductWorkspace]
     var workspace: ProductWorkspace
@@ -221,6 +228,14 @@ final class ProductSession {
     var strip = false
     var sidebarSection: LibrarySection = .later
     var notice: ProductNotice?
+    private var pausedHistory = Set<String>()
+    var rememberHistory: Bool {
+        get { !isPrivate && !benchmark && !pausedHistory.contains(profile) }
+        set {
+            if newValue { pausedHistory.remove(profile) }
+            else { pausedHistory.insert(profile) }
+        }
+    }
     var visits = [ProductVisit]()
     var history: [ProductVisit] { visits.filter { $0.key.profile == profile } }
     var records = [SavedPage]()
@@ -337,6 +352,48 @@ final class ProductSession {
     private func activate(_ page: ProductPage) {
         page.lastVisit = clock()
         if page.load == .unloaded { navigate(page, kind: .restore, to: page.url) }
+    }
+
+    private enum StripTarget {
+        case tab(ProductTab)
+        case foldedGroup(String)
+    }
+
+    private var stripTargets: [StripTarget] {
+        var targets = sharedPins.map(StripTarget.tab)
+        var seenFolded = Set<String>()
+        for tab in workspace.tabs {
+            if let group = tab.group, workspace.folded.contains(group) {
+                if seenFolded.insert(group).inserted {
+                    targets.append(.foldedGroup(group))
+                }
+                continue
+            }
+            targets.append(.tab(tab))
+        }
+        return targets
+    }
+
+    @discardableResult
+    func selectStripPosition(_ number: Int) -> Bool {
+        guard (1...9).contains(number) else { return false }
+        let targets = stripTargets
+        guard !targets.isEmpty else { return false }
+        let index = number == 9 ? targets.count - 1 : number - 1
+        guard targets.indices.contains(index) else { return false }
+        switch targets[index] {
+        case .tab(let tab):
+            guard tab.active.key.profile == profile else { return false }
+            select(tab.active.key)
+            return true
+        case .foldedGroup(let group):
+            let target = (workspace.selected?.group == group ? workspace.selected : nil)
+                ?? workspace.tabs.first { $0.group == group }
+            guard let chosen = target, chosen.active.key.profile == profile,
+                  workspace.apply(.init(op: "fold", group: group)) else { return false }
+            select(chosen.active.key)
+            return true
+        }
     }
 
     func cycle(_ delta: Int) {

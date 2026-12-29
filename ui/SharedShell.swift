@@ -19,6 +19,25 @@ enum SharedShell {
         return result.value
     }
 
+    struct Search: Decodable { let url: String? }
+
+    static func address(_ text: String) -> Search? {
+        struct Request: Encodable {
+            let op = "address"
+            let text: String
+        }
+        return call(Request(text: text))
+    }
+
+    static func search(_ text: String, using provider: String? = nil) -> Search? {
+        struct Request: Encodable {
+            let op = "search"
+            let text: String
+            let provider: String?
+        }
+        return call(Request(text: text, provider: provider))
+    }
+
     static func title(_ active: String, peer: String) -> String {
         struct Request: Encodable {
             let op = "title"
@@ -72,6 +91,8 @@ struct ShellAction: Encodable {
     var group: String?
     var pin: ProductPin?
     var ratio: Double?
+    var replacement: String?
+    var target: String?
 }
 
 private struct ShellState: Codable {
@@ -165,62 +186,31 @@ extension ProductWorkspace {
     }
 
     func transfer(_ tab: ProductTab, to other: ProductWorkspace) -> Bool {
-        let id = tab.active.key.tab
-        guard other !== self, other.profile == profile, !tab.split, tabs.contains(where: { $0 === tab }),
-              let source = ShellState(self).applying(.init(op: "close", id: id, whole: true)),
-              var target = ShellState(other).applying(.init(op: "open", id: id)) else { return false }
-        if tab.pin != .none {
-            guard let pinned = target.applying(.init(op: "pin", id: id, pin: tab.pin)) else { return false }
-            target = pinned
+        struct Request: Encodable {
+            let op = "transfer"
+            let source, destination: ShellState
+            let id: String
         }
-        if let selected = other.selected {
-            guard let restored = target.applying(.init(op: "select", id: selected.active.key.tab)) else { return false }
-            target = restored
+        struct Pair: Decodable {
+            let source, destination: ShellState
         }
-        guard let remove = projection(source, removing: [tab.active]),
-              let insert = other.projection(target, adding: tab.active, moving: tab) else { return false }
+        guard other !== self, other.profile == profile, tabs.contains(where: { $0 === tab }) else { return false }
+        let request = Request(source: ShellState(self), destination: ShellState(other), id: tab.active.key.tab)
+        guard let pair: Pair = SharedShell.call(request),
+              let remove = projection(pair.source, removing: [tab.active]),
+              let insert = other.projection(pair.destination, adding: tab.active, moving: tab) else { return false }
         remove()
         insert()
         return true
     }
 
-    private func commitOrder(_ state: ShellState) -> Bool {
-        guard let selected = state.selected, let next = state.applying(.init(op: "select", id: selected)),
-              let commit = projection(next) else { return false }
-        commit()
-        return true
-    }
-
     func renameGroup(_ name: String, to raw: String?) -> Bool {
-        guard groups.contains(name) else { return false }
-        var state = ShellState(self)
-        var replacement: String?
-        if let raw = raw {
-            let clean = raw.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
-            let next = String(clean.unicodeScalars.prefix(48)).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !next.isEmpty, !groups.contains(next) else { return false }
-            replacement = next
-        }
-        for index in state.tabs.indices where state.tabs[index].group == name {
-            state.tabs[index].group = replacement
-        }
-        if state.folded.remove(name) != nil, let next = replacement { state.folded.insert(next) }
-        return commitOrder(state)
+        apply(.init(op: "rename_group", group: name.precomposedStringWithCanonicalMapping,
+                    replacement: raw?.precomposedStringWithCanonicalMapping))
     }
 
     func drop(_ source: ProductTab, on destination: ProductTab) -> Bool {
-        guard source !== destination, source.pin == destination.pin,
-              tabs.contains(where: { $0 === source }), tabs.contains(where: { $0 === destination }) else { return false }
-        let id = source.active.key.tab
-        var state = ShellState(self)
-        if source.group != destination.group {
-            guard let grouped = state.applying(.init(op: "group", id: id, group: destination.group)) else { return false }
-            state = grouped
-        }
-        guard let from = state.tabs.firstIndex(where: { $0.active == id }),
-              let to = state.tabs.firstIndex(where: { $0.active == destination.active.key.tab }) else { return false }
-        let row = state.tabs.remove(at: from)
-        state.tabs.insert(row, at: to)
-        return commitOrder(state)
+        guard tabs.contains(where: { $0 === source }), tabs.contains(where: { $0 === destination }) else { return false }
+        return apply(.init(op: "drop_tab", id: source.active.key.tab, target: destination.active.key.tab))
     }
 }

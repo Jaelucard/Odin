@@ -1,10 +1,36 @@
 # Working memory and return times
 
-**No valid comparison yet.** On 27 December 2026 UTC, the MacBook Pro was
-unable to provide a controlled comparison window. There are zero timed pairs.
-Savings, trial medians, ranges and the number of standby returns within 250 ms
-are unmeasured. The 25% target is undecided. Neither profiling iteration has
-been used.
+## Mac result for af93164
+
+**Odin missed the 25% memory-saving target.** The signed Mac build at
+`af931642a57025d48711a53e2fa55c8afe2ae29c` completed five valid pairs with
+Chrome Balanced on the frozen 24-tab workload. In the full window with
+automatic unloading enabled, Odin used 4.28 times Chrome's median physical
+footprint. Both browsers met the standby return target.
+
+| Pair in run order | Chrome median bytes | Odin median bytes |
+| --- | ---: | ---: |
+| 1, Chrome first | 892,443,960 | 3,833,783,152 |
+| 2, Odin first | 892,886,496 | 3,836,011,376 |
+| 3, Chrome first | 899,595,624 | 3,830,580,272 |
+| 4, Odin first | 895,794,200 | 3,838,116,828 |
+| 5, Chrome first | 899,687,272 | 3,836,601,464 |
+| Median | 895,794,200 | 3,836,011,376 |
+
+Each browser completed 360 of 360 attempts and 100 of 100 standby returns
+within 250 ms. The median standby return was 29.06 ms for Chrome and
+113.98 ms for Odin. There were no deactivations or protected-state losses.
+All 3,840 samples recorded normal pressure. The launcher waited another
+0.5 seconds after each browser exited cleanly before checking for lingering
+helpers. This wait was outside the measurement interval and applied equally
+to both browsers.
+
+The Mac retains the complete series, launcher and checksums under
+`native-test/live-final-af93164-tScR0HGR`. An independent replay matched
+the original result with no validation errors. Both exited 1 for the RAM
+miss. These numbers apply only to that Mac build and workload. They do
+not measure Windows, later revisions or the effect of unloading by itself.
+The earlier 27 December archive below had no valid pairs.
 
 ## Windows readiness
 
@@ -52,10 +78,11 @@ collection. Keep the desktop quiet and unlocked. Do not close personal
 applications on someone else's behalf. Record pressure, the power plan,
 the session and the boot identity throughout each series. A smaller
 resident set with no reduction in private commit is inconclusive.
-The minimal window can run `scale-1`, `scale-8`, `baseline`, `policy` and the
-descriptive Windows-only `minimal-final`. The `ui`, `final` and `stress` suites
-require `--window full` and are unavailable for this minimal Windows build.
-Only a controlled full-window `final` result can settle the target.
+The `1de9e64` release can run `scale-1`, `scale-8`, `baseline`, `policy` and
+the descriptive Windows-only `minimal-final`. Later builds with the
+Windows workspace also support `ui`, `final` and `stress`. Keep each
+series on one tested revision. Only a controlled full-window `final`
+result can settle the target.
 
 ## What stopped collection on the Mac
 
@@ -69,7 +96,7 @@ Only a controlled full-window `final` result can settle the target.
 | [Darwin collector tests](../evidence/mac/f926b76/collector-01.txt) | All 11 native tests passed, including one actual footprint read on two owned Python processes. |
 | [Signed app preflight](../evidence/mac/66b4445/probe08.txt) and [screen check](../evidence/mac/66b4445/screen08.txt) | A running Chrome process blocked the probe. The Mac was still locked. [Pressure samples](../evidence/mac/66b4445/conditions08.txt) also moved between normal and warning during functional testing. |
 | [Updated runner](../evidence/mac/cc43dd7/tests11.txt) and [bundle checks](../evidence/mac/cc43dd7/components11.txt) | All 30 tests passed. Four synthetic configurations with the actual bundle hashes passed and all 11 required omissions failed. These exercises used no browser memory samples. |
-| [Latest probe](../evidence/mac/cc43dd7/probe11.txt) and [live API check](../evidence/mac/cc43dd7/tests11-stdout.txt) | [Pressure was normal](../evidence/mac/cc43dd7/conditions11.txt). Chrome was still present and the screen was still locked. The probe exited 2. No visibility or timed run followed. |
+| [27 December probe](../evidence/mac/cc43dd7/probe11.txt) and [live API check](../evidence/mac/cc43dd7/tests11-stdout.txt) | [Pressure was normal](../evidence/mac/cc43dd7/conditions11.txt). Chrome was still present and the screen was still locked. The probe exited 2. No visibility or timed run followed. |
 
 The foreground test, diagnostic and preflight have different acceptance criteria.
 The two Python processes validate the accounting interface only. The
@@ -118,31 +145,29 @@ Windows, see [Windows readiness](#windows-readiness) and the
 Mac after its owner has unlocked the session and
 finished with Chrome. Leave other apps alone. Wait for normal memory pressure,
 a stable power source and an unobscured 1280 × 800 point window. Stop project
-builds, stress and other UI automation on this Mac during collection. Use
-the [updated runner](../evidence/jae/cc43dd7/snapshot-cc43dd7.txt)
-at `cc43dd7` with the [signed app](../evidence/mac/66b4445/build08.txt)
-at `66b4445`. The same executable and both libraries are used for all
-Odin variants. The runner checks library identities before launching either
-browser and again on replay.
+builds, stress and other UI automation on this Mac during collection.
+
+Run from a verified snapshot or a clean checkout after building the signed
+media app. Use the same revision of the runner, executable and both
+libraries throughout. The older [runner](../evidence/jae/cc43dd7/snapshot-cc43dd7.txt)
+and [signed app](../evidence/mac/66b4445/build08.txt) belong to the archived
+functional checks. The runner checks library identities before launching
+either browser and again on replay.
 
 ```sh
 set -eu
-ROOT=/Users/eaj/.t3/projects/odin/native-test
-REV=66b44458cbb5723b1b4d075e1521e749c4b9f126
-RUNNER=cc43dd7d918dcfca51b5a1f94a9cc6c8e5565581
-ODIN="$ROOT/snapshots/$REV/out/$REV/full-media/Odin.app/Contents/MacOS/Odin"
-cd "$ROOT/snapshots/$RUNNER"
-test "$(cat REVISION)" = "$RUNNER"
+if [ -f REVISION ]; then REV=$(cat REVISION); else REV=$(git rev-parse HEAD); fi
+APP="$PWD/out/$REV/full-media/Odin.app"
+ODIN="$APP/Contents/MacOS/Odin"
 test "$("$ODIN" --version)" = "$REV"
-codesign --verify --deep --strict "$ROOT/snapshots/$REV/out/$REV/full-media/Odin.app"
-mkdir -p "out/$RUNNER"
-OUT=$(mktemp -d "$PWD/out/$RUNNER/series.XXXXXX")
+codesign --verify --deep --strict "$APP"
+OUT=$(mktemp -d "$PWD/out/$REV/series.XXXXXX")
 printf '%s\n' "$OUT"
 python3.12 -m bench probe >"$OUT/probe.txt" 2>&1 || { cat "$OUT/probe.txt"; exit 2; }
 python3.12 -m checks.chrome_visibility --balanced --out "$OUT/visibility"
 python3.12 -m bench smoke --browser chrome --tabs 8 --out "$OUT/chrome-8"
 python3.12 -m bench smoke --browser chrome --tabs 24 --out "$OUT/chrome-24"
-for config in minimal-off minimal-on full-on; do
+for config in minimal-off minimal-on full-off full-on; do
   python3.12 -m bench smoke --browser odin --odin "$ODIN" --revision "$REV" \
     --window "${config%-*}" --policy "${config#*-}" --tabs 24 --out "$OUT/$config-24"
 done

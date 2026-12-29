@@ -67,6 +67,10 @@ private final class Odin: NSObject, NSApplicationDelegate {
             pipe?.readNext()
             #endif
         } catch {
+            #if PRODUCT && RECOVERY
+            liveSession?.finish()
+            liveSession = nil
+            #endif
             FileHandle.standardError.write(Data("Odin: \(error.localizedDescription)\n".utf8))
             exit(2)
         }
@@ -147,7 +151,12 @@ private final class Odin: NSObject, NSApplicationDelegate {
                     let tasks = try JSONDecoder().decode(Workload.self, from: Data(contentsOf: manifest))
                     managed.allowWorkflow(tasks, origin: origin)
                 }
-                let persistence = LiveSession(state: shell.state, disk: disk, origin: options.fixtureOrigin) {
+                let persistence = LiveSession(
+                    state: shell.state,
+                    disk: disk,
+                    origin: options.fixtureOrigin,
+                    sessionFile: root.appendingPathComponent("recovery", isDirectory: true).appendingPathComponent("odin-74657374.json")
+                ) {
                     key, generation, url in
                     if options.fixtureOrigin != nil && !options.unclassifiedPages {
                         return managed.confirms(key, generation: generation, url: url)
@@ -155,6 +164,7 @@ private final class Odin: NSObject, NSApplicationDelegate {
                     }
                     return engine.restartable(key, generation: generation, url: url)
                 }
+                persistence.onNoticeChange = { [weak shell] in shell?.showNotice() }
                 managed.authorizeRestart = { [weak persistence] command in
                     guard let persistence else { throw LaunchError("No active session") }
                     try persistence.authorize(command)
@@ -163,6 +173,12 @@ private final class Odin: NSObject, NSApplicationDelegate {
                 liveSession = persistence
                 shell.sessionChanged = { [weak persistence] in persistence?.schedule() }
                 shell.beforeClose = { [weak persistence] in persistence?.finish() }
+                shell.confirmCloseSession = { [weak persistence, weak shell] in
+                    guard let persistence, let shell else { return true }
+                    return persistence.prepareClose { error in
+                        shell.chooseCloseOnSaveFailure(error.localizedDescription)
+                    }
+                }
                 shell.refresh(.page)
             }
             #endif

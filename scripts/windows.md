@@ -89,17 +89,16 @@ content in this prototype.
 
 ### Native verification
 
-Choose a new output folder each time. The commands below pin the tested
-`1de9e64` release because docs-only commits change `HEAD`. Replace `$rev` with
-a new build's printed revision when available. The UI check sends Win32
-messages to its own test process. Keep its window available. The window checks
-run input, history, recovery, hidden timers, media and transfer cases with the
-same loopback sites as on the Mac.
+Choose a new output folder each time. Use the release built for the current
+revision. For a previous build, set `$rev` to the revision printed when it
+was built and use the matching source and test scripts. The Win32 UI check
+sends messages to its own test process. Keep its window available. It
+uses the same local pages as the corresponding Mac checks.
 
 ```powershell
 . .\scripts\windows-env.ps1
 Set-OdinWindowsEnvironment
-$rev = '1de9e64342afe30bf3d458af280c4f3886e5d68b'
+$rev = git rev-parse HEAD
 $odin = Join-Path $PWD "out\$rev\minimal-media\odin.exe"
 cargo fmt --manifest-path winhost/Cargo.toml -- --check
 cargo test --manifest-path winhost/Cargo.toml --locked --offline
@@ -113,6 +112,101 @@ cargo clippy --manifest-path winhost/Cargo.toml --locked --offline --all-targets
 See [Windows measurements](../bench/README.md#single-windows-tester) for
 the separate benchmark checks. Neither the native checks nor their startup
 diagnostics yield a RAM comparison.
+
+## Use the Windows workspace
+
+The same executable runs either window. The default is the minimal window.
+Start the workspace explicitly for disposable testing on local fixtures.
+
+```powershell
+$rev = git rev-parse HEAD
+$odin = Join-Path $PWD "out\$rev\minimal-media\odin.exe"
+& $odin --window full --policy off
+```
+
+The folder retains its original name so the benchmark commands keep working.
+The full window starts on a dashboard or restores the regular test profile
+under `%LOCALAPPDATA%\Odin\TestShell\test`. Only one full window may own
+that profile. The executable rejects caller-chosen profile locations outside
+its dedicated test modes. Minimal, benchmark and workflow sessions have
+separate storage. The integration checks redirect the Windows profile root
+into a fresh temporary folder.
+
+Keep private data out of both prototypes. The test profile records saved
+links, URLs, titles, pin and memory choices and recent session information.
+Pausing history in Settings stops new timeline entries. It does not erase
+previous visits, saved links or session recovery information. Settings,
+timeline, workspace arrangement, groups and pane layout last for this
+session. On restart the browser retains safe addresses and can load the
+selected page and Keep running pages. A submitted form, possible edit or
+uncertain request needs review. Odin cannot recover entered text.
+
+| Action | Windows | Mac |
+| --- | --- | --- |
+| Edit the address | Ctrl+L | Command+L |
+| New tab or close the whole tab | Ctrl+T or Ctrl+W | Command+T or Command+W |
+| Next or previous tab | Ctrl+Tab or Ctrl+Shift+Tab | Control+Tab or Control+Shift+Tab |
+| Select by position, 9 for last | Ctrl+1 through Ctrl+9 | Command+1 through Command+9 |
+| Link or unlink panes | Ctrl+Shift+S | Command+Shift+S |
+| Change active pane | Ctrl+Alt+P | Command+Option+P |
+| Group a tab | Ctrl+Shift+G | Command+Shift+G |
+| Commands or overview | Ctrl+Shift+P or Ctrl+Shift+O | Command+Shift+P or Command+Shift+O |
+| Bookmark or save for later | Ctrl+D or Ctrl+Shift+D | Command+D or Command+Shift+D by default |
+| Library sidebar | Ctrl+Alt+S | Command+Option+S |
+| History | Ctrl+H | Command+Y |
+| Resources or tab details | Ctrl+Alt+R or Ctrl+Alt+I | Command+Option+R or Command+Option+I |
+| Settings | Ctrl+, | Command+, |
+
+Use the Workspace button to switch projects and the More menu to pin,
+move, fold or rename groups and tabs. Right-click a tab for its actions.
+Drag tabs to reorder them. Number shortcuts count shared pins from other
+workspaces first. A folded group counts as one position and expands when
+selected. The overview filters across workspaces. In a linked pair,
+drag the divider or use Ctrl+Alt+Left or Ctrl+Alt+Right.
+Ctrl+Alt+0 resets the ratio. Below 730 logical pixels, select a pane from
+its heading. Close active pane keeps its peer open. Closing the whole tab
+checks both pages for edits.
+
+The address field and Commands ask for a provider before the first web
+search. Typing in Commands searches local tabs, bookmarks, saved links
+and history. Select a web search to send it to a provider. Overview and
+library filters stay local.
+
+Saving an ordinary page keeps the original tab available. A failed or unverified reopen keeps its
+saved link. Only controlled fixtures supply the content verification needed
+to consume a temporary record. Both shells save the replacement session
+and verify that it contains the reopened tab before removing its link. If
+the save fails, the link stays in the library. While changes are pending,
+Odin retries the write. A failed save on quit lets you keep the window
+open, retry the save or explicitly close without saving. Keep loaded and
+Keep running are independent of pinning. Resources shows state and
+protection choices. It has no per-tab RAM or CPU readings.
+
+### Check the full window
+
+The Windows control checks exercise the app's own windows and synthetic
+data. They cover a locked startup cache, an unavailable session file,
+focus after restore or prompt cancellation, and session-end messages
+with a menu or removal prompt open. Only the test window receives those
+messages. The tests never start a system logoff. The `restore_activation`
+field distinguishes native window activation from a simulated activation sent
+to a test window that Windows left inactive. Use only native entries as evidence
+of Windows focus restoration. Use the environment from Native verification
+and a new output folder for each command. Repeat the native window cases above with
+`--window full`.
+
+```powershell
+& $env:PYTHON -m checks.windows_ui --odin $odin --window full
+& $env:PYTHON -m checks.native_workflow --odin $odin --revision $rev --out "out\$rev\workflow"
+& $env:PYTHON -m checks.native_workflow --odin $odin --revision $rev --disconnect --out "out\$rev\workflow-drop"
+& $env:PYTHON -m checks.native_ordinary --odin $odin --revision $rev --out "out\$rev\ordinary"
+```
+
+AppKit retains its simulation, separate profile demos, expanded address
+editors and additional appearance and shortcut settings. Windows uses
+native controls and menus, has a smaller settings panel and can display
+both addresses as pane labels. Test screen readers and OS-level focus on
+each platform before drawing accessibility conclusions.
 
 ## Preflight and engine-only build commands
 

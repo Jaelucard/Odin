@@ -127,12 +127,83 @@ impl Safety {
     }
 }
 
+pub const PROVIDERS: [&str; 3] = ["DuckDuckGo", "Google", "Brave Search"];
+
+pub fn address(text: &str) -> Result<Option<String>, String> {
+    let text = text.trim();
+    let invalid = "Enter an HTTP or HTTPS address without credentials, or enter a search.";
+    if text.is_empty()
+        || text.contains('\\')
+        || text.chars().any(char::is_control)
+        || text.starts_with(['.', '~', '/'])
+    {
+        return Err(invalid.into());
+    }
+    let absolute = text.split_once("://").filter(|(scheme, _)| {
+        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+    });
+    let remainder = absolute.map_or(text, |(_, rest)| rest);
+    let authority = remainder.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.split(':').next().unwrap_or("");
+    let local = host.eq_ignore_ascii_case("localhost")
+        || host == "127.0.0.1"
+        || authority.starts_with("[::1]");
+    if absolute.is_none()
+        && (authority.chars().any(char::is_whitespace)
+            || !(local || host.contains('.') || authority.starts_with('[')))
+    {
+        return search(text, None);
+    }
+    if host.is_empty()
+        || host.starts_with('.')
+        || host.contains("..")
+        || authority.contains('@')
+        || authority.chars().any(char::is_whitespace)
+    {
+        return Err(invalid.into());
+    }
+    if absolute.is_some() {
+        return Ok(Some(text.to_owned()));
+    }
+    let scheme = if local { "http" } else { "https" };
+    Ok(Some(format!("{scheme}://{text}")))
+}
+
+pub fn search(text: &str, provider: Option<&str>) -> Result<Option<String>, String> {
+    let text = text.trim();
+    let word = text.split_whitespace().next().unwrap_or("");
+    if text.is_empty()
+        || text.chars().any(char::is_control)
+        || text.contains(['@', '\\', ':'])
+        || text.starts_with(['~', '/', '.'])
+        || (!text.chars().any(char::is_whitespace) && word.contains(['/', '.']))
+    {
+        return Err("Use an HTTP or HTTPS address without credentials, or enter a search.".into());
+    }
+    let Some(provider) = provider else {
+        return Ok(None);
+    };
+    let endpoint = match provider {
+        "DuckDuckGo" => "https://duckduckgo.com/",
+        "Google" => "https://www.google.com/search",
+        "Brave Search" => "https://search.brave.com/search",
+        _ => return Err("Unknown search provider".into()),
+    };
+    let query = percent_encoding::utf8_percent_encode(text, percent_encoding::NON_ALPHANUMERIC);
+    Ok(Some(format!("{endpoint}?q={query}")))
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
     Workspace {
         state: Workspace,
         action: Action,
+    },
+    Transfer {
+        source: Workspace,
+        destination: Workspace,
+        id: String,
     },
     Layout {
         width: f64,
@@ -144,6 +215,13 @@ enum Request {
         active: String,
         peer: Option<String>,
     },
+    Address {
+        text: String,
+    },
+    Search {
+        text: String,
+        provider: Option<String>,
+    },
     Safety(Safety),
 }
 
@@ -154,6 +232,14 @@ pub fn request(bytes: &[u8]) -> Result<Value, String> {
             state.apply(action)?;
             serde_json::to_value(state)
         }
+        Request::Transfer {
+            source,
+            destination,
+            id,
+        } => {
+            let (source, destination) = source.transfer(&destination, &id)?;
+            Ok(json!({"source":source,"destination":destination}))
+        }
         Request::Layout {
             width,
             split,
@@ -161,6 +247,8 @@ pub fn request(bytes: &[u8]) -> Result<Value, String> {
             show_library,
         } => serde_json::to_value(Layout::new(width, split, ratio, show_library)),
         Request::Title { active, peer } => Ok(json!({ "title": title(&active, peer.as_deref()) })),
+        Request::Address { text } => Ok(json!({"url":address(&text)?})),
+        Request::Search { text, provider } => Ok(json!({"url":search(&text,provider.as_deref())?})),
         Request::Safety(input) => serde_json::to_value(input.decide()),
     }
     .map_err(|e| e.to_string())

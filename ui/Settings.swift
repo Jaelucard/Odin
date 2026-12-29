@@ -73,6 +73,7 @@ extension ProductWindowController {
             }
             toggle("Use a second line for long addresses", \.wrapAddress)
             toggle("Show both addresses in split view", \.separateAddresses)
+            toggle("Use host names for tab titles", \.compactTitles)
             option("Minimum tab width", value: "\(Int(prefs.minimumTabWidth)) pt") { [weak self] in
                 guard let self = self else { return }
                 self.prefs.minimumTabWidth = self.prefs.minimumTabWidth >= 160 ? 120 : self.prefs.minimumTabWidth + 20
@@ -150,6 +151,14 @@ extension ProductWindowController {
                 }
             }
         case "Privacy":
+            if !state.isPrivate && !state.benchmark {
+                option("Remember history this session", value: state.rememberHistory ? "On" : "Off") { [weak self] in
+                    guard let self = self else { return }
+                    self.state.rememberHistory.toggle()
+                    self.refresh()
+                }
+                explanation("Pausing stops new timeline entries for this profile. Open tabs and links you save can still store their addresses.")
+            }
             subheading("Profile boundaries")
             explanation(state.simulated ? "Profiles use separate simulated pages, history and libraries. Private simulation uses a separate engine and a temporary window without history or saved pages." :
                         "Only the test profile is available. Additional profiles and private browsing are disabled until site-data isolation is verified.")

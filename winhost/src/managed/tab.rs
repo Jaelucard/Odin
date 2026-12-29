@@ -1,6 +1,7 @@
 use super::Event;
 use crate::engine_ffi::{Message, Page, Signal};
-use crate::recovery_ffi::{Command, Key, Store};
+use crate::recovery_ffi::{Command, Keep, Key, Store};
+use odin_shell::Safety;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -11,7 +12,7 @@ const VERIFY: &str = "JSON.stringify(window.odin ? window.odin.read() : null)";
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(10);
 const NAVIGATION_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(super) struct Fixture {
     id: String,
     kind: String,
@@ -54,9 +55,32 @@ impl Fixture {
     }
 
     fn eligible(&self) -> bool {
+        self.safe_get() && matches!(self.role.as_str(), "standby" | "dormant")
+    }
+
+    pub fn safe_get(&self) -> bool {
         self.reload_safe
             && self.protection.is_empty()
-            && matches!(self.role.as_str(), "standby" | "dormant")
+            && matches!(self.role.as_str(), "active" | "standby" | "dormant")
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Restore {
+    Live,
+    Released,
+    Session,
+    SessionRelease,
+    AddressOnly,
+}
+
+impl Restore {
+    pub fn repeatable(self) -> bool {
+        matches!(self, Self::Released | Self::Session | Self::SessionRelease)
+    }
+
+    pub fn release(self) -> bool {
+        matches!(self, Self::Released | Self::SessionRelease)
     }
 }
 
@@ -100,14 +124,20 @@ pub(super) struct Tab {
     pub last_interaction: u64,
     pub fixture: Option<Fixture>,
     pub confirmed: bool,
-    pub saved: bool,
+    pub restore: Restore,
+    pub keep: Keep,
+    pub split: bool,
     pub page: Option<Page>,
+    retry_url: Option<String>,
+    restored_title: Option<String>,
     next_request: u64,
     scripts: BTreeMap<u64, (u64, Instant)>,
 }
 
 impl Tab {
     pub fn new(id: &str, url: &str, fixture: Option<Fixture>, page: Page) -> Self {
+        let retry_url = (fixture.as_ref().is_none_or(Fixture::safe_get) && url != "about:blank")
+            .then(|| url.to_owned());
         Self {
             id: id.into(),
             generation: 1,
@@ -118,8 +148,43 @@ impl Tab {
             last_interaction: 0,
             fixture,
             confirmed: false,
-            saved: false,
+            restore: Restore::Live,
+            keep: Keep::Automatic,
+            split: false,
             page: Some(page),
+            retry_url,
+            restored_title: None,
+            next_request: 0,
+            scripts: BTreeMap::new(),
+        }
+    }
+
+    pub fn saved(
+        record: crate::recovery_ffi::Record,
+        fixture: Option<Fixture>,
+        keep: Keep,
+        restore: Restore,
+    ) -> Self {
+        Self {
+            id: record.key.tab,
+            generation: record.generation,
+            url: record.url,
+            title: record.title,
+            phase: if restore == Restore::AddressOnly {
+                Phase::Failed("Odin kept the address. The previous request and any form text cannot be restored.".into())
+            } else {
+                Phase::Unloaded
+            },
+            visible: false,
+            last_interaction: 0,
+            fixture,
+            confirmed: false,
+            restore,
+            keep,
+            split: false,
+            page: None,
+            retry_url: None,
+            restored_title: None,
             next_request: 0,
             scripts: BTreeMap::new(),
         }
@@ -134,6 +199,7 @@ impl Tab {
     pub fn begin(&mut self, op: &'static str) {
         self.phase = Phase::start(op);
         self.confirmed = false;
+        self.restored_title = None;
     }
 
     pub fn page_mut(&mut self) -> Result<&mut Page, String> {
@@ -155,11 +221,45 @@ impl Tab {
                 .is_some_and(|f| f.intended == self.url)
     }
 
+    pub fn set_retry_url(&mut self, url: Option<String>) {
+        self.retry_url = url;
+    }
+
+    pub fn can_retry_ordinary(&self) -> bool {
+        self.restore == Restore::Live
+            && matches!(self.phase, Phase::Failed(_))
+            && !self.page.as_ref().is_some_and(Page::edited)
+            && self.fixture.as_ref().is_none_or(Fixture::safe_get)
+            && self
+                .retry_url
+                .as_deref()
+                .is_some_and(|url| url == self.url && url != "about:blank")
+    }
+
+    pub fn safety(&self, classified: bool) -> Safety {
+        let fixture_get = self.verified() && self.fixture.as_ref().is_some_and(Fixture::safe_get);
+        let observed_get = self.page.as_ref().is_some_and(|p| p.restartable(&self.url));
+        Safety {
+            ready: self.ready(),
+            protected: self.restore == Restore::AddressOnly
+                || self.page.as_ref().is_some_and(Page::edited)
+                || self.fixture.as_ref().is_some_and(|f| !f.safe_get()),
+            pending_get: self.restore.repeatable(),
+            confirmed_get: observed_get && (!classified || fixture_get),
+            automatic: self.keep == Keep::Automatic,
+            split: self.split,
+            link_only: !fixture_get || !observed_get,
+            ..Safety::default()
+        }
+    }
+
     pub fn release_candidate(&self) -> Option<Value> {
         let fixture = self.fixture.as_ref()?;
         let page = self.page.as_ref()?;
         if self.visible
-            || self.saved
+            || self.restore != Restore::Live
+            || self.keep != Keep::Automatic
+            || self.split
             || !self.scripts.is_empty()
             || !self.verified()
             || !fixture.eligible()
@@ -173,7 +273,7 @@ impl Tab {
             "key":Key::test(&self.id), "generation":self.generation, "url":self.url,
             "title":self.title, "visible":self.visible, "activity":fixture.role,
             "protection":fixture.protection,"load":self.phase.label(),"navigation":"get",
-            "lastInteractionMs":self.last_interaction
+            "lastInteractionMs":self.last_interaction, "keep":self.keep
         }))
     }
 
@@ -213,34 +313,56 @@ impl Tab {
         store: &Store,
         events: &mut Vec<Event>,
     ) -> Result<(), String> {
-        let op = match self.phase {
-            Phase::Pending { op, .. } => op,
-            Phase::Ready if result.is_err() => "navigate",
+        let (op, from_ready) = match self.phase {
+            Phase::Pending { op, .. } => (op, false),
+            Phase::Ready if result.is_err() => ("navigate", true),
             _ => return Ok(()),
         };
-        let result = if self.saved {
+        let result = if self.restore.repeatable() {
             result.and_then(|()| {
-                if !self.confirmed {
+                if (self.fixture.is_some() && !self.confirmed)
+                    || !self.page.as_ref().is_some_and(|p| p.restartable(&self.url))
+                {
                     return Err(
                         "Could not verify restored document. Recovery entry retained.".into(),
                     );
                 }
-                store.confirm(
-                    &Command::restore(&self.id, self.generation, &self.url),
-                    &self.url,
-                )?;
-                self.saved = false;
+                if self.restore.release() {
+                    if !self.confirmed {
+                        return Err("No independent confirmation for the saved page".into());
+                    }
+                    store.confirm(
+                        &Command::restore(&self.id, self.generation, &self.url),
+                        &self.url,
+                    )?;
+                }
+                if let Some(title) = self.restored_title.take().filter(|value| !value.is_empty()) {
+                    self.title = title;
+                }
+                self.restore = Restore::Live;
                 Ok(())
             })
         } else {
             result
         };
         self.phase = match &result {
-            Ok(()) => Phase::Ready,
+            Ok(()) => {
+                if !self.page.as_ref().is_some_and(|p| p.restartable(&self.url))
+                    || self.fixture.as_ref().is_some_and(|f| !f.safe_get())
+                {
+                    self.retry_url = None;
+                } else {
+                    self.retry_url = (self.url != "about:blank").then(|| self.url.clone());
+                }
+                Phase::Ready
+            }
             Err(error) => {
                 self.confirmed = false;
+                if from_ready {
+                    self.retry_url = None;
+                }
                 self.cancel_scripts(events);
-                if self.saved {
+                if self.restore.release() {
                     store.cancel(&self.id)?;
                 }
                 Phase::Failed(error.clone())
@@ -291,17 +413,29 @@ impl Tab {
                 if let Some(url) = &message.url {
                     if url != &self.url {
                         self.confirmed = false;
+                        if self.retry_url.as_deref() != Some(url.as_str()) {
+                            self.retry_url = None;
+                        }
                     }
-                    if !self.saved {
+                    if self.restore == Restore::Live {
                         self.url.clone_from(url);
                     }
                 }
-                if !self.saved
-                    || (matches!(message.signal, Signal::Loaded)
-                        && message.url.as_deref() == Some(&self.url))
+                if self.restore.repeatable()
+                    && matches!(message.signal, Signal::Loaded)
+                    && message.url.as_deref() != Some(&self.url)
                 {
-                    if let Some(title) = message.title {
+                    return self.finish(
+                        Err("Restored page redirected. Keep the recovery record.".into()),
+                        store,
+                        events,
+                    );
+                }
+                if let Some(title) = message.title {
+                    if self.restore == Restore::Live {
                         self.title = title;
+                    } else if message.url.as_ref() == Some(&self.url) {
+                        self.restored_title = Some(title);
                     }
                 }
                 if matches!(message.signal, Signal::Updated) {
@@ -436,6 +570,45 @@ mod tests {
             let mut changed = task();
             changed[key] = blocked;
             assert!(!Fixture::new(&changed, PAGE).unwrap().eligible(), "{key}");
+        }
+    }
+
+    #[test]
+    fn ordinary_retry_requires_live_failed_safe_get_matching_url() {
+        let safe = Fixture::new(&task(), PAGE).unwrap();
+        let mut protected_task = task();
+        protected_task["reload_safe"] = json!(false);
+        let protected = Fixture::new(&protected_task, PAGE).unwrap();
+        let record = || crate::recovery_ffi::Record {
+            key: Key::test("t19"),
+            generation: 2,
+            url: PAGE.into(),
+            title: "Saved".into(),
+        };
+
+        let mut tab = Tab::saved(record(), Some(safe.clone()), Keep::Automatic, Restore::Live);
+        tab.phase = Phase::Failed("HTTP 503".into());
+        assert!(!tab.can_retry_ordinary());
+
+        tab.set_retry_url(Some(PAGE.into()));
+        assert!(tab.can_retry_ordinary());
+
+        tab.url = "http://127.0.0.1:8080/page/other".into();
+        assert!(!tab.can_retry_ordinary());
+
+        tab.url = PAGE.into();
+        tab.phase = Phase::Ready;
+        assert!(!tab.can_retry_ordinary());
+
+        tab.phase = Phase::Failed("HTTP 503".into());
+        tab.fixture = Some(protected);
+        assert!(!tab.can_retry_ordinary());
+
+        for restore in [Restore::AddressOnly, Restore::Session, Restore::Released] {
+            let mut saved = Tab::saved(record(), Some(safe.clone()), Keep::Automatic, restore);
+            saved.phase = Phase::Failed("HTTP 503".into());
+            saved.set_retry_url(Some(PAGE.into()));
+            assert!(!saved.can_retry_ordinary());
         }
     }
 }

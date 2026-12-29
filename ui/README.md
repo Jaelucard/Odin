@@ -1,6 +1,31 @@
 # Odin product window
 
-The integration target is macOS 14 or later in Swift 5 language mode. Compile `ui/*.swift` with the lead's launcher, `shared/Browser.swift` and the chosen engine. This folder supplies no app entry point, package configuration, engine dependency or network service.
+This directory contains the AppKit view for macOS 14 or later in Swift 5 language mode. The [Windows view](../winhost/src/product/mod.rs) uses Win32. Compile `ui/*.swift` with the lead's launcher, `shared/Browser.swift` and the chosen engine. This folder supplies no app entry point, package configuration, engine dependency or network service.
+
+## Common shell behavior
+
+The [Rust shell](../shell/src/lib.rs) handles workspace changes, group
+moves, tab transfers, split geometry and titles, address classification,
+provider selection rules and decisions about safe recovery. The AppKit
+adapter in [SharedShell.swift](SharedShell.swift) sends a snapshot and
+action through `odin_shell_call` in the existing Rust bridge. It reuses
+the original page objects when projecting the result. Windows uses the
+same crate directly. The views keep their own window controls, keyboard
+handling, drawing, storage locations and Servo surfaces.
+
+Keep shared behavior in the crate and exercise it through
+[shell contracts](../shell/tests/contract.rs), [Swift models](tests/main.swift)
+and [Windows controls](../checks/windows_ui.py). Run
+[the same live workflow](../checks/native_workflow.py) and
+[unclassified page checks](../checks/native_ordinary.py) on both
+platforms. See the [shortcut guide](../scripts/windows.md#use-the-windows-workspace)
+for native differences.
+
+A session save failure leaves recent changes pending. Both shells retry
+with increasing delays up to eight seconds. Closing the regular window
+during a failure offers a retry, a return to the open window or an
+explicit choice to close without saving. Editing protection is separate
+from this metadata check. Session saves never back up form contents.
 
 ## Integration
 
@@ -8,7 +33,7 @@ The integration target is macOS 14 or later in Swift 5 language mode. Compile `u
 - `ProductWindowController(engine: SimulatedBrowserEngine())` opts into synthetic pages, demo projects, a simulation badge and test controls. The private simulation runs a separate engine and window with its own ephemeral identity. No additional live profile or private browsing is enabled.
 - `--bench` starts with zero pages and no library, history, samples or shell persistence. The runner calls `benchOpen(key:url:)` for each distinct test key and `benchSelect(key:)` to return. A same-generation unsolicited successful unload preserves the URL. Selecting it sends restore with the next generation, followed by select.
 - Assign `confirmArchive` on the main actor to a synchronous throwing callback taking the source key, generation and URL. The shell commits a versioned link and checks the readback first. Only a positive confirmation for the still-current, unprotected source permits closing it. Nil, rejection, failed write, split or a concurrent state change keeps the original open. The shell never sends a live unload.
-- Assign `confirmReopen` to verify the intended live document for the target key, generation and URL. Exact successful navigation, owning profile, entry ID and positive content verification are all required to remove a temporary entry. Failed, ambiguous, stale, unexpected and unchecked results keep the record. An existing duplicate keeps its record too. A live duplicate offers a separate copy.
+- Assign `confirmReopen` to verify the intended live document for the target key, generation and URL. A live session must also supply `confirmReopenSession`. Before consuming a temporary entry, both shells commit and verify the replacement session record for the same page key, generation and URL. A failed write leaves the saved link intact. Failed, ambiguous, stale, unexpected and unchecked results keep the record. An existing duplicate keeps its record too. A live duplicate offers a separate copy.
 - `onKeepChange` receives the key, generation and one of `automatic`, `keep_loaded`, `keep_running`. The local indicator changes only on confirmation. Pinning is independent.
 - The regular prototype stores link records in `Application Support/Odin/TestShell/test/library-v1.json`. The initializer accepting `libraryStore:` allows a test-specific implementation. Each simulation uses its own temporary directory. Private and benchmark modes do not instantiate the persistent library. Link records may include visited URLs, titles and navigation hints. Use synthetic data only.
 

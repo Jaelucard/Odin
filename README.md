@@ -4,8 +4,9 @@
 
 Odin is a local browser prototype for Apple Silicon and x64 Windows 11.
 Both native windows use Servo 0.9.0 and Rust for tab release and recovery.
-AppKit provides the Mac workspace and minimal window. Win32 provides the
-Windows minimal window.
+AppKit on Mac and Win32 on Windows both provide a workspace and a
+minimal window. The [shared Rust shell](ui/README.md#common-shell-behavior)
+keeps tabs, groups, navigation choices and recovery rules aligned.
 
 **Use disposable test data.** The prototype runs web content in the app
 process. Use the local fixtures and public pages without signing in. Leave
@@ -13,47 +14,49 @@ personal accounts, important drafts and private browsing to a production browser
 
 ## Open on Windows
 
-On Jae, run the media build from the project root in x64 PowerShell.
-The default starts a disposable minimal session with automatic unloading off.
-The command below pins the tested `1de9e64` release. Replace `$rev` with a new
-build's printed revision when available. Each ordinary minimal launch uses a
-fresh disposable profile and empty GStreamer registry, so plugin discovery adds
-scanner startup cost on every launch.
+The workspace is opt-in while controlled RAM testing remains open. From
+the project root, use the committed x64 media build for the current
+revision. Build once if its output directory is missing.
 
 ```powershell
-$rev = '1de9e64342afe30bf3d458af280c4f3886e5d68b'
+$rev = git rev-parse HEAD
 $odin = Join-Path $PWD "out\$rev\minimal-media\odin.exe"
-& $odin --window minimal --policy off
+if (!(Test-Path -LiteralPath $odin)) {
+    powershell.exe -NoProfile -File .\scripts\build-windows.ps1
+}
+& $odin --window full --policy off
 ```
 
-Use Ctrl+L for the address, Ctrl+T and Ctrl+W for tabs, Ctrl+Tab to
-switch between them, Alt+Left and Alt+Right for history, and Ctrl+R to
-reload. A local fixture is available with
-`uv run --no-project --python 3.12 python -m workload.server`.
-Append `/page/t01` to the printed address. See the [Windows build and
-test guide](scripts/windows.md#build-and-launch-the-native-browser)
-for the SDK, build, profile and verification details.
+Use `--window minimal` for the disposable comparison window. The full
+window keeps a test profile across launches. Neither window is suitable
+for personal accounts or sensitive data. See the [workspace shortcuts and
+profile details](scripts/windows.md#use-the-windows-workspace) and
+[Windows build guide](scripts/windows.md#build-and-launch-the-native-browser).
 
-## Open the tested build
+For a local page, run `uv run --no-project --python 3.12 python -m workload.server`
+in a second terminal and append `/page/t01` to the printed address.
 
-This section and the restart notes below apply to the tested Apple Silicon Mac
-build (for Windows, see [Open on Windows](#open-on-windows)). On the MacBook
-Pro, use the retained ad hoc signed bundle from `66b4445`.
+## Open on Mac
+
+On the Apple Silicon Mac, start in the root of a verified snapshot or
+a local checkout with a full media build. Keep the matching media SDK
+installed at its build path. For Windows, use [Open on Windows](#open-on-windows).
+
 The command opens the live workspace with automatic unloading off. The first
 launch starts on the dashboard. Later launches can restore eligible tabs.
 
 ```sh
-REV=66b44458cbb5723b1b4d075e1521e749c4b9f126
-cd "/Users/eaj/.t3/projects/odin/native-test/snapshots/$REV"
+if [ -f REVISION ]; then REV=$(cat REVISION); else REV=$(git rev-parse HEAD); fi
 ODIN="$PWD/out/$REV/full-media/Odin.app/Contents/MacOS/Odin"
 "$ODIN" --policy off
 ```
 
-Keep the local media SDK at its original path. The app links to that specific
-GStreamer installation. The [build record](evidence/mac/66b4445/build08.txt)
-includes the executable, library and icon hashes. The [source manifest](evidence/jae/cc43dd7/snapshot-66b4445.txt)
-lists the 88 verified files from the local Git revision. The bundle targets macOS 14
-or later. Native tests ran on macOS 27.2.1, M2 Pro, 16 GiB.
+The app targets macOS 14 or later. On the M2 Pro test Mac, the shared
+shell at `af93164` passed the full, minimal and simulation builds, native
+window tests, the workspace workflow and ordinary-page recovery. The
+[earlier Mac build record](evidence/mac/66b4445/build08.txt) and
+[source manifest](evidence/jae/cc43dd7/snapshot-66b4445.txt) identify
+the `66b4445` release used for the historical functional checks and images.
 
 For a local trial, run `python3.12 -m workload.server` in another terminal in
 the same snapshot. Append `/page/t01` and `/page/t04` to the printed loopback
@@ -91,7 +94,7 @@ URLs may include query strings. There is no draft backup.
 - Ordinary web pages keep their source tab when saved to Visit Later. Reopening
   an unverified link keeps its entry. The isolated fixture workflow exercises
   closing a verified source and consuming its temporary entry after exact
-  content confirmation. Only verified disposable workload pages can be
+  content confirmation and a verified session save. Only verified workload pages can be
   automatically released under pressure, even with `--policy on`.
 - `--minimal` opens the comparison window. `--simulate` opens a labelled
   interface demo with synthetic pages and profiles. Extra profiles and private
@@ -187,15 +190,15 @@ only loopback fixtures and save new logs under `out/servo-linux`.
 ## Evidence and limits
 
 The Mac completed [357 functional observations in six runs](evidence/jae/3cd58b1/replay-signed-66b4445.txt)
-with no observed protected-state loss. On Windows, the minimal `1de9e64` build
-passed [297 functional observations](evidence/jae/1de9e64/functional.jsonl),
-13 native window checks and 11 direct engine checks with no observed
-protected-state loss. [Preflight](evidence/jae/1de9e64/probe.json) deferred
-timed collection under memory pressure, and full-window suites remain
-unavailable on this minimal Windows build. The [compatibility matrix](workload/COMPATIBILITY.md)
+with no observed protected-state loss. Windows release `1de9e64` completed
+[297 functional observations](evidence/jae/1de9e64/functional.jsonl) in
+Chrome and the minimal window. Its [preflight](evidence/jae/1de9e64/probe.json)
+deferred timing under memory pressure. This release predates the Windows
+workspace. The [compatibility matrix](workload/COMPATIBILITY.md)
 records seven of eight successful public checks. MDN produced one script
-exception. The [measurement report](bench/REPORT.md) gives the next steps
-for the blocked comparison. No RAM saving or return-time target is established.
+exception. In a separate [24-tab Mac comparison](bench/REPORT.md#mac-result-for-af93164),
+`af93164` met the standby return target and missed the RAM target.
+The Windows comparison still needs a quiet desktop with normal memory pressure.
 The [integration ledger](STATUS.md) links the raw evidence and reviews.
 The [interface notes](ui/README.md) distinguish AppKit checks from VoiceOver
 and list incomplete controls. No installer, distribution signing or publishing

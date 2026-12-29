@@ -67,9 +67,8 @@ extension ProductWindowController {
         case ",": perform(.settings)
         case "f": perform(.find)
         case "1"..."9":
-            guard let number = Int(key), !state.workspace.tabs.isEmpty else { return false }
-            let index = number == 9 ? state.workspace.tabs.count - 1 : number - 1
-            if state.workspace.tabs.indices.contains(index) { select(state.workspace.tabs[index].active.key) }
+            guard let number = Int(key) else { return false }
+            if state.selectStripPosition(number) { refresh(.page) }
         default: return false
         }
         return true

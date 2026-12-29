@@ -3,15 +3,7 @@ import Foundation
 enum ProductProvider: String, CaseIterable {
     case duckDuckGo = "DuckDuckGo", google = "Google", brave = "Brave Search"
     func search(_ text: String) -> String {
-        var parts = URLComponents()
-        parts.scheme = "https"
-        switch self {
-        case .duckDuckGo: parts.host = "duckduckgo.com"; parts.path = "/"
-        case .google: parts.host = "www.google.com"; parts.path = "/search"
-        case .brave: parts.host = "search.brave.com"; parts.path = "/search"
-        }
-        parts.queryItems = [URLQueryItem(name: "q", value: text)]
-        return (parts.string ?? "").replacingOccurrences(of: "+", with: "%2B")
+        SharedShell.search(text, using: rawValue)?.url ?? ""
     }
 }
 
@@ -33,18 +25,12 @@ enum ProductAddress: Equatable {
     static func parse(_ raw: String) -> ProductAddress {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.rangeOfCharacter(from: .controlCharacters) == nil else { return .invalid }
-        if let address = web(text) { return .url(address) }
-        let authority = String(text.prefix { !"/?#".contains($0) })
-        let first = authority.split(separator: ":", omittingEmptySubsequences: false).first.map(String.init) ?? ""
-        let hostLike = first == "localhost" || first.contains(".") || authority.hasPrefix("[")
-        if hostLike && !authority.contains(" ") && !authority.contains("@") {
-            let scheme = (first == "localhost" || first == "127.0.0.1" || authority.hasPrefix("[::1]")) ? "http" : "https"
-            if let result = web("\(scheme)://\(text)") { return .url(result) }
-            return .invalid
-        }
         // Never turn a disallowed URL, a file path or credentials into a provider query.
-        if authority.contains(":") || authority.contains("@") || text.contains("://") ||
-            text.hasPrefix("/") || text.hasPrefix("\\") || text.hasPrefix("~") { return .invalid }
+        guard let destination = SharedShell.address(text) else { return .invalid }
+        if let address = destination.url {
+            guard let url = web(address) else { return .invalid }
+            return .url(url)
+        }
         return .query(text)
     }
 }
@@ -230,7 +216,7 @@ extension ProductSession {
                 notice = nil
             default: break
             }
-            if !isPrivate && !benchmark {
+            if rememberHistory {
                 page.history.append(actual)
                 if page.history.count > 32 { page.history.removeFirst() }
                 visits.insert(ProductVisit(key: page.key, title: page.title, url: actual, time: page.lastVisit), at: 0)
