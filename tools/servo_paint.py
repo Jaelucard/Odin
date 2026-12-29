@@ -73,6 +73,25 @@ RENDERER = [
 ]
 
 PAINTER = [
+    ("    pub(crate) webview_renderers: FxHashMap<WebViewId, WebViewRenderer>,",
+     """    pub(crate) webview_renderers: FxHashMap<WebViewId, WebViewRenderer>,
+    surface_layout: Vec<(WebViewId, u32, u32)>,
+    surface_rendered: bool,"""),
+    ("            webview_renderers: Default::default(),", """            webview_renderers: Default::default(),
+            surface_layout: Vec::new(),
+            surface_rendered: false,"""),
+    ("    pub(crate) fn perform_updates(&mut self) {",
+     "    pub(crate) fn perform_updates(&mut self) {\n        self.surface_rendered = false;"),
+    ("    fn send_root_pipeline_display_list(&mut self) {",
+     "    fn send_root_pipeline_display_list(&mut self) {\n        self.surface_rendered = false;"),
+    ("    pub(crate) fn render(&mut self, time_profiler_channel: &ProfilerChan) {",
+     """    pub(crate) fn render(&mut self, time_profiler_channel: &ProfilerChan) {
+        if self.surface_rendered {
+            let _ = self.rendering_context.make_current();
+            return;
+        }"""),
+    ("        self.needs_repaint.set(RepaintReason::empty());",
+     "        self.surface_rendered = true;\n        self.needs_repaint.set(RepaintReason::empty());"),
     ("""        let viewport_size = self.rendering_context.size2d().to_f32().to_untyped();
         let viewport_rect = LayoutRect::from_origin_and_size(
             LayoutPoint::zero(),
@@ -143,14 +162,28 @@ PAINTER = [
     }
 
     fn layout_viewports(&mut self) {
+        let mut layout: Vec<_> = self.webview_renderers.values()
+            .filter(|view| !view.hidden())
+            .map(|view| {
+                let pane = view.rect.size().round().to_u32();
+                (view.id, pane.width, pane.height)
+            })
+            .collect();
+        layout.sort_unstable_by_key(|entry| entry.0);
+        if layout == self.surface_layout {
+            return;
+        }
+        self.surface_rendered = false;
         self.last_mouse_move_position = None;
         let mut size = PhysicalSize::new(0u32, 0u32);
-        for view in self.webview_renderers.values_mut().filter(|v| !v.hidden()) {
-            view.surface_x = size.width as i32;
-            let pane = view.rect.size().round().to_u32();
-            size.width += pane.width;
-            size.height = size.height.max(pane.height);
+        for &(id, width, height) in &layout {
+            if let Some(view) = self.webview_renderers.get_mut(&id) {
+                view.surface_x = size.width as i32;
+            }
+            size.width += width;
+            size.height = size.height.max(height);
         }
+        self.surface_layout = layout;
 
         let mut transaction = Transaction::new();
         if size.width > 0 && size != self.rendering_context.size() {
