@@ -6,6 +6,7 @@ import re
 from .final_state import validate_final
 from .protocol import (
     HEIGHT, SAMPLE_MS, SAVER, SUITES, TOLERANCE_MS, WIDTH, canonical, integer,
+    WINDOWS_MAX_CLOCK_RESOLUTION_S, WINDOWS_MAX_LOAD, WINDOWS_MIN_AVAILABLE,
     order, require, slot_samples,
 )
 from .trial import actions_for, can_poll, check_deactivation, check_observation, state_errors
@@ -21,10 +22,13 @@ def validate_run(run, w):
     require(re.fullmatch(r"[0-9a-f]{32}", run["run_id"]), "missing series identity")
     require(re.fullmatch(r"[0-9a-f]{40}", run["revision"]), "missing full source revision")
     host = run["host"]
-    require(host["system"] == "Darwin" and host["model"] and host["arch"] and host["os"]
-            and integer(host["ram"], 1) and re.fullmatch(r"[0-9a-f]{64}", host["boot"]),
+    system = host.get("system")
+    require(system in {"Darwin", "Windows"}
+            and all(isinstance(host.get(k), str) and host[k].strip() for k in ("model", "arch", "os"))
+            and integer(host.get("ram"), 1) and re.fullmatch(r"[0-9a-f]{64}", host.get("boot", "")),
             "missing native host identity")
-    require(canonical(run["controls"]) == canonical(w.controls()), "workload or controls changed")
+    require(run["suite"] != "minimal-final" or system == "Windows", "minimal-final requires Windows")
+    require(canonical(run["controls"]) == canonical(w.controls(system)), "workload or controls changed")
     require(len(w.tasks) == SUITES[run["suite"]][0] and not w.version.endswith("-dev"),
             "wrong or unfrozen workload")
     require(canonical(run["order"]) == canonical(list(order(run["suite"]))),
@@ -36,9 +40,31 @@ def validate_run(run, w):
     require(isinstance(components, dict) and components.get("manifest.json") == w.driver.MANIFEST_SHA256
             and all(isinstance(h, str) and re.fullmatch(r"[0-9a-f]{64}", h) for h in components.values()),
             "missing or mismatched Odin bundle components")
-    require("libodin_engine.dylib" in components, "missing libodin_engine.dylib hash")
-    if any(slot["variant"].endswith("-on") for slot in run["order"]):
-        require("libodin_recovery.dylib" in components, "missing libodin_recovery.dylib hash")
+    if system == "Windows":
+        clock = run.get("clock")
+        require(isinstance(clock, dict), "missing Windows monotonic clock evidence")
+        py = clock.get("python")
+        match = isinstance(py, str) and re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", py)
+        require(bool(match) and (int(match.group(1)), int(match.group(2))) >= (3, 13),
+                "Windows timed runs require Python 3.13 or newer")
+        res = clock.get("resolution_s")
+        require(clock.get("implementation") == "QueryPerformanceCounter()"
+                and clock.get("monotonic") is True and clock.get("adjustable") is False
+                and type(res) in (float, int) and math.isfinite(res)
+                and 0 < res <= WINDOWS_MAX_CLOCK_RESOLUTION_S,
+                "invalid Windows monotonic clock resolution")
+        media_keys = {"media:bin", "media:plugins", "media:scanner"}
+        require(all(name == "manifest.json" or name in media_keys
+                    or re.fullmatch(r"[a-z0-9][a-z0-9._+-]*\.dll", name)
+                    for name in components), "non-Windows Odin component")
+        for name in ("odin_engine.dll", "odin_recovery.dll", "media:bin", "media:plugins", "media:scanner"):
+            require(name in components, f"missing {name} hash")
+    else:
+        require(not any(name.lower().endswith(".dll") or name.startswith("media:")
+                        for name in components), "non-Darwin Odin component")
+        require("libodin_engine.dylib" in components, "missing libodin_engine.dylib hash")
+        if any(slot["variant"].endswith("-on") for slot in run["order"]):
+            require("libodin_recovery.dylib" in components, "missing libodin_recovery.dylib hash")
 
 
 def validate_info(info, variant, revision, timed=True):
@@ -57,6 +83,7 @@ def validate_info(info, variant, revision, timed=True):
 
 
 def validate_samples(trial, w):
+    windows = trial["host"]["system"] == "Windows"
     pid = trial["pid"]
     require(integer(pid, 1), "invalid browser PID")
     samples = trial["samples"]
@@ -67,6 +94,13 @@ def validate_samples(trial, w):
                 and number(sample["took_ms"]) and sample["took_ms"] <= TOLERANCE_MS,
                 f"missed sample window {i}")
         require(integer(sample["pressure"]) and sample["pressure"] == 1, "unexpected pressure")
+        if windows:
+            require(integer(sample["memory_load_pct"]) and sample["memory_load_pct"] <= WINDOWS_MAX_LOAD
+                    and integer(sample["available_phys_bytes"], WINDOWS_MIN_AVAILABLE)
+                    and sample["available_phys_bytes"] <= trial["host"]["ram"], "unexpected Windows pressure")
+            require(integer(sample.get("retries"), 0), "invalid Windows retry count")
+        else:
+            require("retries" not in sample, "unexpected Darwin retry count")
         require(integer(sample["bytes"], 1), "invalid total bytes")
         rows = sample["processes"]
         by_pid = {row["pid"]: row for row in rows}
@@ -74,25 +108,31 @@ def validate_samples(trial, w):
         if trial["variant"] == "chrome":
             require(len(rows) > 1, "Chrome helpers missing")
         root = by_pid[pid]
-        require(root["source"] == "root" and root["pgid"] == pid
+        require(root["source"] == "root" and (windows or root["pgid"] == pid)
                 and (not previous or root["start"] == previous[pid]), "browser root changed")
         # Validate the chain of attribution as well as the numeric total.
         anchored = {pid}
         for row in rows:
             p, start = row["pid"], row["start"]
-            require(integer(p, 1) and integer(row["ppid"]) and integer(row["pgid"])
+            valid_memory = ("pgid" not in row and integer(row.get("private_bytes"), 1)
+                            and integer(row.get("shared_commit"), 0)
+                            if windows else integer(row["pgid"]) and "private_bytes" not in row
+                            and "shared_commit" not in row)
+            require(integer(p, 1) and integer(row["ppid"]) and valid_memory
                     and integer(row["bytes"], 1) and integer(start, 1)
                     and start >= root["start"], "invalid process evidence")
             if p == pid:
                 continue
             match row["source"]:
-                case "group":
+                case "job" if windows:
+                    pass
+                case "group" if not windows:
                     require(row["pgid"] == pid, "wrong process group")
-                case "tracked":
+                case "tracked" if not windows:
                     require(previous.get(p) == start, "stale helper identity")
-                case "bundle":
+                case "bundle" if not windows:
                     require(row["name"] != root["name"], "competing browser root")
-                case "child":
+                case "child" if not windows:
                     continue
                 case _:
                     raise ValueError("invalid process attribution")
@@ -187,6 +227,7 @@ def validate_smoke(data, w, variant, revision):
     """A functional file can never certify the timing, ledger or Memory Saver gates."""
     require(data["kind"] == "functional-only" and data["status"] == "functional-success"
             and not data.get("error"), "incomplete or mixed smoke run")
+    require(data.get("system", "Darwin") in {"Darwin", "Windows"}, "unknown functional platform")
     # Check all levels, including pending observations and the final inventory.
     # The frozen page fields contain no timing or sampling keys.
     stack = [data]
@@ -234,6 +275,14 @@ def validate_trial(trial, expected, run, w):
     require(canonical(trial["info"]) == canonical(trial["after"]), "browser settings changed")
     require(trial["power_before"] == trial["power_after"]
             and trial["power_before"]["source"] in {"AC", "battery"}, "power conditions changed")
+    if run["host"]["system"] == "Windows":
+        require(trial.get("clock") == run["clock"], "monotonic clock changed")
+        modes = trial["power_before"]["modes"]
+        uuid_re = r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+        require(isinstance(modes, dict)
+                and isinstance(modes.get("scheme"), str) and re.fullmatch(uuid_re, modes["scheme"])
+                and isinstance(modes.get("overlay"), str) and re.fullmatch(uuid_re, modes["overlay"])
+                and type(modes.get("battery_saver")) is bool, "invalid Windows power scheme")
     require(trial["focus"] == w.tasks[0]["id"], "wrong initial selection")
     check_deactivation(trial["variant"], w.tasks[0], trial["focus_deactivated"],
                        returning=False, optional=app == "chrome")

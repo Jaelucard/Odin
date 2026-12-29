@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from bench.__main__ import main
+from bench.protocol import METRIC, WINDOWS_METRIC
 from bench.trial import Session
 from .controls import (
     Clock, Driver, HOST, ORIGIN, POWER, REVISION, metadata, sample, synthetic_sampling, workload,
@@ -37,7 +38,8 @@ class CommandFlow(unittest.TestCase):
             "workload.server": SimpleNamespace(serve=lambda: nullcontext(ORIGIN))}))
         self.enterContext(patch("bench.__main__.Workload.load", return_value=self.w))
         self.enterContext(patch("bench.__main__.host", return_value=HOST))
-        self.enterContext(patch("bench.__main__.Darwin", return_value=self.native))
+        self.enterContext(patch("bench.platform.system", return_value="Darwin"))
+        self.enterContext(patch("bench.platform.collector", return_value=self.native))
         self.enterContext(patch("bench.__main__.time", SimpleNamespace(
             monotonic=self.clock.monotonic, monotonic_ns=nanos)))
         self.enterContext(patch("bench.__main__.exclusive", nullcontext))
@@ -58,6 +60,7 @@ class CommandFlow(unittest.TestCase):
         self.browser = variant
         driver = self.driver_class(self.clock)
         driver.chrome = variant == "chrome"
+        driver.job = 44
         info = {"width": 1280, "height": 800}
         if variant == "chrome":
             info.update(window="chrome", policy="balanced", build="Chrome/fixture",
@@ -84,6 +87,21 @@ class CommandFlow(unittest.TestCase):
         self.assertEqual(main(self.run_args), 2)
         self.assertEqual(len(self.events), 10)
         self.assertEqual(report, json.loads((self.out / "report.json").read_bytes()))
+
+    def test_plan_selects_metric_without_starting_a_browser(self):
+        for platform, expected in (("Darwin", METRIC), ("Windows", WINDOWS_METRIC)):
+            with redirect_stdout(StringIO()) as stream:
+                self.assertEqual(main(["plan", "--system", platform]), 0)
+            plans = json.loads(stream.getvalue())
+            self.assertEqual("minimal-final" in plans, platform == "Windows")
+            self.assertEqual(plans["baseline"]["controls"]["metric"], expected)
+            self.assertEqual(plans["baseline"]["order"][0]["variant"], "chrome")
+            if platform == "Windows":
+                self.assertEqual(len(plans["minimal-final"]["order"]), 10)
+                self.assertEqual(plans["minimal-final"]["order"][1]["variant"], "minimal-on")
+        self.assertEqual(main(["plan", "--system", "Darwin", "--suite", "minimal-final"]), 2)
+        self.assertEqual(self.events, [])
+        self.native.check.assert_not_called()
 
     def test_policy_suite_requires_recovery_library_before_any_launch(self):
         del self.components["libodin_recovery.dylib"]
@@ -125,9 +143,12 @@ class CommandFlow(unittest.TestCase):
         path = self.out / "smoke.json"
         verify = ["verify-smoke", str(path), "--tabs", "24", "--variant", "minimal-off", "--revision", REVISION]
         self.assertEqual(main(verify), 0, self.stderr.getvalue())
+        self.assertEqual(main([*verify, "--system", "Darwin"]), 0)
+        self.assertEqual(main([*verify, "--system", "Windows"]), 2)
         self.assertEqual(main([*verify[:-1], "c" * 40]), 2)
         data = json.loads(path.read_bytes())
-        for corrupt in (lambda x: x["results"].pop(),
+        for corrupt in (lambda x: x.update(system="Unknown"),
+                        lambda x: x["results"].pop(),
                         lambda x: x["results"][0]["steps"][0]["state"].update(id="wrong"),
                         lambda x: x["results"][24].update(scheduled_ms=0),
                         lambda x: x["results"][24].update(started_ms=0),
@@ -205,3 +226,106 @@ class CommandFlow(unittest.TestCase):
         self.assertEqual(trial["standby"]["timeouts"], 0)
         self.assertEqual(trial["failures"], [
             {"cycle": "final", "id": "t03", "outcome": "timeout", "reason": "late final read"}])
+
+    def test_windows_smoke_tags_and_legacy_darwin_replay_work_without_timed_clock(self):
+        with patch("bench.platform.system", return_value="Windows"), \
+                patch("bench.platform.timed_clock", side_effect=AssertionError("clock used")), \
+                patch("bench.platform.execution_guard", side_effect=AssertionError("guard used")):
+            self.assertEqual(main(["smoke", "--browser", "odin", "--tabs", "24", *self.args]), 0)
+            path = self.out / "smoke.json"
+            data = json.loads(path.read_bytes())
+            self.assertEqual(data["system"], "Windows")
+            verify = ["verify-smoke", str(path), "--tabs", "24", "--variant", "minimal-off",
+                      "--revision", REVISION]
+            with redirect_stdout(StringIO()) as stream:
+                self.assertEqual(main(verify), 0)
+            self.assertEqual(json.loads(stream.getvalue())["system"], "Windows")
+            self.assertEqual(main([*verify, "--system", "Windows"]), 0)
+            self.assertEqual(main([*verify, "--system", "Darwin"]), 2)
+            legacy = dict(data)
+            del legacy["system"]
+            legacy_path = self.out / "legacy.json"
+            legacy_path.write_text(json.dumps(legacy), encoding="utf-8")
+            legacy_verify = ["verify-smoke", str(legacy_path), "--tabs", "24",
+                             "--variant", "minimal-off", "--revision", REVISION]
+            self.assertEqual(main([*legacy_verify, "--system", "Darwin"]), 0)
+            self.assertEqual(main([*legacy_verify, "--system", "Windows"]), 2)
+
+    def test_windows_timed_run_requires_clock_and_scopes_execution_guard(self):
+        win_host = {**HOST, "system": "Windows", "ram": 16 * 1024 * 1024 * 1024}
+        win_power = {
+            "source": "AC",
+            "modes": {
+                "scheme": "381b4222-f694-41f0-9685-ff5bb260df2e",
+                "overlay": "ded574b5-45a0-4f42-8737-46345c09c238",
+                "battery_saver": False,
+            },
+        }
+        win_clock = {
+            "python": "3.13.14",
+            "implementation": "QueryPerformanceCounter()",
+            "monotonic": True,
+            "adjustable": False,
+            "resolution_s": 1e-7,
+        }
+        win_components = {
+            "manifest.json": self.w.driver.MANIFEST_SHA256,
+            "odin_engine.dll": "5" * 64,
+            "odin_recovery.dll": "6" * 64,
+            "media:bin": "7" * 64,
+            "media:plugins": "8" * 64,
+            "media:scanner": "9" * 64,
+        }
+        guard_events = []
+
+        @contextmanager
+        def track_guard():
+            guard_events.append("enter")
+            try:
+                yield
+            finally:
+                guard_events.append("exit")
+
+        def win_sample(_owner):
+            total = 1000 if self.browser == "chrome" else 740
+            return {
+                "pressure": 1, "memory_load_pct": 42,
+                "available_phys_bytes": 4 * 1024 * 1024 * 1024, "retries": 0,
+                "bytes": total,
+                "processes": [
+                    {"pid": 10, "ppid": 1, "name": "fixture", "source": "root", "start": 1,
+                     "bytes": total - 30, "private_bytes": (total - 30) * 2, "shared_commit": 10},
+                    {"pid": 11, "ppid": 10, "name": "helper", "source": "job", "start": 2,
+                     "bytes": 30, "private_bytes": 60, "shared_commit": 5},
+                ],
+            }
+
+        with patch("bench.platform.system", return_value="Windows"), \
+                patch("bench.__main__.host", return_value=win_host), \
+                patch("bench.__main__.odin_components", return_value=win_components), \
+                patch("bench.platform.execution_guard", track_guard):
+            with patch("bench.platform.timed_clock", side_effect=ValueError("require Python 3.13")):
+                self.assertEqual(main(self.run_args), 2)
+                self.assertFalse(self.out.exists())
+                self.assertEqual(self.events, [])
+                self.assertEqual(guard_events, [])
+
+            self.native.check.side_effect = RuntimeError("defer trials, locked")
+            with patch("bench.platform.timed_clock", return_value=win_clock):
+                self.assertEqual(main(self.run_args), 1)
+                self.assertEqual(guard_events, [])
+
+            self.native.check.side_effect = None
+            self.native.check.return_value = win_power
+            self.native.sample.side_effect = win_sample
+            out2 = self.out.parent / "win-series"
+            run_args2 = [*self.run_args[:-1], str(out2)]
+            with patch("bench.platform.timed_clock", return_value=win_clock):
+                self.assertEqual(main(run_args2), 0, self.stderr.getvalue())
+                self.assertEqual(guard_events, ["enter", "exit"] * 10)
+                saved_run = json.loads((out2 / "run.json").read_bytes())
+                self.assertEqual(saved_run["clock"], win_clock)
+                saved_trial = json.loads((out2 / "trial-01.json").read_bytes())
+                self.assertEqual(saved_trial["clock"], win_clock)
+            with patch("bench.platform.timed_clock", side_effect=AssertionError("replay checked live clock")):
+                self.assertEqual(main(["report", str(out2), "--json"]), 0)

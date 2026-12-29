@@ -1,12 +1,14 @@
 from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 
 from bench.__main__ import main
-from bench.drivers import Chrome, Odin, Pipe, arguments
+from bench.drivers import Chrome, Odin, Pipe, WindowsPipe, arguments
 from bench.protocol import strict_json
 from .controls import ORIGIN, REVISION, workload
 
@@ -30,8 +32,8 @@ class BrowserContracts(unittest.TestCase):
         self.assertEqual([row["id"] for row in chrome.inventory(5)], ["t01", "t01", None])
         chrome.call.assert_called_once_with("Target.getTargets", 5)
 
-    def test_windows_cannot_run_native_or_smoke(self):
-        with patch("sys.platform", "win32"), patch("bench.__main__.launch") as launch:
+    def test_unsupported_os_cannot_run_native_or_smoke(self):
+        with patch("sys.platform", "linux"), patch("bench.__main__.launch") as launch:
             for args in (["probe"], ["smoke", "--browser", "chrome", "--out", "test"],
                          ["run", "--suite", "final", "--odin", "Odin", "--revision", REVISION,
                           "--out", "test", "--quiet-confirmed"]):
@@ -146,3 +148,36 @@ class BrowserContracts(unittest.TestCase):
             self.assertTrue(pipe.exchange({"op": "info"}, 10, "seq")["ok"])
             with self.assertRaisesRegex(RuntimeError, "closed"):
                 pipe.exchange({}, 10, "seq")
+
+
+@unittest.skipUnless(sys.platform == "win32", "requires native Windows pipes")
+class WindowsTransport(unittest.TestCase):
+    def exchange(self, script, *, payload="hello", timeout=5):
+        from bench.win32 import win32_spawn
+
+        with tempfile.TemporaryDirectory() as temp:
+            with win32_spawn([sys.executable, "-I", "-c", script], temp) as child:
+                with WindowsPipe(child.reader, child.writer, b"\n") as pipe:
+                    return pipe.exchange({"data": payload}, time.monotonic() + timeout, "seq")
+
+    def test_live_json_and_rejections(self):
+        script = "import sys, json\nrequest = json.loads(sys.stdin.readline())\n"
+        reply = self.exchange(script + "print(json.dumps(request))", payload="x" * 65536)
+        self.assertEqual(reply, {"data": "x" * 65536, "seq": 1})
+        for line, message in (
+            ("print('[]')", "invalid browser response"),
+            ("print('{\"seq\":2}')", "out-of-order"),
+            ("print('{\"seq\":1,\"seq\":1}')", "duplicate"),
+            ("print('x' * 4194305)", "oversized"),
+        ):
+            with self.assertRaisesRegex(ValueError, message):
+                self.exchange(script + line)
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            self.exchange(script + "sys.exit(0)")
+
+    def test_deadlines_bound_blocking_read_and_write(self):
+        for payload in ("small", "x" * 1_000_000):
+            start = time.monotonic()
+            with self.assertRaises(TimeoutError):
+                self.exchange("import time; time.sleep(10)", payload=payload, timeout=0.25)
+            self.assertLess(time.monotonic() - start, 5)

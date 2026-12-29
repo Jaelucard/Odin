@@ -3,10 +3,12 @@
 from contextlib import contextmanager
 import os
 from pathlib import Path
+from queue import Empty, Queue
 import select
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import time
 
 from .protocol import HEIGHT, SAVER, WIDTH, canonical, require, strict_json
@@ -23,13 +25,10 @@ def pause(deadline):
     time.sleep(min(0.01, remaining(deadline)))
 
 
-class Pipe:
+class FramedPipe:
     """Bounded, deadline-aware request/reply transport. No listening debugger socket."""
 
-    def __init__(self, process, separator):
-        self.reader, self.writer = process.stdout.fileno(), process.stdin.fileno()
-        os.set_blocking(self.reader, False)
-        os.set_blocking(self.writer, False)
+    def __init__(self, separator):
         self.buffer = bytearray()
         self.sep = separator
         self.seq = 0
@@ -38,27 +37,107 @@ class Pipe:
         self.seq += 1
         request[key] = self.seq
         data = canonical(request).encode() + self.sep
-        while data:
-            if not select.select([], [self.writer], [], remaining(deadline))[1]:
-                raise TimeoutError("driver write timed out")
-            data = data[os.write(self.writer, data):]
+        self.write(data, deadline)
         while True:
             remaining(deadline)
             while self.sep not in self.buffer:
-                if not select.select([self.reader], [], [], remaining(deadline))[0]:
-                    raise TimeoutError("driver response timed out")
-                chunk = os.read(self.reader, 65536)
+                chunk = self.read(deadline)
                 if not chunk:
                     raise RuntimeError("browser closed its control pipe")
                 self.buffer.extend(chunk)
                 require(len(self.buffer) <= 4_194_304, "oversized driver response")
             line, _, self.buffer = self.buffer.partition(self.sep)
             reply = strict_json(line)
+            require(isinstance(reply, dict), "invalid browser response")
             if key == "id" and "method" in reply and "id" not in reply:
                 continue  # unsolicited CDP event
             require(type(reply.get(key)) is int and reply[key] == self.seq,
                     "out-of-order browser response")
             return reply
+
+
+class PosixPipe(FramedPipe):
+    def __init__(self, process, separator):
+        super().__init__(separator)
+        self.reader, self.writer = process.stdout.fileno(), process.stdin.fileno()
+        os.set_blocking(self.reader, False)
+        os.set_blocking(self.writer, False)
+
+    def write(self, data, deadline):
+        while data:
+            if not select.select([], [self.writer], [], remaining(deadline))[1]:
+                raise TimeoutError("driver write timed out")
+            data = data[os.write(self.writer, data):]
+
+    def read(self, deadline):
+        if not select.select([self.reader], [], [], remaining(deadline))[0]:
+            raise TimeoutError("driver response timed out")
+        return os.read(self.reader, 65536)
+
+
+Pipe = PosixPipe
+
+
+class PipeWorker:
+    def __init__(self, operation):
+        self.pending, self.completed = Queue(), Queue()
+        self.thread = Thread(target=self.run, args=(operation,), daemon=True)
+        self.thread.start()
+        self.stopped = False
+
+    def run(self, operation):
+        while (item := self.pending.get()) is not None:
+            try:
+                result, error = operation(item)
+                if error:
+                    raise OSError(f"Windows pipe error {error}")
+            except Exception as exc:
+                result = exc
+            self.completed.put(result)
+
+    def perform(self, item, deadline):
+        require(not self.stopped, "driver pipe closed")
+        remaining(deadline)
+        self.pending.put(item)
+        try:
+            result = self.completed.get(timeout=remaining(deadline))
+        except (Empty, TimeoutError) as exc:
+            self.stopped = True
+            raise TimeoutError("driver pipe timed out") from exc
+        if isinstance(result, BrokenPipeError):
+            raise RuntimeError("browser closed its control pipe") from result
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    def stop(self):
+        self.stopped = True
+        self.pending.put(None)
+        self.thread.join(0.25)
+
+
+class WindowsPipe(FramedPipe):
+    def __init__(self, read_handle, write_handle, separator):
+        import _winapi
+        super().__init__(separator)
+        self.reader = PipeWorker(lambda size: _winapi.ReadFile(read_handle, size))
+        self.writer = PipeWorker(lambda data: _winapi.WriteFile(write_handle, data))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.reader.stop()
+        self.writer.stop()
+
+    def write(self, data, deadline):
+        while data:
+            count = self.writer.perform(data, deadline)
+            require(count, "browser closed its control pipe")
+            data = data[count:]
+
+    def read(self, deadline):
+        return self.reader.perform(65536, deadline)
 
 
 class Odin:
@@ -280,7 +359,8 @@ def arguments(executable: Path, profile: Path, variant: str, timed: bool):
         # Only the new, empty user-data-dir. Never open or edit Chrome's normal Local State.
         with (profile / "Local State").open("x", encoding="utf-8") as file:
             file.write(canonical({"performance_tuning": {"high_efficiency_mode": SAVER}}))
-    return [sys.executable, "-I", "-c", _CHROME_EXEC, str(executable),
+    prefix = [] if sys.platform == "win32" else [sys.executable, "-I", "-c", _CHROME_EXEC]
+    return [*prefix, str(executable),
             f"--user-data-dir={profile}", "--remote-debugging-pipe", "--no-first-run",
             "--no-default-browser-check", "--disable-sync", "--disable-extensions",
             "--disable-background-networking", "--disable-component-update", "--use-mock-keychain",
@@ -293,23 +373,41 @@ def launch(executable: Path, variant: str, timed: bool):
         profile = Path(temp) / "profile"
         profile.mkdir()
         args = arguments(executable.resolve(), profile, variant, timed)
-        with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
-                              start_new_session=True, env={**os.environ, "TMPDIR": temp}) as process:
-            clean = False
-            try:
-                chrome = variant == "chrome"
-                pipe = Pipe(process, b"\0" if chrome else b"\n")
+        with launch_command(args, variant, timed, temp) as result:
+            yield result
+
+
+@contextmanager
+def launch_command(args, variant, timed, temp, *, quit_timeout=5, exit_timeout=5):
+    chrome = variant == "chrome"
+    separator = b"\0" if chrome else b"\n"
+    if sys.platform == "win32":
+        from .win32 import win32_spawn
+
+        with win32_spawn(args, temp, chrome=chrome) as process:
+            with WindowsPipe(process.reader, process.writer, separator) as pipe:
                 driver = Chrome(pipe, timed) if chrome else Odin(pipe, variant)
+                driver.job = process.job
                 yield process.pid, driver
-                driver.quit(time.monotonic() + 5)
-                require(process.wait(timeout=5) == 0, "browser exited with an error")
-                clean = True
-            finally:
-                # Only the disposable test process we started. No global name/group kill.
-                if not clean and process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait(timeout=5)
+                driver.quit(time.monotonic() + quit_timeout)
+                require(process.wait(exit_timeout) == 0, "browser exited with an error")
+        return
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
+                          start_new_session=True, env={**os.environ, "TMPDIR": str(temp)}) as process:
+        clean = False
+        try:
+            pipe = PosixPipe(process, separator)
+            driver = Chrome(pipe, timed) if chrome else Odin(pipe, variant)
+            yield process.pid, driver
+            driver.quit(time.monotonic() + quit_timeout)
+            require(process.wait(timeout=exit_timeout) == 0, "browser exited with an error")
+            clean = True
+        finally:
+            # Only the disposable test process we started. No global name/group kill.
+            if not clean and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)

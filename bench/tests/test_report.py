@@ -12,6 +12,170 @@ from bench.validate import validate_trial
 from .controls import metadata, series, workload
 
 
+def windows_clock():
+    return {
+        "python": "3.13.14",
+        "implementation": "QueryPerformanceCounter()",
+        "monotonic": True,
+        "adjustable": False,
+        "resolution_s": 1e-7,
+    }
+
+
+def windows_series(w, suite, candidate, *, candidate_commit_factor=2, reference_commit_factor=2):
+    run = metadata(w, suite)
+    run["host"]["system"] = "Windows"
+    run["host"]["ram"] = 16 * 1024 * 1024 * 1024
+    run["controls"] = w.controls("Windows")
+    run["clock"] = windows_clock()
+    run["components"] = {
+        "manifest.json": w.driver.MANIFEST_SHA256,
+        "odin_engine.dll": "5" * 64,
+        "odin_recovery.dll": "6" * 64,
+        "media:bin": "7" * 64,
+        "media:plugins": "8" * 64,
+        "media:scanner": "9" * 64,
+    }
+    trials = series(w, run, [1000] * len(candidate), candidate)
+    for trial in trials:
+        trial["host"] = run["host"].copy()
+        trial["clock"] = run["clock"].copy()
+        factor = reference_commit_factor if trial["variant"] == run["order"][0]["variant"] else candidate_commit_factor
+        for phase in ("power_before", "power_after"):
+            trial[phase]["modes"] = {
+                "scheme": "381b4222-f694-41f0-9685-ff5bb260df2e",
+                "overlay": "ded574b5-45a0-4f42-8737-46345c09c238",
+                "battery_saver": False,
+            }
+        for sample in trial["samples"]:
+            sample.update(memory_load_pct=42, available_phys_bytes=4 * 1024 * 1024 * 1024, retries=0)
+            for row in sample["processes"]:
+                row.pop("pgid")
+                row["private_bytes"] = row["bytes"] * factor
+                row["shared_commit"] = row["bytes"] // 2
+                if row["source"] == "group":
+                    row["source"] = "job"
+    return run, trials
+
+
+class WindowsReports(unittest.TestCase):
+    def test_minimal_is_descriptive_and_final_still_needs_full_window(self):
+        w = workload()
+        for value in (750, 751):
+            run, trials = windows_series(w, "minimal-final", [value] * 5)
+            report = compare(run, w, trials)
+            self.assertEqual(report["status"], "descriptive", report["errors"])
+            self.assertIs(report["minimal_target_met"], value == 750)
+            self.assertEqual(report["summary"]["minimal-on"]["median_private_bytes"], value * 2)
+            self.assertEqual(report["summary"]["minimal-on"]["median_shared_commit_bytes"],
+                             (value - 30) // 2 + 15)
+            self.assertAlmostEqual(report["private_savings_pct"], report["savings_pct"])
+            self.assertEqual(report["platform"], "Windows")
+            md = markdown(report)
+            self.assertIn("private working set", md)
+            self.assertIn("private commit", md)
+            self.assertIn("shared commit", md)
+            self.assertIn("Windows", md)
+            self.assertEqual(report["summary"]["minimal-on"]["standby"]["attempts"], 100)
+        run, trials = windows_series(w, "final", [750] * 5)
+        self.assertEqual(compare(run, w, trials)["status"], "pass")
+        run, trials = windows_series(w, "minimal-final", [500, 748, 750, 750, 750])
+        report = compare(run, w, trials)
+        self.assertEqual(report["status"], "inconclusive")
+        self.assertNotIn("minimal_target_met", report)
+
+    def test_inflated_private_commit_makes_resident_win_inconclusive(self):
+        w = workload()
+        for suite in ("final", "minimal-final"):
+            with self.subTest(suite=suite):
+                run, trials = windows_series(w, suite, [750] * 5,
+                                             candidate_commit_factor=50, reference_commit_factor=2)
+                report = compare(run, w, trials)
+                self.assertEqual(report["status"], "inconclusive", report["errors"])
+                self.assertEqual(report["savings_pct"], 25)
+                self.assertLess(report["private_savings_pct"], 0)
+                self.assertNotIn("minimal_target_met", report)
+                self.assertTrue(any("private commit" in reason for reason in report["inconclusive_reasons"]))
+                md = markdown(report)
+                self.assertIn("private commit did not fall", md)
+                self.assertIn("higher median private commit", md)
+        run, trials = windows_series(w, "final", [750] * 5,
+                                     candidate_commit_factor=4, reference_commit_factor=3)
+        report = compare(run, w, trials)
+        self.assertEqual(report["savings_pct"], 25)
+        self.assertEqual(report["private_savings_pct"], 0)
+        self.assertEqual(report["status"], "inconclusive")
+
+    def test_windows_mistagging_components_power_clock_and_memory_corruption(self):
+        w = workload(1)
+        run, trials = windows_series(w, "scale-1", [750])
+        mac = metadata(w, "scale-1")
+        self.assertEqual(compare(run, w, trials)["status"], "descriptive")
+        extra_dll_run = deepcopy(run)
+        extra_dll_run["components"]["vcruntime140.dll"] = "a" * 64
+        extra_dll_trials = deepcopy(trials)
+        for trial in extra_dll_trials:
+            trial["components"] = extra_dll_run["components"].copy()
+        self.assertEqual(compare(extra_dll_run, w, extra_dll_trials)["status"], "descriptive")
+        for mismatch in (
+            {"host": mac["host"]},
+            {"host": {**run["host"], "model": "   "}},
+            {"host": {**run["host"], "os": 10}},
+            {"host": {**run["host"], "boot": "not-hex"}},
+            {"components": mac["components"]},
+            {"controls": mac["controls"]},
+            {"components": run["components"] | mac["components"]},
+            {"clock": None},
+            {"clock": {**run["clock"], "python": "3.12.13"}},
+            {"clock": {**run["clock"], "implementation": "GetTickCount64()"}},
+            {"clock": {**run["clock"], "resolution_s": 0.015625}},
+            {"clock": {**run["clock"], "resolution_s": 0}},
+            {"clock": {**run["clock"], "monotonic": False}},
+            {"clock": {**run["clock"], "adjustable": True}},
+        ):
+            with self.assertRaises(ValueError):
+                compare(run | mismatch, w, trials)
+        for key in ("odin_engine.dll", "odin_recovery.dll", "media:bin", "media:plugins", "media:scanner"):
+            missing = deepcopy(run)
+            del missing["components"][key]
+            with self.assertRaisesRegex(ValueError, key):
+                compare(missing, w, trials)
+        mac_with_media = deepcopy(mac)
+        mac_with_media["components"]["media:bin"] = "7" * 64
+        with self.assertRaisesRegex(ValueError, "non-Darwin"):
+            compare(mac_with_media, w, trials)
+        for corrupt in (
+            lambda t: t["host"].update(system="Darwin"),
+            lambda t: t["clock"].update(resolution_s=0.0005),
+            lambda t: t["power_before"]["modes"].update(battery_saver=True),
+            lambda t: t["power_before"]["modes"].update(overlay="00000000-0000-0000-0000-000000000000"),
+            lambda t: t["power_before"]["modes"].pop("overlay"),
+            lambda t: t["samples"][0].update(pressure=2),
+            lambda t: t["samples"][0].update(memory_load_pct=81),
+            lambda t: t["samples"][0].update(available_phys_bytes=2 * 1024 * 1024 * 1024 - 1),
+            lambda t: t["samples"][0].update(available_phys_bytes=run["host"]["ram"] + 1),
+            lambda t: t["samples"][0].update(retries=-1),
+            lambda t: t["samples"][0].pop("retries"),
+            lambda t: t["samples"][0]["processes"][0].update(pgid=10),
+            lambda t: t["samples"][0]["processes"][0].update(private_bytes=0),
+            lambda t: t["samples"][0]["processes"][0].pop("private_bytes"),
+            lambda t: t["samples"][0]["processes"][0].update(shared_commit=-1),
+            lambda t: t["samples"][0]["processes"][0].pop("shared_commit"),
+            lambda t: t["samples"][0]["processes"][1].update(source="group"),
+            lambda t: t["samples"][0]["processes"][1].update(source="child"),
+            lambda t: t["samples"][1]["processes"][1].update(source="tracked"),
+            lambda t: t["samples"][0]["processes"][1].update(source="bundle"),
+            lambda t: t["samples"][0]["processes"][1].update(source="root"),
+            lambda t: t["samples"][0]["processes"].pop(),
+        ):
+            altered = deepcopy(trials)
+            corrupt(altered[0])
+            report = compare(run, w, altered)
+            self.assertEqual(report["status"], "invalid")
+            self.assertNotIn("savings_pct", report)
+        self.assertEqual(compare(mac, w, trials)["status"], "invalid")
+
+
 class PairedReports(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

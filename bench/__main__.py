@@ -1,26 +1,22 @@
 """Run locally from the repository root. Native commands never use an existing profile."""
 
 import argparse
-from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
-import select
-import subprocess
 import sys
-import tempfile
 import time
 import uuid
 
+from . import platform
 from .drivers import launch
-from .native import Attribution, Darwin, host
+from .native import Darwin
+from .platform import CHROME, exclusive, host, probe_processes
 from .protocol import SUITES, Workload, digest, odin_components, order, require, strict_json
 from .report import markdown, replay
 from .trial import Session
 from .validate import validate_info, validate_run, validate_smoke, validate_trial
-
-CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
 
 def save(path, value):
@@ -29,54 +25,17 @@ def save(path, value):
         file.write("\n")
 
 
-@contextmanager
-def exclusive():
-    if sys.platform != "darwin":
-        raise RuntimeError("native trials, probe and functional smoke require macOS")
-    import fcntl
-
-    with (Path(tempfile.gettempdir()) / "odin-bench.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise RuntimeError("another Odin benchmark owns the Mac") from exc
-        yield
-
-
 def executable(path, app):
     require(path is not None and path.is_file(), f"provide --{app} with the {app} executable")
     return path.resolve()
 
 
-@contextmanager
-def probe_processes():
-    """Hold two known, disposable Python processes until both have been checked."""
-    child = (
-        "import subprocess, sys\n"
-        "p = subprocess.Popen([sys.executable, '-I', '-c', 'import sys; sys.stdin.read()'],"
-        " stdin=subprocess.PIPE)\n"
-        "print(p.pid, flush=True)\n"
-        "sys.stdin.read()\n"
-        "p.stdin.close()\n"
-        "p.wait(timeout=5)\n"
-    )
-    with subprocess.Popen([sys.executable, "-I", "-c", child], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, start_new_session=True) as process:
-        try:
-            require(select.select([process.stdout], [], [], 5)[0], "probe helper failed to start")
-            helper = int(process.stdout.readline())
-            yield process.pid, helper
-        finally:
-            process.stdin.close()
-            process.wait(timeout=10)
-
-
 def probe():
     """Require trial conditions as well as valid process attribution."""
-    native = Darwin({})
+    native = platform.collector({})
     power = native.check()
-    with probe_processes() as (root, helper):
-        snapshot = native.sample(Attribution(root, "probe"))
+    with platform.probe_session() as (root, helper, job):
+        snapshot = native.sample(platform.attribution(root, "probe", job))
         require({r["pid"] for r in snapshot["processes"]} == {root, helper},
                 "native probe failed process attribution")
         print(json.dumps({"kind": "collector-probe", "host": host(), "power": power,
@@ -93,6 +52,7 @@ def smoke(args):
     binary = executable(getattr(args, args.browser), args.browser)
     args.out.mkdir(parents=True, exist_ok=False)
     data = {"kind": "functional-only", "status": "invalid", "variant": variant,
+            "system": platform.system(),
             "workload_version": w.version, "binary_sha256": digest(binary), "results": []}
     try:
         with serve() as origin, launch(binary, variant, False) as (_, driver):
@@ -127,6 +87,9 @@ def run_trial(trial, w, run, binaries, native):
     trial.update(begin_ns=time.monotonic_ns(), status="started", samples=[], results=[])
     try:
         trial["host"] = host()
+        if run["host"]["system"] == "Windows":
+            trial["clock"] = platform.timed_clock()
+            require(trial["clock"] == run["clock"], "monotonic clock changed")
         trial["power_before"] = native.check()
         trial["binary_sha256"] = digest(binaries[app])
         require(trial["binary_sha256"] == run["binaries"][app], "binary changed since preflight")
@@ -134,17 +97,17 @@ def run_trial(trial, w, run, binaries, native):
         if app == "odin":
             trial["components"] = odin_components(binaries["odin"])
             require(trial["components"] == run["components"], "Odin bundle changed")
-        with serve() as origin, launch(binaries[app], variant, True) as (pid, driver):
+        with platform.execution_guard(), serve() as origin, launch(binaries[app], variant, True) as (pid, driver):
             trial.update(origin=origin, pid=pid)
             trial["info"] = driver.info(time.monotonic() + 30)
             validate_info(trial["info"], variant, run["revision"])
-            owner = Attribution(pid, app)
+            owner = platform.attribution(pid, app, job=getattr(driver, "job", None))
             # Check access before setup, excluding this point from the working interval.
             native.sample(owner)
             session = Session(w, driver, origin, trial)
             session.prepare()
             # Reset tracking at the interval boundary for independently replayable attribution.
-            owner = Attribution(pid, app)
+            owner = platform.attribution(pid, app, job=getattr(driver, "job", None))
             session.work(lambda: native.sample(owner))
             trial["after"] = driver.info(time.monotonic() + 15)
         trial["power_after"] = native.check()
@@ -160,15 +123,19 @@ def live(args):
     binaries = {"odin": executable(args.odin, "odin")}
     if "chrome" in SUITES[args.suite]:
         binaries["chrome"] = executable(args.chrome, "chrome")
-    native = Darwin(binaries)
+    native = platform.collector(binaries)
+    machine = host()
+    clock = platform.timed_clock() if machine["system"] == "Windows" else None
     run = {
         "schema": 1, "kind": "native", "suite": args.suite, "run_id": uuid.uuid4().hex,
-        "revision": args.revision, "host": host(), "order": list(order(args.suite)),
-        "created_utc": datetime.now(timezone.utc).isoformat(), "controls": w.controls(),
+        "revision": args.revision, "host": machine, "order": list(order(args.suite)),
+        "created_utc": datetime.now(timezone.utc).isoformat(), "controls": w.controls(machine["system"]),
         "binaries": {app: digest(path) for app, path in binaries.items()},
         "components": odin_components(binaries["odin"]),
         "quiet_confirmed": args.quiet_confirmed,
     }
+    if clock is not None:
+        run["clock"] = clock
     validate_run(run, w)
     args.out.mkdir(parents=True, exist_ok=False)
     save(args.out / "run.json", run)
@@ -200,12 +167,13 @@ def live(args):
 def parser():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="command", required=True)
-    commands.add_parser("probe", help="macOS libproc preflight with a known helper")
+    commands.add_parser("probe", help="Native collector preflight with a known helper")
     plan = commands.add_parser("plan", help="print the frozen schedule without launching browsers")
     run = commands.add_parser("run", help="collect a new native series in a new output folder")
-    smoke = commands.add_parser("smoke", help="macOS functional checks only, no RAM/timing report")
+    smoke = commands.add_parser("smoke", help="Native functional checks only, no RAM/timing report")
     verify = commands.add_parser("verify-smoke", help="replay a functional record offline on any host")
     verify.add_argument("file", type=Path)
+    verify.add_argument("--system", choices=("Darwin", "Windows"))
     verify.add_argument("--tabs", type=int, choices=(1, 8, 24, 38), required=True)
     verify.add_argument("--variant", choices=("chrome", "minimal-off", "minimal-on", "full-off", "full-on"),
                         required=True)
@@ -213,8 +181,10 @@ def parser():
     report = commands.add_parser("report", help="validate and recompute from original trial files")
     report.add_argument("folder", type=Path)
     report.add_argument("--json", action="store_true")
-    for sub in (plan, run):
-        sub.add_argument("--suite", choices=SUITES, required=True)
+    plan.add_argument("--system", choices=("Darwin", "Windows"),
+                      default="Windows" if sys.platform == "win32" else "Darwin")
+    plan.add_argument("--suite", choices=SUITES)
+    run.add_argument("--suite", choices=SUITES, required=True)
     for sub in (run, smoke):
         sub.add_argument("--out", type=Path, required=True)
         sub.add_argument("--odin", type=Path, required=sub is run)
@@ -229,22 +199,32 @@ def parser():
     return cli
 
 
+def plan(suite, system):
+    require(suite != "minimal-final" or system == "Windows", "minimal-final requires Windows")
+    w = Workload.load(SUITES[suite][0])
+    return {"system": system, "order": list(order(suite)), "controls": w.controls(system),
+            "schedule": [[c, t["id"], t["role"], at] for c, t, at in w.schedule()]}
+
+
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
         if args.command == "verify-smoke":
             data = strict_json(args.file.read_bytes())
             validate_smoke(data, Workload.load(args.tabs), args.variant, args.revision)
+            system = data.get("system", "Darwin")
+            require(args.system is None or args.system == system, "unexpected functional platform")
             returns = [(r["id"], r["cycle"]) for r in data["results"] if r["deactivated"]]
-            print(json.dumps({"kind": "functional-replay", "variant": args.variant, "tabs": args.tabs,
+            print(json.dumps({"kind": "functional-replay", "system": system, "variant": args.variant, "tabs": args.tabs,
                               "build": data["info"]["build"], "attempts": len(data["results"]),
                               "deactivated_returns": returns}))
             return 0
         if args.command == "plan":
-            w = Workload.load(SUITES[args.suite][0])
-            print(json.dumps({"order": list(order(args.suite)), "controls": w.controls(),
-                              "schedule": [[c, t["id"], t["role"], at] for c, t, at in w.schedule()]},
-                             indent=2))
+            data = plan(args.suite, args.system) if args.suite else {
+                suite: plan(suite, args.system) for suite in SUITES
+                if args.system == "Windows" or suite != "minimal-final"
+            }
+            print(json.dumps(data, indent=2))
             return 0
         if args.command == "report":
             report = replay(args.folder)

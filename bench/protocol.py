@@ -4,6 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 from typing import Any
@@ -17,6 +18,12 @@ MAX_RELATIVE_SPREAD = 0.10
 MAX_PAIR_SPREAD_PP = 10
 METRIC = "sum(proc_pid_rusage(RUSAGE_INFO_V0).ri_phys_footprint) in bytes"
 SHARING = "Darwin process-ledger charges summed once per PID. No manual shared-page deduction."
+WINDOWS_METRIC = "sum(GetProcessMemoryInfo(PROCESS_MEMORY_COUNTERS_EX2).PrivateWorkingSetSize) in bytes"
+WINDOWS_SHARING = "Private resident pages only, summed once per Job Object PID. PrivateUsage and SharedCommitUsage are separate commit data."
+WINDOWS_MAX_LOAD = 80
+WINDOWS_MIN_AVAILABLE = 2 * 1024 * 1024 * 1024
+WINDOWS_MAX_CLOCK_RESOLUTION_S = 0.001
+WINDOWS_RESAMPLE_MS = 60
 ROLES = {"active": 5, "background": 3, "standby": 10, "dormant": 6}
 SUITES = {
     # size, pairs, reference, candidate
@@ -24,6 +31,7 @@ SUITES = {
     "scale-8": (8, 1, "chrome", "minimal-off"),
     "baseline": (24, 2, "chrome", "minimal-off"),
     "policy": (24, 2, "minimal-off", "minimal-on"),
+    "minimal-final": (24, 5, "chrome", "minimal-on"),
     "ui": (24, 2, "minimal-on", "full-on"),
     "final": (24, 5, "chrome", "full-on"),
     "stress": (38, 1, "chrome", "full-on"),
@@ -69,13 +77,91 @@ def strict_json(data: str | bytes) -> Any:
     return json.loads(data, object_pairs_hook=unique, parse_constant=reject)
 
 
+_DIGEST_CACHE: dict[Path, tuple[tuple[int, int, int, int, int], str]] = {}
+
+
 def digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def odin_components(executable: Path) -> dict:
+def cached_digest(path: Path) -> str:
+    resolved = path.resolve(strict=True)
+    st = resolved.stat()
+    identity = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    if st.st_dev and st.st_ino:
+        entry = _DIGEST_CACHE.get(resolved)
+        if entry is not None and entry[0] == identity:
+            return entry[1]
+    value = digest(resolved)
+    if st.st_dev and st.st_ino:
+        _DIGEST_CACHE[resolved] = (identity, value)
+    return value
+
+
+def _bundle_digest(root: Path, files: list[Path]) -> str:
+    entries = []
+    seen = set()
+    for file in sorted(files, key=lambda item: item.relative_to(root).as_posix().lower()):
+        require(file.is_file(), f"missing media component {file}")
+        rel = file.relative_to(root).as_posix().lower()
+        require(rel not in seen, f"ambiguous media component {rel}")
+        seen.add(rel)
+        entries.append([rel, cached_digest(file)])
+    return hashlib.sha256(canonical(entries).encode()).hexdigest()
+
+
+def windows_media_components(media_prefix: str | Path | None = None) -> dict[str, str]:
+    raw = os.environ.get("ODIN_MEDIA_PREFIX") if media_prefix is None else str(media_prefix)
+    require(bool(raw) and Path(raw).is_absolute(),
+            "set ODIN_MEDIA_PREFIX to an absolute Windows media prefix")
+    candidate = Path(raw)
+    require(candidate.is_dir(), "ODIN_MEDIA_PREFIX is not a directory")
+    media = candidate.resolve(strict=True)
+    bin_dir = media / "bin"
+    plugin_dir = media / "lib" / "gstreamer-1.0"
+    scanner = media / "libexec" / "gstreamer-1.0" / "gst-plugin-scanner.exe"
+    require((bin_dir / "gstreamer-1.0-0.dll").is_file(),
+            "missing GStreamer runtime DLL in ODIN_MEDIA_PREFIX")
+    require(plugin_dir.is_dir(), "missing GStreamer plugin directory in ODIN_MEDIA_PREFIX")
+    require(scanner.is_file(), "missing gst-plugin-scanner.exe in ODIN_MEDIA_PREFIX")
+    if media_prefix is None:
+        for blocked in ("GST_PLUGIN_PATH_1_0", "GST_PLUGIN_PATH",
+                        "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SCANNER"):
+            require(not os.environ.get(blocked), f"unexpected {blocked} override")
+        plugin_env = os.environ.get("GST_PLUGIN_SYSTEM_PATH_1_0")
+        if plugin_env:
+            require(Path(plugin_env).is_dir() and Path(plugin_env).resolve(strict=True) == plugin_dir,
+                    "GST_PLUGIN_SYSTEM_PATH_1_0 mismatches ODIN_MEDIA_PREFIX")
+        scanner_env = os.environ.get("GST_PLUGIN_SCANNER_1_0")
+        if scanner_env:
+            require(Path(scanner_env).is_file() and Path(scanner_env).resolve(strict=True) == scanner,
+                    "GST_PLUGIN_SCANNER_1_0 mismatches ODIN_MEDIA_PREFIX")
+    bin_dlls = [file for file in bin_dir.iterdir() if file.is_file() and file.suffix.lower() == ".dll"]
+    plugin_dlls = [file for file in plugin_dir.iterdir()
+                   if file.is_file() and file.suffix.lower() == ".dll"]
+    require(bool(bin_dlls), "missing GStreamer bin DLLs")
+    require(bool(plugin_dlls), "missing GStreamer plugin DLLs")
+    return {
+        "media:bin": _bundle_digest(media, bin_dlls),
+        "media:plugins": _bundle_digest(media, plugin_dlls),
+        "media:scanner": cached_digest(scanner),
+    }
+
+
+def odin_components(executable: Path, media_prefix: str | Path | None = None) -> dict:
     """The app loads Servo and, in policy builds, recovery as separate dylibs."""
+    if executable.suffix.lower() == ".exe":
+        folder = executable.parent
+        adjacent = sorted(
+            (file for file in folder.iterdir() if file.is_file() and file.suffix.lower() == ".dll"),
+            key=lambda item: item.name.lower(),
+        )
+        files = [folder / "manifest.json", *adjacent]
+        require(len({file.name.lower() for file in files}) == len(files), "ambiguous Odin components")
+        result = {file.name.lower(): cached_digest(file) for file in files}
+        result.update(windows_media_components(media_prefix))
+        return result
     contents = executable.parent.parent
     framework_dir = contents / "Frameworks"
     files = [contents / "Resources" / "manifest.json", *sorted(framework_dir.glob("libodin*.dylib"))]
@@ -162,8 +248,9 @@ class Workload:
             for task in self.tasks:
                 yield cycle, task, (cycle - 1) * self.cycle_ms + task["at_ms"]
 
-    def controls(self) -> dict:
-        return {
+    def controls(self, system="Darwin") -> dict:
+        require(system in {"Darwin", "Windows"}, "unsupported measurement platform")
+        result = {
             "workload_version": self.version, "freeze_sha256": self.fingerprint,
             "fixture_revision": FIXTURE_REVISION,
             "manifest_sha256": self.driver.MANIFEST_SHA256,
@@ -176,6 +263,11 @@ class Workload:
             "width": WIDTH, "height": HEIGHT, "max_relative_spread": MAX_RELATIVE_SPREAD,
             "max_pair_spread_pp": MAX_PAIR_SPREAD_PP,
         }
+        if system == "Windows":
+            result.update(metric=WINDOWS_METRIC, shared_memory=WINDOWS_SHARING,
+                          max_memory_load_pct=WINDOWS_MAX_LOAD, min_available_phys_bytes=WINDOWS_MIN_AVAILABLE,
+                          max_clock_resolution_s=WINDOWS_MAX_CLOCK_RESOLUTION_S)
+        return result
 
 
 def order(suite: str):

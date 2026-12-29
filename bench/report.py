@@ -77,6 +77,7 @@ def compare(run, w, trials):
     _, pairs, reference, candidate = SUITES[suite]
     errors, summaries, versions = [], [], {}
     result = {"suite": suite, "revision": run["revision"], "run_id": run["run_id"],
+              "platform": run["host"]["system"],
               "workload_version": w.version, "tabs": len(w.tasks), "status": "invalid",
               "errors": errors, "trials": summaries, "reference": reference,
               "candidate": candidate, "controls": run["controls"]}
@@ -110,6 +111,14 @@ def compare(run, w, trials):
             summary.update(valid=True, median_bytes=median(totals), range_bytes=spread(totals),
                            build=build, process_count_range=spread(counts),
                            resume_by_role=resume_by_role(trial["results"]))
+            if result["platform"] == "Windows":
+                committed = [sum(p["private_bytes"] for p in s["processes"]) for s in trial["samples"]]
+                shared = [sum(p["shared_commit"] for p in s["processes"]) for s in trial["samples"]]
+                summary.update(median_private_bytes=median(committed), range_private_bytes=spread(committed),
+                               median_shared_commit_bytes=median(shared), range_shared_commit_bytes=spread(shared),
+                               peak_memory_load_pct=max(s["memory_load_pct"] for s in trial["samples"]),
+                               min_available_phys_bytes=min(s["available_phys_bytes"] for s in trial["samples"]),
+                               sample_retries=sum(s["retries"] for s in trial["samples"]))
         except FinalFailure as exc:
             record_final_failure(summary, w, exc.detail)
             errors.append(f"{name} {exc}")
@@ -137,27 +146,54 @@ def compare(run, w, trials):
             "state_failures": sum(s["state_failures"] for s in rows),
             "protected_failures": sum(s["protected_failures"] for s in rows),
         }
+        if result["platform"] == "Windows":
+            private_medians = [s["median_private_bytes"] for s in rows]
+            shared_medians = [s["median_shared_commit_bytes"] for s in rows]
+            result["summary"][variant].update(
+                median_private_bytes=median(private_medians),
+                range_private_bytes=spread(private_medians),
+                median_shared_commit_bytes=median(shared_medians),
+                range_shared_commit_bytes=spread(shared_medians),
+            )
     result["pairs"] = []
     for n in range(1, pairs + 1):
         rows = [s for s in summaries if s["pair"] == n]
         by_variant = {s["variant"]: s["median_bytes"] for s in rows}
-        result["pairs"].append({
+        pair_entry = {
             "pair": n, "order": list(by_variant), "trial_medians_bytes": by_variant,
             "savings_pct": savings(by_variant[candidate], by_variant[reference]),
-        })
+        }
+        if result["platform"] == "Windows":
+            by_variant_private = {s["variant"]: s["median_private_bytes"] for s in rows}
+            pair_entry["trial_medians_private_bytes"] = by_variant_private
+            pair_entry["private_savings_pct"] = savings(by_variant_private[candidate],
+                                                        by_variant_private[reference])
+        result["pairs"].append(pair_entry)
     deltas = [p["savings_pct"] for p in result["pairs"]]
     if max(deltas) - min(deltas) > MAX_PAIR_SPREAD_PP:
         volatile.append(f"paired savings span {max(deltas) - min(deltas):.2f} percentage points")
     result["pair_range_pct"] = spread(deltas)
     result["savings_pct"] = savings(result["summary"][candidate]["median_bytes"],
                                     result["summary"][reference]["median_bytes"])
+    inconclusive = list(volatile)
+    if result["platform"] == "Windows":
+        result["private_savings_pct"] = savings(result["summary"][candidate]["median_private_bytes"],
+                                                result["summary"][reference]["median_private_bytes"])
+        if result["savings_pct"] > 0 and result["private_savings_pct"] <= 0:
+            inconclusive.append(
+                f"private commit did not fall ({result['private_savings_pct']:.3f}%)"
+            )
     result["volatility"] = volatile
-    if volatile:
+    if result["platform"] == "Windows":
+        result["inconclusive_reasons"] = inconclusive
+    if inconclusive:
         result["status"] = "inconclusive"
     elif suite == "final":
         result["status"] = "pass" if result["savings_pct"] >= TARGET_PCT else "miss"
     else:
         result["status"] = "descriptive"
+        if suite == "minimal-final":
+            result["minimal_target_met"] = result["savings_pct"] >= TARGET_PCT
     return result
 
 
@@ -179,7 +215,7 @@ def markdown(report):
         return f"{s['within_250_ms']}/{s['attempts']}" if s["attempts"] else "n/a"
 
     lines = [
-        f"# Odin {report['suite']} | {report['status']}", "",
+        f"# Odin {report['suite']} | {report['platform']} | {report['status']}", "",
         f"Revision `{report['revision']}` | P2 v{report['workload_version']} | {report['tabs']} tabs",
         "", f"{report['controls']['metric']}. {report['controls']['shared_memory']}",
         f"Samples every {report['controls']['sample_ms']} ms over "
@@ -190,11 +226,21 @@ def markdown(report):
         lines += [f"- {error}" for error in report["errors"]]
     else:
         direction = "lower" if report["savings_pct"] >= 0 else "higher"
+        metric = "private working set" if report["platform"] == "Windows" else "footprint"
+        headline = [
+            f"**{abs(report['savings_pct']):.3f}%** {direction} median {metric} for "
+            f"{report['candidate']} versus {report['reference']}."
+        ]
+        if report["platform"] == "Windows":
+            private_direction = "lower" if report["private_savings_pct"] >= 0 else "higher"
+            headline.append(
+                f"**{abs(report['private_savings_pct']):.3f}%** {private_direction} median private commit "
+                f"for {report['candidate']} versus {report['reference']}."
+            )
         lines += [
-            f"**{abs(report['savings_pct']):.3f}%** {direction} median footprint for "
-            f"{report['candidate']} versus {report['reference']}.",
+            *headline,
             "", "Each browser's result is the median of its trial medians. "
-            "The 25% target applies only to the final 24-tab series. "
+            "Only the full-window final 24-tab series can establish the product target. "
             "The proposed 95/100 resume threshold remains open.", "",
             "| Browser | Median MiB | Trial range MiB | Standby <=250 ms | "
             "Median standby ms | Deactivations |",
@@ -208,10 +254,19 @@ def markdown(report):
                          f"{standby(row)} | {displayed} | "
                          f"{row['deactivations']} |")
         lo, hi = report["pair_range_pct"]
+        if report["platform"] == "Windows":
+            lines += ["", "Median private commit includes memory outside the working set.", ""]
+            lines += [f"- {variant} committed {mib(row['median_private_bytes'])} MiB "
+                      f"(shared commit {mib(row['median_shared_commit_bytes'])} MiB)"
+                      for variant, row in report["summary"].items()]
+        if "minimal_target_met" in report:
+            outcome = "met" if report["minimal_target_met"] else "missed"
+            lines += ["", f"The minimal window {outcome} the {TARGET_PCT}% threshold in this series."]
         lines += ["", f"Paired savings range from {lo:.3f}% to {hi:.3f}%.", ""]
         lines += [f"- Pair {p['pair']} ({' then '.join(p['order'])}) measured "
                   f"{p['savings_pct']:.3f}%" for p in report["pairs"]]
-        lines += [f"- Inconclusive because {reason}" for reason in report["volatility"]]
+        reasons = report.get("inconclusive_reasons", report["volatility"])
+        lines += [f"- Inconclusive because {reason}" for reason in reasons]
     lines += ["", "| Raw | Browser | Median MiB | Samples | Standby <=250 ms | Timeouts | "
               "State failures | Protected failures | Missing attempts |",
               "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
