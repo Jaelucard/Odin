@@ -1,0 +1,1 @@
+{"command":"python -B -m bench probe","exit":2,"stderr":"Benchmark unavailable or invalid. defer trials, memory pressure (low=0, load=87%, available=2096996352 bytes)","stdout":""}

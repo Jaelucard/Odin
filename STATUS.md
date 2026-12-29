@@ -5,6 +5,30 @@ All commits are local. No installer or public distribution was created.
 
 ## Current handoff
 
+### Windows
+
+[Build 1de9e64](evidence/jae/1de9e64/build.json) is the native minimal
+Windows 11 build for Jae. [Launch it](README.md#open-on-windows) from its
+revision directory with the adjacent DLLs and workload manifest. Automatic
+unloading defaults to off.
+
+[All 297 task attempts](evidence/jae/1de9e64/functional.jsonl) passed across
+Chrome and both minimal policy settings at 1, 8 and 24 tabs. The 13
+native window checks also passed across
+[policy off](evidence/jae/1de9e64/window-off.jsonl),
+[policy on](evidence/jae/1de9e64/window-on.jsonl) and a
+[dropped connection during recovery](evidence/jae/1de9e64/window-drop.jsonl).
+The [collector preflight](evidence/jae/1de9e64/probe.json) rejected this
+session at 87% memory load before process scanning or child attribution.
+Heavy memory use would distort a comparison.
+
+See the [Windows measurement record](bench/REPORT.md#windows-readiness)
+for the remaining gates. The `ui`, `final` and `stress` suites require
+`--window full` and are unavailable for this minimal Windows build. There is
+no RAM or return-time result on either platform.
+
+### Mac
+
 **The [tested Mac app](README.md#open-the-tested-build) is available for disposable browsing.**
 Its [build and signature record](evidence/mac/66b4445/build08.txt) identifies
 `66b44458cbb5723b1b4d075e1521e749c4b9f126` and the hashes of the executable,

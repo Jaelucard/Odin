@@ -2,17 +2,43 @@
 
 # Odin
 
-Odin is a local browser prototype for Apple Silicon. A Swift AppKit window hosts
-Servo 0.9.0, with Rust handling tab release and recovery records. The same
-executable can show the workspace window or a minimal comparison window.
+Odin is a local browser prototype for Apple Silicon and x64 Windows 11.
+Both native windows use Servo 0.9.0 and Rust for tab release and recovery.
+AppKit provides the Mac workspace and minimal window. Win32 provides the
+Windows minimal window.
 
 **Use disposable test data.** The prototype runs web content in the app
 process. Use the local fixtures and public pages without signing in. Leave
 personal accounts, important drafts and private browsing to a production browser.
 
+## Open on Windows
+
+On Jae, run the media build from the project root in x64 PowerShell.
+The default starts a disposable minimal session with automatic unloading off.
+The command below pins the tested `1de9e64` release. Replace `$rev` with a new
+build's printed revision when available. Each ordinary minimal launch uses a
+fresh disposable profile and empty GStreamer registry, so plugin discovery adds
+scanner startup cost on every launch.
+
+```powershell
+$rev = '1de9e64342afe30bf3d458af280c4f3886e5d68b'
+$odin = Join-Path $PWD "out\$rev\minimal-media\odin.exe"
+& $odin --window minimal --policy off
+```
+
+Use Ctrl+L for the address, Ctrl+T and Ctrl+W for tabs, Ctrl+Tab to
+switch between them, Alt+Left and Alt+Right for history, and Ctrl+R to
+reload. A local fixture is available with
+`uv run --no-project --python 3.12 python -m workload.server`.
+Append `/page/t01` to the printed address. See the [Windows build and
+test guide](scripts/windows.md#build-and-launch-the-native-browser)
+for the SDK, build, profile and verification details.
+
 ## Open the tested build
 
-On the MacBook Pro, use the retained ad hoc signed bundle from `66b4445`.
+This section and the restart notes below apply to the tested Apple Silicon Mac
+build (for Windows, see [Open on Windows](#open-on-windows)). On the MacBook
+Pro, use the retained ad hoc signed bundle from `66b4445`.
 The command opens the live workspace with automatic unloading off. The first
 launch starts on the dashboard. Later launches can restore eligible tabs.
 
@@ -73,6 +99,12 @@ URLs may include query strings. There is no draft backup.
 
 ## Reproduce
 
+This section covers the Apple Silicon Mac native build and the portable and
+Linux container checks on Jae. For native Windows MSVC builds and checks, see
+the [Windows build and test guide](scripts/windows.md#build-and-launch-the-native-browser).
+
+### Mac native build
+
 The [native build script](scripts/build-macos.sh) needs Apple Silicon with
 Xcode and its SDK, Rust/Cargo, Python 3.12 and the normal native Servo build
 tools. The tested compiler versions are in the build record above. From a
@@ -80,6 +112,9 @@ clean local checkout or an intact verified source snapshot, build one release
 at a time. The SDK preparation downloads a checksum-pinned micromamba and the
 [locked media packages](scripts/media-osx-arm64.lock) under the chosen folder.
 Use a new output directory when preserving an existing release.
+As a development and test observation on the macOS 27 host, the media build
+needed Homebrew's existing zlib metadata. The conditional below supplies it
+for this shell session when the SDK cannot resolve zlib on its own.
 
 ```sh
 export CARGO_BUILD_JOBS=1
@@ -88,6 +123,11 @@ export LIBCLANG_PATH="$(dirname "$(xcrun --find clang)")/../lib"
 base="$PWD/out/media-tools"
 bash scripts/prepare-media.sh "$base"
 export ODIN_MEDIA_PREFIX="$base/gst-1.28.10"
+sdk_pc="$ODIN_MEDIA_PREFIX/lib/pkgconfig:$ODIN_MEDIA_PREFIX/share/pkgconfig"
+system_pc="/opt/homebrew/Library/Homebrew/os/mac/pkgconfig/$(sw_vers -productVersion | cut -d. -f1)"
+if [ -f "$system_pc/zlib.pc" ] && ! PKG_CONFIG_PATH="$sdk_pc" "$ODIN_MEDIA_PREFIX/bin/pkg-config" --exists zlib; then
+    export PKG_CONFIG_LIBDIR="$system_pc:$sdk_pc"
+fi
 if [ -f REVISION ]; then REV=$(cat REVISION); else REV=$(git rev-parse HEAD); fi
 ODIN_TYPECHECK_ONLY=1 bash scripts/build-macos.sh full
 bash scripts/build-macos.sh full
@@ -110,11 +150,16 @@ The [engine notes](engine/README.md) cover the two private Cargo overrides for
 document visibility and response status. The original registry sources stay
 intact. Building without the media prefix omits native playback.
 
-On Jae, run these commands from the project root in PowerShell. The first
-three lines select the project-local Rust installation for this shell.
-The [portable script](checks/portable.ps1) uses cached Docker images and
-the local Cargo registry. The default Cargo workspace members are policy
-and recovery.
+### Portable and Linux checks on Jae
+
+On Jae, run these commands from the project root in PowerShell. Use a separate
+PowerShell process for these MinGW portable crate checks
+(`C:\msys64\mingw64\bin`) and for native MSVC Windows builds and checks
+(`scripts/windows-env.ps1`) so the two toolchains and SDK environments do not
+mix in one shell. The first three lines select the project-local Rust
+installation for this shell. The [portable script](checks/portable.ps1) uses
+cached Docker images and the local Cargo registry. The default Cargo workspace
+members are policy and recovery.
 
 ```powershell
 $env:CARGO_HOME = Join-Path $PWD '.local\cargo'
@@ -142,7 +187,12 @@ only loopback fixtures and save new logs under `out/servo-linux`.
 ## Evidence and limits
 
 The Mac completed [357 functional observations in six runs](evidence/jae/3cd58b1/replay-signed-66b4445.txt)
-with no observed protected-state loss. The [compatibility matrix](workload/COMPATIBILITY.md)
+with no observed protected-state loss. On Windows, the minimal `1de9e64` build
+passed [297 functional observations](evidence/jae/1de9e64/functional.jsonl),
+13 native window checks and 11 direct engine checks with no observed
+protected-state loss. [Preflight](evidence/jae/1de9e64/probe.json) deferred
+timed collection under memory pressure, and full-window suites remain
+unavailable on this minimal Windows build. The [compatibility matrix](workload/COMPATIBILITY.md)
 records seven of eight successful public checks. MDN produced one script
 exception. The [measurement report](bench/REPORT.md) gives the next steps
 for the blocked comparison. No RAM saving or return-time target is established.

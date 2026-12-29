@@ -5,6 +5,17 @@ This module provides `ServoEngine() throws`, one AppKit surface per live
 entry point, policy, disposable test directory, control pipe and bundle. The
 product and minimal windows share the same adapter.
 
+On Windows the [Win32 host](../winhost/src/main.rs) uses the same Rust
+engine through [the C interface](include/odin_engine.h). Its
+[build and checks](../scripts/windows.md#build-and-launch-the-native-browser)
+use x64 MSVC and the GStreamer MSVC SDK. A media build initializes
+GStreamer in `odin_create` before constructing Servo. Each ordinary minimal
+launch creates a fresh disposable profile and empty GStreamer registry, so
+plugin discovery adds scanner cost on every launch. Waiting for the scan to
+finish keeps plugin discovery out of the ready signal and the measured
+interval. Retain the writable exported GPU preference symbols. The WGL backend
+writes to them at startup.
+
 ## Build identity and launch
 
 The [Servo 0.9.0 crate](https://crates.io/crates/servo/0.9.0) is pinned exactly.

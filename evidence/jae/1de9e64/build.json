@@ -1,0 +1,11 @@
+{
+    "revision":  "1de9e64342afe30bf3d458af280c4f3886e5d68b",
+    "system":  "Windows",
+    "components":  {
+                       "odin.exe":  "434dccf2b06383044d6d867f64d799e1edbdc67af1f132d95a6b937faf8f5bd0",
+                       "odin_engine.dll":  "6ac1b8200712ecc490f43ef4018db31f20a9cc59bf3b1e11999afaf88cc5d17a",
+                       "odin_recovery.dll":  "89f241c35d54996df3005b5b461f7ca55b83bd5c50d8b25aa1434fbaab07eafc",
+                       "manifest.json":  "57976afc77d02953c9ff540ef9099273c40d7c7f90ea34c6a8536a7c6b186294"
+                   },
+    "development":  false
+}

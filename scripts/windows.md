@@ -3,8 +3,11 @@
 Use a dedicated x64 PowerShell process (`powershell.exe -NoProfile`) on Windows 11,
 started from the repository root. `Set-OdinWindowsEnvironment` mutates only the
 current process environment, so running checks and builds in a fresh child
-process leaves your interactive shell untouched. No build script downloads or
-installs Visual Studio or modifies the system PATH.
+process leaves your interactive shell untouched. Use separate PowerShell
+processes for native MSVC builds here and for the MinGW portable crate checks
+in [README.md](../README.md#reproduce) so `C:\msys64\mingw64\bin` and MSVC
+toolchain or SDK variables do not mix in one shell. No build script downloads
+or installs Visual Studio or modifies the system PATH.
 
 ## Prerequisites
 
@@ -50,7 +53,68 @@ installs Visual Studio or modifies the system PATH.
      `GST_PLUGIN_PATH`, `GST_PLUGIN_SYSTEM_PATH`, `GST_PLUGIN_SCANNER`, and
      `GST_REGISTRY`. SDK checks neither read nor mutate `%LOCALAPPDATA%\gstreamer-1.0`.
 
-## Preflight and build commands
+## Build and launch the native browser
+
+Use the same x64 PowerShell environment for building and testing. Keep the
+MSVC GStreamer SDK under its original prefix. The executable finds the DLLs
+beside it and loads the SDK from the recorded path. An explicit
+`ODIN_MEDIA_PREFIX` overrides that path for this process.
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\check-windows.ps1
+powershell.exe -NoProfile -File .\scripts\build-windows.ps1
+$rev = git rev-parse HEAD
+$odin = Join-Path $PWD "out\$rev\minimal-media\odin.exe"
+& $odin --version | Out-String
+& $odin --window minimal --policy off
+```
+
+The build requires committed inputs and refuses to overwrite an existing
+release. `-Offline` uses cached dependencies. For local iteration, use
+`-Development` and the path printed by the build. Development builds have a
+`dev-` revision and cannot be scored. Keep `odin.exe`, `odin_engine.dll`,
+`odin_recovery.dll`, `manifest.json` and `build.json` together. The JSON
+build record contains component hashes and revision information.
+
+Each ordinary minimal launch creates a fresh disposable profile with an empty
+GStreamer registry, so GStreamer plugin discovery runs before showing the
+browser on every launch. Because that scanner cost repeats each time, startup
+can take several seconds before the window appears. Use Ctrl+L
+to edit the address and Enter to navigate. Escape cancels an edit. Use
+Ctrl+T and Ctrl+W to open and close tabs, Ctrl+Tab and Ctrl+Shift+Tab to
+cycle, Alt+Left and Alt+Right for history and Ctrl+R to reload. Supplying
+`--url` more than once opens multiple initial pages. Keep tests on the
+loopback fixture server and use disposable data. There is no sandbox for web
+content in this prototype.
+
+### Native verification
+
+Choose a new output folder each time. The commands below pin the tested
+`1de9e64` release because docs-only commits change `HEAD`. Replace `$rev` with
+a new build's printed revision when available. The UI check sends Win32
+messages to its own test process. Keep its window available. The window checks
+run input, history, recovery, hidden timers, media and transfer cases with the
+same loopback sites as on the Mac.
+
+```powershell
+. .\scripts\windows-env.ps1
+Set-OdinWindowsEnvironment
+$rev = '1de9e64342afe30bf3d458af280c4f3886e5d68b'
+$odin = Join-Path $PWD "out\$rev\minimal-media\odin.exe"
+cargo fmt --manifest-path winhost/Cargo.toml -- --check
+cargo test --manifest-path winhost/Cargo.toml --locked --offline
+cargo clippy --manifest-path winhost/Cargo.toml --locked --offline --all-targets -- -D warnings
+& $env:PYTHON -m checks.windows_ui --odin $odin
+& $env:PYTHON -m checks.native_window --odin $odin --revision $rev --window minimal --policy off --out "out\$rev\minimal-off"
+& $env:PYTHON -m checks.native_window --odin $odin --revision $rev --window minimal --policy on --out "out\$rev\minimal-on"
+& $env:PYTHON -m checks.native_window --odin $odin --revision $rev --window minimal --policy on --case recovery --disconnect --out "out\$rev\disconnect"
+```
+
+See [Windows measurements](../bench/README.md#single-windows-tester) for
+the separate benchmark checks. Neither the native checks nor their startup
+diagnostics yield a RAM comparison.
+
+## Preflight and engine-only build commands
 
 Run Stage 0 preflight in a dedicated x64 PowerShell process:
 

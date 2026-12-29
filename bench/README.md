@@ -1,8 +1,8 @@
 # Odin measurements
 
 Run from the repository root using Python 3.12 or newer. The benchmark and offline
-tests use the standard library. P4 owns the only native collector. A Windows test,
-functional smoke or synthetic trace cannot establish a macOS performance result.
+tests use the standard library. The Windows and Darwin collectors keep separate
+series. Functional smokes and synthetic traces do not measure performance.
 
 ## Verify on Jae
 
@@ -15,8 +15,8 @@ input file hashes before running or replaying. A changed release needs a new bas
 ```powershell
 uv run --no-project --python 3.12 python -m unittest discover -s bench/tests -t . -v
 uv run --no-project --python 3.12 python -m unittest -v workload.test_workload
-uv run --no-project --python 3.12 python -m bench plan --suite final
-uv run --no-project --python 3.12 python -m bench verify-smoke evidence/mac/66b4445/on08-24.json --tabs 24 --variant full-on --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126
+uv run --no-project --python 3.12 python -m bench plan --system Darwin --suite final
+uv run --no-project --python 3.12 python -m bench verify-smoke evidence/mac/66b4445/on08-24.json --tabs 24 --variant full-on --revision 66b44458cbb5723b1b4d075e1521e749c4b9f126 --system Darwin
 ```
 
 `verify-smoke` replays a functional record on Jae without launching a browser.
@@ -42,6 +42,76 @@ These runs do not test Darwin, the native pipe, AppKit or Servo.
 ```powershell
 uv run --no-project --python 3.12 --with websockets==17.4 python -m bench.tests.chrome_control --out out/jae-final-checks.json
 ```
+
+## Single Windows tester
+
+Use the [x64 media build](../scripts/windows.md#build-and-launch-the-native-browser)
+on one Windows 11 desktop. Use the same display, scaling, system boot, power
+source, power plan and battery saver setting for a series. Allow an unobscured
+1280 by 800 logical window. The timed collector needs Python 3.13 or newer
+with a high-resolution monotonic performance counter. The environment helper
+sets `ODIN_MEDIA_PREFIX` for SDK identity checks. Run each command separately.
+Use a new output path on every attempt. The commands below pin the tested
+`1de9e64` release because docs-only commits change `HEAD`. Replace `$rev` with
+a new build's printed revision when available.
+
+```powershell
+. .\scripts\windows-env.ps1
+Set-OdinWindowsEnvironment
+$rev = '1de9e64342afe30bf3d458af280c4f3886e5d68b'
+$odin = Join-Path $PWD "out\$rev\minimal-media\odin.exe"
+uv run --no-project --python 3.13 python -m bench plan --system Windows --suite minimal-final
+uv run --no-project --python 3.13 python -m checks.chrome_visibility --balanced --out "out\$rev\visibility"
+uv run --no-project --python 3.13 python -m bench smoke --browser chrome --tabs 24 --out "out\$rev\chrome-24"
+uv run --no-project --python 3.13 python -m bench smoke --browser odin --odin $odin --revision $rev --window minimal --policy on --tabs 24 --out "out\$rev\minimal-on-24"
+uv run --no-project --python 3.13 python -m bench verify-smoke "out\$rev\minimal-on-24\smoke.json" --system Windows --variant minimal-on --revision $rev --tabs 24
+uv run --no-project --python 3.13 python -m bench probe
+```
+
+Repeat the smokes with 1 and 8 tabs, then check minimal policy off. A
+functional pass tests the requested interactions and protected work. It
+does not establish memory savings. The probe checks attribution with a real
+child and grandchild. Defer timing whenever the probe or the visibility
+diagnostic fails, a competing browser, build or test is running, the machine
+is busy or the display is off. Leave personal profiles and sessions alone.
+
+The Windows launcher assigns the suspended root process to a private Job
+Object before allowing it to run. Each sample sums
+[private working set](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex2)
+once per live member, including helpers. The collector checks process
+creation times, retries changed process sets for up to 60 ms, and records
+the retry count on each sample.
+A scored sample that still contains the GStreamer plugin scanner is invalid.
+Private commit and shared commit stay separate. A fall in resident memory
+without lower private commit makes the comparison inconclusive. Windows
+bytes and Mac physical footprint use different accounting. Report each
+system separately, even on identical workloads.
+
+The collector rejects low-memory notifications, memory load above 80% or
+less than 2 GiB of available physical memory. It checks the active session,
+input desktop and screen saver and keeps the system and display awake
+during a trial. A monitor that is already asleep can escape detection.
+Only use `--quiet-confirmed` after personally verifying quiet conditions
+and an active display. The policy retains tabs under normal pressure.
+Injected recovery checks belong outside a measured series.
+
+After all gates pass, start with `scale-1`, then `scale-8`, `baseline`,
+`policy` and `minimal-final`, checking each report before proceeding.
+For example, in a verified quiet session run the following commands.
+
+```powershell
+$suite = 'scale-1'
+uv run --no-project --python 3.13 python -m bench run --suite $suite --odin $odin --revision $rev --quiet-confirmed --out "out\$rev\$suite"
+uv run --no-project --python 3.13 python -m bench report "out\$rev\$suite"
+```
+
+Windows `minimal-final` uses five pairs of Chrome Balanced and minimal
+policy on at 24 tabs. It is descriptive and Windows only. It is excluded from
+Darwin plans. Because this minimal Windows build supports only `--window minimal`,
+the `ui`, `final` and `stress` suites (which require `full-on`) are unavailable
+on Windows until a full window exists. A full-window `final` comparison is
+required for a product decision. Historical Mac functional evidence without a
+platform field replays as Darwin.
 
 ## Single Mac tester
 
@@ -112,19 +182,22 @@ python3.12 -m bench report "out/$REV/final" --json
 python3.12 -m bench run --suite stress --odin "$FULL" --revision "$REV" --quiet-confirmed --out "out/$REV/stress"
 ```
 
-| Suite | Tabs | Pairs | Reference | Candidate |
-| --- | ---: | ---: | --- | --- |
-| scale-1 | 1 | 1 | Chrome Balanced | Minimal, policy off |
-| scale-8 | 8 | 1 | Chrome Balanced | Minimal, policy off |
-| baseline | 24 | 2 | Chrome Balanced | Minimal, policy off |
-| policy | 24 | 2 | Minimal, policy off | Minimal, policy on |
-| ui | 24 | 2 | Minimal, policy on | Full, policy on |
-| final | 24 | 5 | Chrome Balanced | Full, policy on |
-| stress | 38 | 1 | Chrome Balanced | Full, policy on |
+| Suite | Tabs | Pairs | Reference | Candidate | Platform |
+| --- | ---: | ---: | --- | --- | --- |
+| scale-1 | 1 | 1 | Chrome Balanced | Minimal, policy off | Mac, Windows |
+| scale-8 | 8 | 1 | Chrome Balanced | Minimal, policy off | Mac, Windows |
+| baseline | 24 | 2 | Chrome Balanced | Minimal, policy off | Mac, Windows |
+| policy | 24 | 2 | Minimal, policy off | Minimal, policy on | Mac, Windows |
+| minimal-final | 24 | 5 | Chrome Balanced | Minimal, policy on | Windows only (descriptive) |
+| ui | 24 | 2 | Minimal, policy on | Full, policy on | Mac (unavailable on minimal Windows build) |
+| final | 24 | 5 | Chrome Balanced | Full, policy on | Mac (unavailable on minimal Windows build) |
+| stress | 38 | 1 | Chrome Balanced | Full, policy on | Mac (unavailable on minimal Windows build) |
 
 The optional scale cases isolate collection and background behavior before the
 baseline. Odd pairs start with the reference. Even pairs reverse the order. Policy and UI
-checks run the same full binary with different launch switches. The 38-tab
+checks run the same full binary with different launch switches. On Windows,
+`minimal-final` is descriptive and `ui`, `final` and `stress` are unavailable
+for this minimal build because they require `--window full`. The 38-tab
 case stays separate. Only `final` can meet or miss the 25% target.
 
 ## What counts
@@ -142,7 +215,7 @@ case stays separate. Only `final` can meet or miss the 25% target.
   At 38 tabs it is `[0, 152000)` ms with 608 points. A separate sampler uses
   absolute 250 ms deadlines. P4 allows up to 100 ms of scheduling lateness or
   enumeration time. Gaps, overruns and partial windows invalidate the series.
-- The collector uses [Darwin's per-process physical footprint](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/resource.h)
+- The Mac collector uses [Darwin's per-process physical footprint](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/resource.h)
   in bytes via `proc_pid_rusage`. It sums kernel ledger charges once per PID.
   There is no RSS fallback or additional shared-page deduction. This is a
   browser process total. It cannot identify every shared physical page.
@@ -190,8 +263,8 @@ case stays separate. Only `final` can meet or miss the 25% target.
   choices. Each browser has 100 standby attempts in the final series.
   Count returns at or below 250 ms. The proposed 95/100 gate remains open.
 
-Keep the entire output directory on the Mac for the lead's private return to
-Jae. `run.json` pins the schedule, host, build, library hashes and controls.
+Preserve the entire output directory on the test machine. Keep Mac evidence
+private when returning it to Jae. `run.json` pins the schedule, host, build, library hashes and controls.
 The engine hash is required for every suite. Every series with policy on
 also requires the recovery library hash. Failing to record a library across
 an entire series invalidates it even if every file agrees. Early policy-off
@@ -211,7 +284,8 @@ environment, smoke or evidence-loading failure.
 ## Odin control interface
 
 Launch the real binary with `--bench --profile-dir <empty-path> --window minimal|full
---policy off|on --width 1280 --height 800`. Use UTF-8 JSON lines over
+--policy off|on --width 1280 --height 800` (the current Windows build accepts
+`--window minimal` only). Use UTF-8 JSON lines over
 stdin/stdout, logs on stderr, one request at a time and increasing integer
 `seq`. Reply with `{"seq":1,"ok":true,"value":null}` or
 `{"seq":1,"ok":false,"error":"reason"}`. Startup allows 30 seconds, requests

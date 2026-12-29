@@ -6,7 +6,58 @@ Savings, trial medians, ranges and the number of standby returns within 250 ms
 are unmeasured. The 25% target is undecided. Neither profiling iteration has
 been used.
 
-## What stopped collection
+## Windows readiness
+
+The Windows build at [1de9e64](../evidence/jae/1de9e64/build.json)
+is a native x64 Win32 host using the same frozen pages and Servo adapter
+as the Mac. All Windows evidence below is functional. There are zero
+valid Windows timing pairs. Windows private working set and Mac physical
+footprint are separate metrics.
+
+[Nine functional runs](../evidence/jae/1de9e64/functional.jsonl) covered
+Chrome and minimal Odin with policy off and on. Each passed 3, 24 and 72
+actions at 1, 8 and 24 tabs respectively. All 297 actions replayed
+successfully. These Chrome smokes do not set or verify Memory Saver.
+A [separate diagnostic](../evidence/jae/1de9e64/visibility.json) confirmed
+Balanced settings, a single visible page and progress in the hidden timer.
+
+The [native window tests](../evidence/jae/1de9e64/window-off.jsonl) passed
+input, history, recovery, timer, transfer and media cases with policy off
+and [with policy on](../evidence/jae/1de9e64/window-on.jsonl). A
+[disconnected retry](../evidence/jae/1de9e64/window-drop.jsonl) also passed.
+The same release DLL passed [eight direct engine tests](../evidence/jae/1de9e64/adapter-fixtures.jsonl)
+and [three session sizes](../evidence/jae/1de9e64/adapter-sessions.jsonl).
+
+[Preflight](../evidence/jae/1de9e64/probe.json) exited 2 on memory pressure
+at 87% load (2,096,996,352 bytes available, low-memory notification 0),
+before reaching the process scan or child attribution. Neither the process
+scan nor child attribution was verified by that record. Across the nine runs
+in [functional.jsonl](../evidence/jae/1de9e64/functional.jsonl), ambient
+system-wide peak load reached 95%, minimum available physical memory fell to
+815,837,184 bytes (below 1 GiB), and the low-memory notification stayed false.
+Use these figures only to assess machine conditions. They cannot measure
+browser RAM, policy savings or return times.
+
+The [cold launch check](../evidence/jae/1de9e64/controls.json) starts with an
+empty GStreamer registry and passed with one live process when `info` returned
+(4.265 s). The host finishes media initialization before acknowledging its
+first control request. As development and test observations outside the
+retained `1de9e64` records, earlier runs reported readiness while a plugin
+scanner was active and hit transient graphics-cache locks at shutdown. The
+host retries transient cleanup lock errors for up to ten seconds and surfaces
+any remaining failure, and the tests verify removal of disposable profiles.
+
+Use the [Windows protocol](README.md#single-windows-tester) for controlled
+collection. Keep the desktop quiet and unlocked. Do not close personal
+applications on someone else's behalf. Record pressure, the power plan,
+the session and the boot identity throughout each series. A smaller
+resident set with no reduction in private commit is inconclusive.
+The minimal window can run `scale-1`, `scale-8`, `baseline`, `policy` and the
+descriptive Windows-only `minimal-final`. The `ui`, `final` and `stress` suites
+require `--window full` and are unavailable for this minimal Windows build.
+Only a controlled full-window `final` result can settle the target.
+
+## What stopped collection on the Mac
 
 | Check on the same M2 Pro | Result |
 | --- | --- |
@@ -59,9 +110,12 @@ No unrelated apps were closed to obtain a quiet machine.
   Releasing a view does not establish how many bytes Servo reclaimed. Automatic
   release responds to actual pressure signals. A quiet run may have no releases.
 
-## Exact next run
+## Exact next run (Mac)
 
-Use the same test-only Mac after its owner has unlocked the session and
+This section covers the next timed run on the Apple Silicon MacBook Pro (for
+Windows, see [Windows readiness](#windows-readiness) and the
+[Windows protocol](README.md#single-windows-tester)). Use the same test-only
+Mac after its owner has unlocked the session and
 finished with Chrome. Leave other apps alone. Wait for normal memory pressure,
 a stable power source and an unobscured 1280 × 800 point window. Stop project
 builds, stress and other UI automation on this Mac during collection. Use
@@ -126,8 +180,11 @@ Keep every `run.json`, `trial-NN.json` and report for private, checksum-verified
 return to Jae. Replay from the raw files on Jae with `python -m bench report
 <series-directory>`. Never select only successful trials from different series.
 
-## Decision rule
+## Decision rule (Mac)
 
+This section summarizes the MacBook Pro decision rule. Windows uses its own
+separate series with private working set plus the private-commit
+non-regression rule in [Single Windows tester](README.md#single-windows-tester).
 The [protocol](README.md) uses one fresh browser at a time. Two pairs each
 compare the baseline, policy switch and product window. Five final pairs
 alternate order between Chrome Balanced and Odin full on. Count all helpers
