@@ -21,11 +21,11 @@ private final class ServoPage {
     var phase = Phase.loading
     var visible = false
 
-    init(_ command: PageCommand, raw: OpaquePointer, surface: ServoSurface) {
+    init(_ command: PageCommand, raw: OpaquePointer, surface: ServoSurface, viewport: ServoViewport) {
         self.command = command
         self.raw = raw
         self.surface = surface
-        viewport = surface.viewport
+        self.viewport = viewport
     }
 
     func close() {
@@ -208,13 +208,13 @@ final class ServoEngine: BrowserEngine {
                 existing.map { !odin_ready($0.raw) } == true))
         if replace {
             let surface = existing?.surface ?? ServoSurface(key: key, owner: self)
-            let size = surface.viewport
+            let size = existing?.viewport ?? selected.flatMap { pages[$0]?.viewport } ?? surface.viewport
             guard let handle = odin_open(raw, command.generation, address, command.kind == .restore,
                                          size.width, size.height, size.scale) else {
                 emit(command, .failed, ServoFailure.last.message)
                 return
             }
-            let page = ServoPage(command, raw: handle, surface: surface)
+            let page = ServoPage(command, raw: handle, surface: surface, viewport: size)
             if existing?.visible == true {
                 guard odin_display(handle, true, selected == key) else {
                     emit(command, .failed, ServoFailure.last.message)

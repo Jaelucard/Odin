@@ -66,6 +66,7 @@ final class ServoSurface: NSView {
 
     func clear() {
         image = nil
+        layer?.contents = nil
         needsDisplay = true
     }
 

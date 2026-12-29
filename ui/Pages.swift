@@ -59,7 +59,10 @@ extension ProductWindowController {
         let displayed = state.visible
         let activeKeys = Set(displayed.map(\.key))
         for key in Array(hosts.keys) where !activeKeys.contains(key) {
-            hosts.removeValue(forKey: key)?.removeFromSuperview()
+            if let host = hosts.removeValue(forKey: key) {
+                host.surface?.removeFromSuperview()
+                host.removeFromSuperview()
+            }
             resizeLedger[key] = nil
         }
         let split = state.currentTab?.split == true
@@ -187,16 +190,15 @@ extension ProductWindowController {
             }
             return
         }
+        if view.frame != body.bounds { view.frame = body.bounds }
+        view.autoresizingMask = [.width, .height]
         if view.superview !== body {
             body.clearContents()
             body.addSubview(view)
             host.surface = view
-            host.generation = page.generation
             resizeLedger[page.key] = nil
         }
         host.generation = page.generation
-        if view.frame != body.bounds { view.frame = body.bounds }
-        view.autoresizingMask = [.width, .height]
         if resizeLedger[page.key] != body.bounds.size && width > 0 && height > 0 {
             resizeLedger[page.key] = body.bounds.size
             engine.send(PageCommand(kind: .resize, key: page.key, generation: page.generation))
