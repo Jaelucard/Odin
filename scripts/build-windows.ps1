@@ -2,6 +2,7 @@ param([switch]$Offline, [switch]$Development)
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\windows-env.ps1"
+. "$PSScriptRoot\windows-package.ps1"
 Set-OdinWindowsEnvironment
 
 function Invoke-OdinCargo {
@@ -52,12 +53,12 @@ try {
         }
         $build = [ordered]@{revision=$revision; system='Windows'; components=$hashes; development=[bool]$Development}
         [IO.File]::WriteAllText("$stage\build.json", ($build | ConvertTo-Json -Depth 3), [Text.UTF8Encoding]::new($false))
-        if (Test-Path -LiteralPath $dest) { throw "Refusing to replace an existing build in $dest" }
-        [IO.Directory]::Move($stage, $dest)
+        $expected = [ordered]@{}
+        foreach ($key in $hashes.Keys) { $expected[$key] = $hashes[$key] }
+        $expected['build.json'] = Get-OdinFileHash -Path "$stage\build.json"
+        Move-OdinPackage -Source $stage -Destination $dest -Components $expected
     } finally {
-        if (Test-Path -LiteralPath $stage) {
-            Remove-Item -LiteralPath $stage -Recurse -Force
-        }
+        Remove-OdinStage -Path $stage
     }
     Write-Output "Verified $revision"
     Write-Output "$dest\odin.exe"
