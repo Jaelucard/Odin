@@ -71,11 +71,31 @@ page to Visit Later. Stop the server with Control-C after the trial.
 | Task | Shortcut |
 | --- | --- |
 | Focus address, new tab, close tab, reload | ⌘L, ⌘T, ⌘W, ⌘R |
+| Find in page, reopen closed tab | ⌘F, ⇧⌘T |
 | Back, forward, cycle tabs | ⌘[, ⌘], Control-Tab |
 | Commands, overview, settings | ⇧⌘P, ⇧⌘O, ⌘, |
 | Bookmark, Visit Later, sidebar, library | ⌘D, ⇧⌘D, ⌥⌘S, ⌥⌘B |
 | Link or unlink, switch panes, focus divider | ⇧⌘S, ⌥⌘P, ⌥⌘D |
 | Tab information, resource controls | ⌥⌘I, ⌥⌘R |
+
+### Follow links and search the page
+
+In the full window, middle-click a link or use Command-click on Mac or
+Ctrl-click on Windows to open it in the background. Right-click a link to
+open it beside the current page or save it to Visit Later without fetching
+the target. Open beside works with a single unpinned source tab.
+
+Use Command-F or Ctrl+F to search the active pane. Enter and Shift-Enter
+move between matches and wrap around. Escape closes Find. The current
+match uses the page selection. Find scans individual text nodes in the
+loaded main document. It skips hidden elements, text areas and select
+controls. It does not search inside frames, across element boundaries or
+through shadow roots. Page scripts can observe the selection. Keep search
+terms nonsensitive in this prototype.
+
+Typing, clicking and scrolling can start on an interactive, focused page
+while resources are still loading. Find, link actions and confirmation of
+a successful restore wait for the final load.
 
 ### What survives a restart
 
@@ -85,17 +105,31 @@ links, titles and sometimes navigation hints. The recovery store tracks
 addresses, titles, pin and keep choices, selection and navigation generations.
 URLs may include query strings. There is no draft backup.
 
-- Only the selection and Keep running pages can start automatically on restart,
+- Odin saves workspace names, web tab order, groups, folds, pins, split
+  panes and their proportions, the active pane, the search provider and
+  selected display and history settings. A previous session without layout
+  metadata opens as individual pages. Use a disposable profile for testing.
+  Older builds may reject the updated session format.
+- The selected page, visible split peer and Keep running pages can start on restart,
   and only for requests the application can repeat. Other eligible pages wait
   for selection. **Review address** puts an uncertain or edited page’s URL in
   the address field of a new tab. Check it before pressing Return. Doing so
   requests the URL with a fresh GET. The original request and any POST body
-  stay out of that navigation. Scroll positions and split layouts are lost.
-- Ordinary web pages keep their source tab when saved to Visit Later. Reopening
-  an unverified link keeps its entry. The isolated fixture workflow exercises
-  closing a verified source and consuming its temporary entry after exact
-  content confirmation and a verified session save. Only verified workload pages can be
-  automatically released under pressure, even with `--policy on`.
+  stay out of that navigation. Scroll positions and drafts are not restored.
+- Reopen a recently closed tab with Shift-Command-T or Ctrl+Shift+T,
+  or search Commands for recently closed pages. Each regular profile
+  remembers up to 25 eligible addresses for this session. Clearing history
+  clears the list. Turning history off stops recording new entries.
+- Visit Later can park a verified, passive HTML page after a successful
+  library save. The engine checks for a repeatable GET, a complete 200
+  response and readable content. Scripts, forms, media, frames, edits and
+  uncertain state prevent automatic closure. Reopening a parked page must
+  match its saved URL, title and body text fingerprint and pass a session
+  save before Odin removes the temporary entry. Plain links remain saved.
+- Automatic unloading stays off by default. With `--policy on`, memory
+  pressure can release eligible hidden reading pages, dormant first and
+  then least recently used standby pages. Selecting a released tab
+  requests it again. Keep loaded, Keep running and split panes are protected.
 - `--minimal` opens the comparison window. `--simulate` opens a labelled
   interface demo with synthetic pages and profiles. Extra profiles and private
   windows remain simulation-only. Search asks for a provider on first use.

@@ -118,11 +118,13 @@ engine_api! {
     resize(Borrowed, u32, u32, f32) -> bool;
     animating(Borrowed) -> bool;
     ready(Borrowed) -> bool;
+    interactive(Borrowed) -> bool;
     recheck_pending(Borrowed) -> bool;
     has_edits(Borrowed) -> bool;
     script_errors(Borrowed) -> u32;
     can_unload(Borrowed) -> bool;
     restartable(Borrowed, Text) -> bool;
+    read_identity(Borrowed, Text) -> u64;
     poll(Handle, *mut RawEvent) -> bool;
     evaluate(Borrowed, u64, Text) -> bool;
     frame(Borrowed, *mut RawFrame) -> bool;
@@ -283,6 +285,10 @@ impl Page {
         unsafe { (self.engine.api.ready)(self.raw.as_ptr()) }
     }
 
+    pub fn interactive(&self) -> bool {
+        unsafe { (self.engine.api.interactive)(self.raw.as_ptr()) }
+    }
+
     pub fn edited(&self) -> bool {
         unsafe { (self.engine.api.has_edits)(self.raw.as_ptr()) }
     }
@@ -298,6 +304,12 @@ impl Page {
     pub fn restartable(&self, url: &str) -> bool {
         text(url)
             .is_ok_and(|s| unsafe { (self.engine.api.restartable)(self.raw.as_ptr(), s.as_ptr()) })
+    }
+
+    pub fn read_identity(&self, url: &str) -> Option<String> {
+        let url = CString::new(url).ok()?;
+        let value = unsafe { (self.engine.api.read_identity)(self.raw.as_ptr(), url.as_ptr()) };
+        (value != 0).then(|| format!("{value:016x}"))
     }
 
     pub fn poll(&mut self) -> Result<Option<Message>, String> {

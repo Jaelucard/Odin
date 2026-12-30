@@ -182,6 +182,8 @@ pub struct Tab {
     pub pinned: bool,
     #[serde(default)]
     pub private: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_identity: Option<String>,
 }
 
 /// Only page metadata. History is display data, never an instruction to replay requests.
@@ -203,6 +205,8 @@ pub struct Recovery {
     pub last_visit_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub visit_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_identity: Option<String>,
 }
 
 impl Recovery {
@@ -223,6 +227,7 @@ impl Recovery {
             icon: None,
             last_visit_ms: None,
             visit_count: None,
+            read_identity: None,
         }
     }
 
@@ -230,12 +235,9 @@ impl Recovery {
         if tab.private {
             return Err(Error::Private);
         }
-        Ok(Self::new(
-            tab.key.clone(),
-            tab.generation,
-            &tab.url,
-            &tab.title,
-        ))
+        let mut record = Self::new(tab.key.clone(), tab.generation, &tab.url, &tab.title);
+        record.read_identity.clone_from(&tab.read_identity);
+        Ok(record)
     }
 
     pub(crate) fn validate(&self, profile: &str) -> Result<(), Error> {
@@ -245,7 +247,14 @@ impl Recovery {
         if self.key.profile != profile {
             return Err(Error::WrongProfile);
         }
-        if !self.key.valid() || self.generation == 0 {
+        if !self.key.valid()
+            || self.generation == 0
+            || self.read_identity.as_ref().is_some_and(|id| {
+                id.len() != 16
+                    || !id.bytes().all(|c| c.is_ascii_hexdigit())
+                    || id == "0000000000000000"
+            })
+        {
             return Err(Error::InvalidRecord);
         }
         Ok(())

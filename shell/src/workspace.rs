@@ -433,3 +433,98 @@ impl Workspace {
         }
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Project {
+    pub name: String,
+    pub space: Workspace,
+}
+
+impl Project {
+    pub fn new(name: String) -> Self {
+        Self {
+            name,
+            space: Workspace::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Desktop {
+    pub projects: Vec<Project>,
+    pub active: usize,
+    pub provider: Option<String>,
+    pub show_history: bool,
+    pub compact_titles: bool,
+    pub separate_addresses: bool,
+    pub minimum_tab_width: i32,
+    #[serde(default)]
+    pub strip: bool,
+}
+
+impl Desktop {
+    pub fn reconcile<'a>(
+        &mut self,
+        pages: impl IntoIterator<Item = (&'a str, bool)>,
+        selected: Option<&str>,
+    ) -> Result<(), String> {
+        if self.active >= self.projects.len()
+            || !matches!(self.minimum_tab_width, 120 | 140 | 160)
+            || self
+                .provider
+                .as_deref()
+                .is_some_and(|p| !crate::PROVIDERS.contains(&p))
+        {
+            return Err("Invalid workspace settings".into());
+        }
+        let valid: std::collections::BTreeMap<_, _> = pages.into_iter().collect();
+        let mut found = BTreeSet::new();
+        for (index, project) in self.projects.iter_mut().enumerate() {
+            if project.name.trim().is_empty() || project.name.contains('\0') {
+                return Err("Invalid workspace name".into());
+            }
+            let space = &mut project.space;
+            space.validate()?;
+            space.tabs.retain_mut(|tab| {
+                tab.pages.retain(|id| valid.contains_key(id.as_str()));
+                if tab.pages.is_empty() {
+                    return false;
+                }
+                if !tab.pages.contains(&tab.active) {
+                    tab.active.clone_from(&tab.pages[0]);
+                }
+                true
+            });
+            for tab in &space.tabs {
+                for id in &tab.pages {
+                    if !found.insert(id.clone()) || valid[id.as_str()] != (tab.pin != Pin::None) {
+                        return Err("Inconsistent workspace page".into());
+                    }
+                }
+            }
+            space.folded.retain(|name| {
+                space
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.group.as_ref() == Some(name))
+            });
+            if space.current().is_none() {
+                space.selected = space.tabs.first().map(|t| t.active.clone());
+            }
+            if let Some(id) = selected {
+                if let Ok(tab) = space.index(id) {
+                    self.active = index;
+                    space.tabs[tab].active = id.to_owned();
+                    space.selected = Some(id.to_owned());
+                }
+            }
+            space.validate()?;
+        }
+        if found.len() != valid.len() || selected.is_some_and(|id| !found.contains(id)) {
+            return Err("Missing workspace page".into());
+        }
+        Ok(())
+    }
+}

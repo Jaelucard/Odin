@@ -68,6 +68,14 @@ pub enum Verdict {
     Failed(String),
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum InputState {
+    Waiting,
+    Parsed,
+    Checking,
+    Interactive,
+}
+
 #[derive(Debug)]
 pub struct Navigation {
     pub generation: u64,
@@ -78,6 +86,8 @@ pub struct Navigation {
     complete: bool,
     waiting_for_traversal: bool,
     checking: bool,
+    input: InputState,
+    input_attempts: u16,
     checks_deferred: u16,
     followup: bool,
     result: Option<bool>,
@@ -94,6 +104,8 @@ impl Navigation {
             complete: false,
             waiting_for_traversal: false,
             checking: false,
+            input: InputState::Waiting,
+            input_attempts: 0,
             checks_deferred: 0,
             followup: false,
             result: None,
@@ -110,6 +122,45 @@ impl Navigation {
 
     pub fn restoring(&self) -> bool {
         self.restore_url.is_some()
+    }
+
+    pub fn body_available(&mut self) {
+        if self.input == InputState::Waiting {
+            self.input = InputState::Parsed;
+        }
+    }
+
+    pub fn input_probe(&mut self) -> Option<Ticket> {
+        if self.input != InputState::Parsed
+            || self.input_attempts >= 600
+            || self.committed.is_none()
+            || !self.pending()
+            || self.complete
+            || self.restoring()
+            || self.waiting_for_traversal
+        {
+            return None;
+        }
+        self.input = InputState::Checking;
+        self.input_attempts += 1;
+        Some(self.ticket())
+    }
+
+    pub fn confirm_input(&mut self, ticket: Ticket, url: &str) -> bool {
+        if ticket != self.ticket() || self.input != InputState::Checking || !self.pending() {
+            return false;
+        }
+        if !url.is_empty() && self.committed.as_deref() == Some(url) {
+            self.input = InputState::Interactive;
+            false
+        } else {
+            self.input = InputState::Parsed;
+            !self.complete
+        }
+    }
+
+    pub fn early_input(&self) -> bool {
+        self.pending() && self.input == InputState::Interactive && !self.waiting_for_traversal
     }
 
     // An unavailable Back/Forward action still consumes the command generation.
@@ -139,12 +190,14 @@ impl Navigation {
 
     fn invalidate(&mut self) {
         self.revision += 1;
+        self.input_attempts = 0;
         self.checking = false;
         self.checks_deferred = 0;
     }
 
     pub fn started(&mut self) {
         self.load += 1;
+        self.input = InputState::Waiting;
         // Links and script can replace a verified document without a host
         // command. Verify the new document before allowing input or release,
         // but never report a second success for the old command.
@@ -158,6 +211,9 @@ impl Navigation {
     }
 
     pub fn commit(&mut self, url: String) {
+        if self.input != InputState::Waiting {
+            self.input = InputState::Parsed;
+        }
         self.invalidate();
         self.committed = Some(url);
     }
@@ -242,6 +298,95 @@ mod tests {
     use super::*;
 
     const PAGE: &str = "http://127.0.0.1:8000/a?query=1";
+
+    #[test]
+    fn long_running_parsers_do_not_poll_forever_or_use_final_verification_retries() {
+        let mut nav = Navigation::new(3, None);
+        nav.commit(PAGE.into());
+        nav.body_available();
+        for _ in 0..600 {
+            let check = nav.input_probe().unwrap();
+            assert!(nav.confirm_input(check, ""));
+        }
+        assert_eq!(nav.input_probe(), None);
+        nav.complete();
+        let final_check = nav.probe().unwrap();
+        assert!(nav.wait_for_document(final_check));
+        assert_eq!(nav.probe(), Some(final_check));
+    }
+
+    #[test]
+    fn input_does_not_finish_a_load_or_authorize_restore() {
+        let mut nav = Navigation::new(3, None);
+        nav.body_available();
+        assert_eq!(nav.input_probe(), None);
+        nav.commit(PAGE.into());
+        let first = nav.input_probe().unwrap();
+        assert_eq!(nav.input_probe(), None);
+        assert!(nav.confirm_input(first, ""));
+        assert!(!nav.early_input());
+        let next = nav.input_probe().unwrap();
+        assert!(!nav.confirm_input(next, PAGE));
+        assert!(nav.early_input());
+        assert!(!nav.ready());
+        assert_eq!(nav.probe(), None);
+        nav.complete();
+        let check = nav.probe().unwrap();
+        assert!(nav.early_input());
+        assert!(matches!(
+            nav.verify(check, Ok(PAGE.into())),
+            Some(Verdict::Success(_))
+        ));
+        assert!(nav.ready());
+        assert!(!nav.early_input());
+
+        let mut restore = Navigation::new(1, Some(PAGE.into()));
+        restore.commit(PAGE.into());
+        restore.body_available();
+        assert_eq!(restore.input_probe(), None);
+        assert!(!restore.early_input());
+    }
+
+    #[test]
+    fn stale_input_probes_cannot_target_a_replacement_or_failed_page() {
+        let mut nav = Navigation::new(1, None);
+        nav.commit(PAGE.into());
+        nav.body_available();
+        let stale = nav.input_probe().unwrap();
+        nav.commit(format!("{PAGE}#updated"));
+        let current = nav.input_probe().unwrap();
+        assert!(!nav.confirm_input(stale, PAGE));
+        assert!(!nav.early_input());
+        assert!(nav.confirm_input(current, PAGE));
+        let stale = nav.input_probe().unwrap();
+        nav.started();
+        assert_eq!(nav.input_probe(), None);
+        nav.body_available();
+        nav.commit(PAGE.into());
+        let current = nav.input_probe().unwrap();
+        assert!(!nav.confirm_input(stale, PAGE));
+        assert!(!nav.early_input());
+        assert!(!nav.confirm_input(current, PAGE));
+        assert!(nav.early_input());
+        nav.fail("stopped");
+        assert!(!nav.early_input());
+        assert_eq!(nav.input_probe(), None);
+    }
+
+    #[test]
+    fn pending_traversals_hold_input_until_their_document_is_known() {
+        let mut nav = Navigation::new(2, None);
+        nav.wait_for_traversal();
+        nav.commit(PAGE.into());
+        nav.body_available();
+        assert_eq!(nav.input_probe(), None);
+        nav.traversed(false);
+        let current = nav.input_probe().unwrap();
+        assert!(!nav.confirm_input(current, PAGE));
+        assert!(nav.early_input());
+        nav.started();
+        assert!(!nav.early_input());
+    }
 
     #[test]
     fn wait_for_document_is_bounded_and_cannot_revive_old_probes() {

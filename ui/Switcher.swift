@@ -22,6 +22,7 @@ extension ProductWindowController {
         case .page(let key): select(key)
         case .entry(let id): reopenEntry(id)
         case .visit(let url): go(url)
+        case .closed(let key): state.reopenClosed(key); refresh(.page)
         case .command(let action): perform(action)
         case .search(let query): webSearch(query, target: nil)
         }

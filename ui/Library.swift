@@ -36,6 +36,7 @@ struct SavedPage: Codable, Equatable {
     var scrollY: Double?
     var sourceKey: PageKey?
     var sourceGeneration: UInt64?
+    var readIdentity: String?
     var history: [String]
     var folderPath: String { folder.joined(separator: "/") }
 
@@ -236,7 +237,8 @@ extension ProductSession {
             inform("Already in Visit Later. The original tab is still open.", action: .library)
             return false
         }
-        let item = SavedPage(profile: profile, url: url, title: page.title, now: clock(), page: safeCandidate ? page : nil)
+        var item = SavedPage(profile: profile, url: url, title: page.title, now: clock(), page: safeCandidate ? page : nil)
+        if safeCandidate { item.readIdentity = readIdentity?(key, generation, url) }
         guard persist(records + [item]) else { return false }
         var release = false
         if safeCandidate {
@@ -248,7 +250,8 @@ extension ProductSession {
         // Confirmation may synchronously trigger navigation, edits, a split or a profile switch.
         let found = locate(key)
         let unchanged = key.profile == profile && found?.page === page && page.generation == generation && page.url == url
-        let approved = release && SharedShell.safety(page, split: found?.tab.split ?? true, linkOnly: linkOnly,
+        let approved = release && item.readIdentity == readIdentity?(key, generation, url) &&
+            SharedShell.safety(page, split: found?.tab.split ?? true, linkOnly: linkOnly,
                                                     persisted: records.contains(item), confirmed: release,
                                                     unchanged: unchanged)?.close == true
         if approved { close(key) }
@@ -293,6 +296,13 @@ extension ProductSession {
         navigate(page, kind: .open, to: item.url)
     }
 
+    func confirmsEntry(_ item: SavedPage, key: PageKey, generation: UInt64, url: String) -> Bool {
+        if let identity = item.readIdentity {
+            return readIdentity?(key, generation, url) == identity
+        }
+        return confirmReopen?(key, generation, url) ?? simulated
+    }
+
     // Only an exact success for the intended navigation may consume an entry.
     // A 200 response at a sign-in page, a redirect or a missing content check is not enough.
     func finishReopen(_ page: ProductPage, command: PageCommand, actual: String, ambiguous: Bool) {
@@ -301,7 +311,7 @@ extension ProductSession {
               command.generation == page.generation, command.url == records[index].url else { return }
         let entry = records[index]
         let matching = actual == entry.url && !ambiguous
-        let verified = matching && page.protections.isEmpty && (confirmReopen?(page.key, command.generation, actual) ?? simulated)
+        let verified = matching && page.protections.isEmpty && confirmsEntry(entry, key: page.key, generation: command.generation, url: actual)
         guard locate(page.key)?.page === page, page.generation == command.generation, page.savedID == id,
               page.url == actual, page.load == .ready, records.indices.contains(index), records[index] == entry else { return }
         guard verified && page.protections.isEmpty else {
@@ -343,7 +353,7 @@ extension ProductSession {
                 }
                 return
             }
-            let stillVerified = confirmReopen?(page.key, command.generation, actual) ?? simulated
+            let stillVerified = confirmsEntry(entry, key: page.key, generation: command.generation, url: actual)
             guard locate(page.key)?.page === page, page.generation == command.generation, page.savedID == id,
                   page.url == actual, page.load == .ready, records.indices.contains(index), records[index] == entry else { return }
             guard stillVerified && page.protections.isEmpty else {

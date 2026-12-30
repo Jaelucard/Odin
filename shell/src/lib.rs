@@ -3,7 +3,7 @@ mod workspace;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-pub use workspace::{Action, Pin, Tab, Workspace};
+pub use workspace::{Action, Desktop, Pin, Project, Tab, Workspace};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Layout {
@@ -193,9 +193,35 @@ pub fn search(text: &str, provider: Option<&str>) -> Result<Option<String>, Stri
     Ok(Some(format!("{endpoint}?q={query}")))
 }
 
+pub fn link_script(x: f64, y: f64) -> Result<String, String> {
+    if !x.is_finite() || !y.is_finite() || x < 0.0 || y < 0.0 {
+        return Err("Invalid link position".into());
+    }
+    Ok(format!("({})({x},{y})", include_str!("link.js")))
+}
+
+pub fn find_script(text: &str, index: i32) -> Result<String, String> {
+    if text.len() > 4096 {
+        return Err("Use a shorter search term.".into());
+    }
+    Ok(format!(
+        "({})({},{index})",
+        include_str!("find.js"),
+        json!(text)
+    ))
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
+    FindScript {
+        text: String,
+        index: i32,
+    },
+    LinkScript {
+        x: f64,
+        y: f64,
+    },
     Workspace {
         state: Workspace,
         action: Action,
@@ -249,6 +275,8 @@ pub fn request(bytes: &[u8]) -> Result<Value, String> {
         Request::Title { active, peer } => Ok(json!({ "title": title(&active, peer.as_deref()) })),
         Request::Address { text } => Ok(json!({"url":address(&text)?})),
         Request::Search { text, provider } => Ok(json!({"url":search(&text,provider.as_deref())?})),
+        Request::FindScript { text, index } => Ok(json!({"script":find_script(&text,index)?})),
+        Request::LinkScript { x, y } => Ok(json!({"script":link_script(x,y)?})),
         Request::Safety(input) => serde_json::to_value(input.decide()),
     }
     .map_err(|e| e.to_string())

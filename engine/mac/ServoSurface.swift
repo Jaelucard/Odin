@@ -14,9 +14,11 @@ struct ServoViewport: Equatable {
 }
 
 @MainActor
-final class ServoSurface: NSView {
+final class ServoSurface: NSView, ScriptableSurface {
     let key: PageKey
     weak var owner: ServoEngine?
+    var linkRequest: ((CGPoint, Bool) -> Void)?
+    private var linkButtons = Set<Int>()
     private var image: CGImage?
     private var mouseTracking: NSTrackingArea?
 
@@ -35,6 +37,11 @@ final class ServoSurface: NSView {
 
     var viewport: ServoViewport {
         ServoViewport(size: bounds.size, scale: window?.backingScaleFactor ?? 1)
+    }
+
+    func evaluate(_ script: String, completion: @escaping (String?) -> Void) {
+        guard let owner else { completion(nil); return }
+        owner.evaluate(script, for: key) { completion(try? $0.get()) }
     }
 
     override func viewDidMoveToWindow() {
@@ -124,10 +131,26 @@ final class ServoSurface: NSView {
     }
 
     private func pointer(_ event: NSEvent, _ action: Int32, button: UInt16 = 0) {
-        if action == ODIN_DOWN { window?.makeFirstResponder(self) }
         let local = convert(event.locationInWindow, from: nil)
         // NSView is bottom-left in points. Servo accepts top-left CSS pixels.
         let point = CGPoint(x: local.x - bounds.minX, y: bounds.maxY - local.y)
+        if action == ODIN_DOWN {
+            window?.makeFirstResponder(self)
+            linkButtons.remove(event.buttonNumber)
+            #if PRODUCT
+            let menu = event.type == .rightMouseDown ||
+                (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+            let background = event.buttonNumber == 2 ||
+                (event.type == .leftMouseDown && event.modifierFlags.contains(.command))
+            if menu || background {
+                linkButtons.insert(event.buttonNumber)
+                linkRequest?(point, !menu)
+                return
+            }
+            #endif
+        } else if action == ODIN_UP, linkButtons.remove(event.buttonNumber) != nil {
+            return
+        }
         var dx: CGFloat = 0, dy: CGFloat = 0
         if action == ODIN_WHEEL {
             let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 40

@@ -148,6 +148,10 @@ extension ProductWindowController {
         add(.bookmark)
         add(.library)
         add(.history)
+        menu.choice("Reopen closed tab   ⇧⌘T", enabled: !state.recentlyClosed.isEmpty) { [weak self] in
+            self?.state.reopenClosed()
+            self?.refresh(.page)
+        }
         menu.divider()
         if state.currentTab?.split == true {
             add(.switchPane)

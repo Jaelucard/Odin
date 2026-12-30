@@ -77,6 +77,8 @@ pub struct Record {
     pub generation: u64,
     pub url: String,
     pub title: String,
+    #[serde(rename = "readIdentity")]
+    pub read_identity: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -97,6 +99,7 @@ pub struct Session {
 pub struct Restart {
     pub session: Session,
     pub starts: Vec<Command>,
+    pub workspace: Option<odin_shell::Desktop>,
 }
 
 struct Api {
@@ -160,11 +163,15 @@ impl Store {
         Ok(())
     }
 
-    pub fn checkpoint(&self, tabs: &[Value], selected: Option<Key>) -> Result<(), String> {
-        if self
-            .0
-            .request(json!({"op":"checkpointTabs","tabs":tabs,"selected":selected}))?
-            != true
+    pub fn checkpoint(
+        &self,
+        tabs: &[Value],
+        selected: Option<Key>,
+        workspace: &odin_shell::Desktop,
+    ) -> Result<(), String> {
+        if self.0.request(
+            json!({"op":"checkpointTabs","tabs":tabs,"selected":selected,"workspace":workspace}),
+        )? != true
         {
             return Err("Session save failed".into());
         }
@@ -177,13 +184,8 @@ impl Store {
     }
 
     pub fn releases(&self) -> Result<Vec<Record>, String> {
-        let value = self.0.request(json!({"op":"entries"}))?;
-        let entries: Vec<(String, Record)> =
-            serde_json::from_value(value).map_err(|e| e.to_string())?;
-        Ok(entries
-            .into_iter()
-            .filter_map(|(kind, entry)| (kind == "unload").then_some(entry))
-            .collect())
+        let value = self.0.request(json!({"op":"releases"}))?;
+        serde_json::from_value(value).map_err(|e| e.to_string())
     }
 
     pub fn activate(&self, expected: &Command, background: bool) -> Result<(), String> {
@@ -197,9 +199,14 @@ impl Store {
         Ok(())
     }
 
-    pub fn confirm(&self, command: &Command, url: &str) -> Result<(), String> {
+    pub fn confirm(
+        &self,
+        command: &Command,
+        url: &str,
+        identity: Option<String>,
+    ) -> Result<(), String> {
         let value = self.0.request(json!({
-            "op":"confirm","confirmed":true,
+            "op":"confirm","confirmed":true,"readIdentity":identity,
             "event":{"command":command,"outcome":"succeeded","url":url}
         }))?;
         if value != "consumed" {

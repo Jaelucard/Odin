@@ -114,8 +114,16 @@ impl Managed {
         self.find(id).is_some_and(Tab::ready)
     }
 
+    pub fn interactive(&self, id: &str) -> bool {
+        self.find(id).is_some_and(Tab::interactive)
+    }
+
     pub fn verified(&self, id: &str) -> bool {
         self.find(id).is_some_and(Tab::verified)
+    }
+
+    pub fn read_identity(&self, id: &str) -> Option<String> {
+        self.find(id).and_then(Tab::read_identity)
     }
 
     pub fn has_saved_restore(&self, id: &str) -> bool {
@@ -218,6 +226,20 @@ impl Managed {
     }
 
     pub fn open(&mut self, id: &str, url: &str, fixture: Option<&Value>) -> Result<(), String> {
+        self.open_background(id, url, fixture)?;
+        if let Err(error) = self.select(id) {
+            self.tabs.pop();
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn open_background(
+        &mut self,
+        id: &str,
+        url: &str,
+        fixture: Option<&Value>,
+    ) -> Result<(), String> {
         if id.is_empty()
             || id.contains('\0')
             || self.find(id).is_some()
@@ -231,11 +253,9 @@ impl Managed {
             None => fixture.map(|f| Fixture::new(f, url)).transpose()?,
         };
         let page = self.engine.open(1, url, false, self.viewport)?;
-        self.tabs.push(Tab::new(id, url, fixture, page));
-        if let Err(error) = self.select(id) {
-            self.tabs.pop();
-            return Err(error);
-        }
+        let mut tab = Tab::new(id, url, fixture, page);
+        tab.last_interaction = self.start.elapsed().as_millis() as u64;
+        self.tabs.push(tab);
         Ok(())
     }
 
@@ -399,7 +419,7 @@ impl Managed {
 
     fn start_restore(&mut self, index: usize, background: bool) -> Result<(), String> {
         let tab = &mut self.tabs[index];
-        if !tab.restore.repeatable() || (tab.restore.release() && tab.fixture.is_none()) {
+        if !tab.restore.repeatable() {
             return Err("Missing recovery entry".into());
         }
         tab.generation = tab.next_generation()?;
@@ -451,16 +471,26 @@ impl Managed {
     }
 
     pub fn pressure(&mut self, level: &str) -> Result<Option<String>, String> {
+        self.pressure_except(level, |_| false)
+    }
+
+    pub fn pressure_except(
+        &mut self,
+        level: &str,
+        protected: impl Fn(&str) -> bool,
+    ) -> Result<Option<String>, String> {
         if !matches!(level, "normal" | "warning" | "critical") {
             return Err("Invalid pressure signal".into());
         }
         if !self.automatic || self.fault.is_some() || level == "normal" {
             return Ok(None);
         }
+        let now = self.start.elapsed().as_millis() as u64;
         let eligible: Vec<_> = self
             .tabs
             .iter()
-            .filter_map(Tab::release_candidate)
+            .filter(|tab| !protected(&tab.id))
+            .filter_map(|tab| tab.release_candidate(now))
             .collect();
         if eligible.is_empty() {
             return Ok(None);
@@ -483,7 +513,8 @@ impl Managed {
             || command.key != Key::test(&tab.id)
             || command.generation != tab.generation
             || command.url.is_some()
-            || tab.release_candidate().is_none()
+            || protected(&tab.id)
+            || tab.release_candidate(now).is_none()
         {
             let error = "Recovery store selected an unsafe release".to_owned();
             self.fault = Some(error.clone());
@@ -523,8 +554,11 @@ impl Managed {
 
     fn input_target(&mut self, id: &str) -> Result<&mut Page, String> {
         let index = self.index(id)?;
-        if self.selected() != Some(id) || !self.tabs[index].visible || !self.tabs[index].ready() {
-            return Err("A visible, loaded and focused page is required.".into());
+        if self.selected() != Some(id)
+            || !self.tabs[index].visible
+            || !self.tabs[index].interactive()
+        {
+            return Err("A visible, interactive and focused page is required.".into());
         }
         let tab = &mut self.tabs[index];
         tab.last_interaction = self.start.elapsed().as_millis() as u64;

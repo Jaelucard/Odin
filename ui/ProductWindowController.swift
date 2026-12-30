@@ -9,7 +9,9 @@ final class ProductWindow: NSWindow {
     }
     override func sendEvent(_ event: NSEvent) {
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) { product?.willClick(event) }
-        if event.type == .keyDown && product?.localKey(event) == true { return }
+        if event.type == .keyDown {
+            if product?.pageTools?.handleKey(event) == true || product?.localKey(event) == true { return }
+        }
         super.sendEvent(event)
     }
 }
@@ -35,7 +37,10 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
         get { state.onKeepChange }
         set { state.onKeepChange = newValue }
     }
-    var prefs = ProductPreferences()
+    var prefs: ProductPreferences {
+        get { state.preferences }
+        set { state.preferences = newValue }
+    }
     var profilePreferences = [String: ProductPreferences]()
     let board = ProductBoard()
     let stripRow = ProductBoard()
@@ -75,6 +80,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
     var noticeID: UUID?
     var popover: NSPopover?
     var switcher: ProductSwitcher?
+    var pageTools: ProductPageTools?
     var libraryOrder = LibraryOrder.frequency
     var librarySection = LibrarySection.later
     var libraryQuery = ""
@@ -223,6 +229,8 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         beforeClose?()
         isClosing = true
+        pageTools?.dismiss()
+        pageTools = nil
         engine.onEvent = nil
         for page in state.workspaces.flatMap(\.pages) where page.generation > 0 {
             engine.send(PageCommand(kind: .close, key: page.key, generation: page.generation))
@@ -284,8 +292,10 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
             let height = board.bounds.height
             let profileChanged = previousProfile != state.profile
             if profileChanged {
-                if !previousProfile.isEmpty { profilePreferences[previousProfile] = prefs }
-                prefs = profilePreferences[state.profile] ?? ProductPreferences()
+                if !previousProfile.isEmpty {
+                    profilePreferences[previousProfile] = prefs
+                    prefs = profilePreferences[state.profile] ?? ProductPreferences()
+                }
                 previousProfile = state.profile
                 dismissSwitcher(restore: false)
                 popover?.close()
@@ -336,6 +346,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
             buildTabs(reveal: changed || tabChanged)
             buildToolbar()
             showPages(layout)
+            updatePageTools()
             if state.sidebar { buildLibrary(in: sidebar, side: true) }
             else { sidebar.clearContents() }
             showNotice()
@@ -382,6 +393,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func willClick(_ event: NSEvent) {
+        pageTools?.pendingMenu = nil
         guard switcher == nil else { return }
         pageFocusRequest = nil
         let click = board.convert(event.locationInWindow, from: nil)
@@ -414,7 +426,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
         let collection = entire ? found.tab.pages : [page]
         if collection.contains(where: { !$0.protections.isEmpty }) &&
             !confirm("Close with protected work?", "This page may still contain a draft or an active task.", accept: "Close anyway") { return }
-        state.close(page.key, entireTab: entire)
+        state.close(page.key, entireTab: entire, remember: true)
         refresh(.page)
     }
 }

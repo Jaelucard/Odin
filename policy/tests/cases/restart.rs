@@ -10,6 +10,35 @@ fn session_for(id: usize) -> Session {
 }
 
 #[test]
+fn interruption_after_unload_restore_keeps_deferred_generation_checkpointable() {
+    let scratch = Scratch::new();
+    let mut store = scratch.store();
+    let mut session = session_for(1);
+    let mut article = tab(2);
+    article.read_identity = Some("000000000000abcd".into());
+    let saved = Recovery::from_tab(&article).unwrap();
+    session.pages.push(SessionPage::from_tab(&article).unwrap());
+    store.save_session(session).unwrap();
+    Policy::new(true)
+        .prepare_unload(&mut store, Pressure::Critical, &article, saved.clone())
+        .unwrap();
+    let attempt = store.begin_restore(&article.key, &article.key, 2).unwrap();
+    drop(store);
+    let mut store = scratch.store();
+    let starts = store.restart().unwrap();
+    assert_eq!(starts.len(), 1);
+    assert_eq!(starts[0].key, key(1));
+    assert_eq!(store.session().selected, Some(key(1)));
+    assert_eq!(
+        store.session().pages[1].record.generation,
+        attempt.generation
+    );
+    assert_eq!(store.read(&article.key).unwrap(), Some(&saved));
+    store.save_session(store.session().clone()).unwrap();
+    assert_eq!(store.activate(&article.key).unwrap().generation, 3);
+}
+
+#[test]
 fn inactive_split_reservation_survives_an_interruption_without_stealing_selection() {
     let scratch = Scratch::new();
     let mut store = scratch.store();

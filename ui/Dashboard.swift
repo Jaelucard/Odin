@@ -146,9 +146,10 @@ extension ProductWindowController {
         let left = (width - col) / 2
         body.text("History", left, 18, col - 135, 39, size: 24, weight: .semibold)
         body.button("Clear this profile", x: left + col - 136, y: 24, w: 136, fill: Ink.tile) { [weak self] in
-            guard let self = self, self.confirm("Clear this session’s history?", "This removes entries from the current profile’s timeline.", accept: "Clear") else { return }
+            guard let self = self, self.confirm("Clear this session’s history?", "This clears the current profile’s timeline and recently closed tabs.", accept: "Clear") else { return }
             let profile = self.state.profile
             self.state.visits.removeAll { $0.key.profile == profile }
+            self.state.closed.removeAll { $0.key.profile == profile }
             self.refresh()
         }
         let rows = ProductBoard()

@@ -212,6 +212,19 @@ impl Tab {
         matches!(self.phase, Phase::Ready) && self.page.as_ref().is_some_and(Page::ready)
     }
 
+    pub fn interactive(&self) -> bool {
+        self.restore == Restore::Live
+            && matches!(
+                self.phase,
+                Phase::Ready
+                    | Phase::Pending {
+                        verification: None,
+                        ..
+                    }
+            )
+            && self.page.as_ref().is_some_and(Page::interactive)
+    }
+
     pub fn verified(&self) -> bool {
         self.confirmed
             && self.ready()
@@ -219,6 +232,17 @@ impl Tab {
                 .fixture
                 .as_ref()
                 .is_some_and(|f| f.intended == self.url)
+    }
+
+    pub fn read_identity(&self) -> Option<String> {
+        if self.fixture.is_some()
+            || !self.ready()
+            || self.restore != Restore::Live
+            || !self.scripts.is_empty()
+        {
+            return None;
+        }
+        self.page.as_ref()?.read_identity(&self.url)
     }
 
     pub fn set_retry_url(&mut self, url: Option<String>) {
@@ -248,31 +272,40 @@ impl Tab {
             confirmed_get: observed_get && (!classified || fixture_get),
             automatic: self.keep == Keep::Automatic,
             split: self.split,
-            link_only: !fixture_get || !observed_get,
+            link_only: (!fixture_get && self.read_identity().is_none()) || !observed_get,
             ..Safety::default()
         }
     }
 
-    pub fn release_candidate(&self) -> Option<Value> {
-        let fixture = self.fixture.as_ref()?;
+    pub fn release_candidate(&self, now_ms: u64) -> Option<Value> {
         let page = self.page.as_ref()?;
         if self.visible
             || self.restore != Restore::Live
             || self.keep != Keep::Automatic
             || self.split
             || !self.scripts.is_empty()
-            || !self.verified()
-            || !fixture.eligible()
             || !page.can_unload()
             || !page.restartable(&self.url)
             || page.script_errors() != 0
         {
             return None;
         }
+        let identity = self.read_identity();
+        let activity = match &self.fixture {
+            Some(f) if self.verified() && f.eligible() => f.role.as_str(),
+            None if identity.is_some() => {
+                if now_ms.saturating_sub(self.last_interaction) >= 600_000 {
+                    "dormant"
+                } else {
+                    "standby"
+                }
+            }
+            _ => return None,
+        };
         Some(json!({
             "key":Key::test(&self.id), "generation":self.generation, "url":self.url,
-            "title":self.title, "visible":self.visible, "activity":fixture.role,
-            "protection":fixture.protection,"load":self.phase.label(),"navigation":"get",
+            "title":self.title, "visible":self.visible, "activity":activity,
+            "protection":[],"load":self.phase.label(),"navigation":"get","readIdentity":identity,
             "lastInteractionMs":self.last_interaction, "keep":self.keep
         }))
     }
@@ -328,12 +361,18 @@ impl Tab {
                     );
                 }
                 if self.restore.release() {
-                    if !self.confirmed {
+                    let identity = if self.fixture.is_none() {
+                        self.page.as_ref().and_then(|p| p.read_identity(&self.url))
+                    } else {
+                        None
+                    };
+                    if !self.confirmed && identity.is_none() {
                         return Err("No independent confirmation for the saved page".into());
                     }
                     store.confirm(
                         &Command::restore(&self.id, self.generation, &self.url),
                         &self.url,
+                        identity,
                     )?;
                 }
                 if let Some(title) = self.restored_title.take().filter(|value| !value.is_empty()) {
@@ -482,7 +521,11 @@ impl Tab {
             self.message(message, store, events)?;
         }
         let now = Instant::now();
-        if matches!(self.phase, Phase::Pending { deadline, .. } if deadline <= now) {
+        if matches!(self.phase, Phase::Pending { .. }) && self.interactive() {
+            if let Phase::Pending { deadline, .. } = &mut self.phase {
+                *deadline = now + NAVIGATION_TIMEOUT;
+            }
+        } else if matches!(self.phase, Phase::Pending { deadline, .. } if deadline <= now) {
             self.finish(
                 Err("Navigation timed out. Retry in Servo.".into()),
                 store,
@@ -584,6 +627,7 @@ mod tests {
             generation: 2,
             url: PAGE.into(),
             title: "Saved".into(),
+            read_identity: None,
         };
 
         let mut tab = Tab::saved(record(), Some(safe.clone()), Keep::Automatic, Restore::Live);

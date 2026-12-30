@@ -11,6 +11,7 @@ impl Panel {
 
     fn title(self) -> &'static str {
         match self {
+            Self::Find => "Find in page",
             Self::Later => "Visit Later",
             Self::Bookmarks => "Bookmarks",
             Self::History => "History",
@@ -108,6 +109,37 @@ impl Chrome {
 
     pub(super) fn panel(&mut self, section: &Section, model: &Model, bottom: i32) {
         let mode = section.kind;
+        if mode == Panel::Find {
+            let w = self.size[0].min(482);
+            let x = self.size[0] - w;
+            let y = TOP + if model.panes.len() == 2 { HEADER } else { 0 };
+            let label = section.items.first().map_or("", |row| row.label.as_str());
+            self.show(PANEL_BOX, [x, y, w, 56], "", 0);
+            self.show(QUERY_BOX, [x + 9, y + 10, w - 280, 35], "", 0);
+            self.show(QUERY, [x + 16, y + 17, w - 295, 21], "", 0);
+            self.show(COUNT, [x + w - 265, y + 13, 92, 30], label, 0);
+            self.show(ORGANIZE, [x + w - 172, y + 12, 76, 32], "Previous", 0);
+            self.show(ACCEPT, [x + w - 90, y + 12, 48, 32], "Next", 0);
+            self.show(DISMISS, [x + w - 38, y + 12, 30, 32], "Close Find", 0);
+            let field = self.hwnd(QUERY);
+            if self
+                .model
+                .as_ref()
+                .and_then(|m| m.panel.as_ref())
+                .is_none_or(|p| p.kind != mode)
+            {
+                unsafe {
+                    SendMessageW(
+                        field,
+                        EM_SETCUEBANNER,
+                        1,
+                        wide(mode.title()).as_ptr() as isize,
+                    );
+                    SetWindowTextW(field, wide(&section.query).as_ptr());
+                }
+            }
+            return;
+        }
         let rail = mode.rail();
         let width = self.size[0];
         let w = if rail { SIDEBAR } else { (width - 40).min(652) };
@@ -329,7 +361,7 @@ impl Chrome {
             .model
             .as_ref()
             .and_then(|m| m.panel.as_ref())
-            .is_none_or(|p| p.kind == Panel::Edit)
+            .is_none_or(|p| matches!(p.kind, Panel::Edit | Panel::Find))
         {
             return;
         }

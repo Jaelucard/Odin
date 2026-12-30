@@ -2,7 +2,11 @@ use windows_sys::Win32::Foundation::RECT;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
+    Find,
+    FindStep(i32),
+    LinkAt(i32, i32, bool),
     New,
+    ReopenClosed,
     Close,
     ClosePane,
     Group,
@@ -43,6 +47,7 @@ pub enum Command {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
+    Find,
     Later,
     Bookmarks,
     History,
@@ -109,6 +114,7 @@ pub struct Regions {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuAnchor {
+    Point(i32, i32),
     More,
     Projects,
     Split,
@@ -411,6 +417,7 @@ impl Chrome {
                 .find(|child| child.placed && child.tab == *id)
                 .map(|child| (child.hwnd, false))
                 .or_else(|| placed(MORE).map(|h| (h, true))),
+            MenuAnchor::Point(_, _) => None,
             MenuAnchor::Context => {
                 let focused = unsafe { GetFocus() };
                 if !focused.is_null() {
@@ -679,6 +686,9 @@ impl Chrome {
             SAVE => Command::Save,
             ADD_LINK | SECONDARY => Command::Secondary,
             PRIMARY => Command::Primary,
+            ACCEPT | ORGANIZE if model.panel.as_ref()?.kind == Panel::Find => {
+                Command::FindStep(if id == ACCEPT { 1 } else { -1 })
+            }
             ACCEPT => Command::Activate(self.selected()?),
             ORGANIZE => Command::Edit(self.selected()?),
             REMOVE => Command::Remove(self.selected()?),
@@ -707,6 +717,17 @@ impl Chrome {
     }
 
     pub fn key(&mut self, hwnd: HWND, vk: u16, mods: u32) -> Option<Command> {
+        if matches!(mods, 0 | 1)
+            && (vk == VK_F3 || (vk == VK_RETURN && hwnd == self.hwnd(QUERY)))
+            && self
+                .model
+                .as_ref()?
+                .panel
+                .as_ref()
+                .is_some_and(|p| p.kind == Panel::Find)
+        {
+            return Some(Command::FindStep(if mods == 1 { -1 } else { 1 }));
+        }
         if mods != 0 {
             return None;
         }

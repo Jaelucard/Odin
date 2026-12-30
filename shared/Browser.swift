@@ -36,3 +36,11 @@ protocol BrowserEngine: AnyObject {
     func surface(for key: PageKey) -> NSView?
     #endif
 }
+
+#if canImport(AppKit)
+@MainActor
+protocol ScriptableSurface: NSView {
+    var linkRequest: ((_ point: CGPoint, _ background: Bool) -> Void)? { get set }
+    func evaluate(_ script: String, completion: @escaping (String?) -> Void)
+}
+#endif

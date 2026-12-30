@@ -12,6 +12,7 @@ use windows_sys::core::w;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::SystemServices::MK_CONTROL;
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -1199,6 +1200,9 @@ impl Window {
             WM_RBUTTONDOWN | WM_RBUTTONUP => 2,
             _ => 0,
         };
+        if msg.message == WM_LBUTTONDOWN && msg.wParam & MK_CONTROL as usize != 0 {
+            input.modifiers |= 2;
+        }
         if self.product.is_some() && self.product_pointer(point, input, actions) {
             return true;
         }

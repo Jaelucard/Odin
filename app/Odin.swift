@@ -12,6 +12,35 @@ private final class Odin: NSObject, NSApplicationDelegate {
     private var session: ManagedEngine?
     private var pipe: ControlPipe?
     private var pressure: DispatchSourceMemoryPressure?
+    private var resample: DispatchSourceTimer?
+    private var pressureLevel = "normal"
+
+    private func releaseIfNeeded() {
+        guard pressureLevel != "normal", let session else { return }
+        #if PRODUCT && RECOVERY
+        guard liveSession?.hasPendingCheckpoint != true else { return }
+        #endif
+        do { _ = try session.pressure(pressureLevel) }
+        catch { FileHandle.standardError.write(Data("Page retained: \(error.localizedDescription)\n".utf8)) }
+    }
+
+    private func observePressure() {
+        guard let data = pressure?.data else { return }
+        if data.contains(.normal) {
+            pressureLevel = "normal"
+            resample?.cancel()
+            resample = nil
+            return
+        }
+        pressureLevel = data.contains(.critical) ? "critical" : "warning"
+        guard resample == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 5, repeating: .seconds(5))
+        timer.setEventHandler { [weak self] in self?.releaseIfNeeded() }
+        resample = timer
+        timer.resume()
+        releaseIfNeeded()
+    }
     #endif
     #if RECOVERY
     private var store: DiskRecovery?
@@ -116,6 +145,7 @@ private final class Odin: NSObject, NSApplicationDelegate {
             script, key, completion in engine.evaluate(script, for: key, completion: completion)
         }
         managed.rejectRestore = { engine.rejectRestore($0) }
+        managed.readIdentity = { engine.readIdentity($0, generation: $1, url: $2) }
         session = managed
         let controller: NSWindowController & DrivenWindow
         if options.window == .minimal {
@@ -130,6 +160,12 @@ private final class Odin: NSObject, NSApplicationDelegate {
             }
             let shell = ProductWindowController(engine: managed, libraryStore: library)
             shell.warnBeforeDiscardingEdits = options.mode == .browser
+            managed.allowsRelease = { [weak shell] key in
+                guard let page = shell?.state.locate(key), !page.tab.split else { return false }
+                return page.page.protections.isEmpty && page.page.keep == .automatic && page.page.savedID == nil
+            }
+            shell.state.readIdentity = { managed.passive($0, generation: $1, url: $2) }
+            shell.state.releasedTitle = { managed.releasedTitle($0, url: $1) }
             engine.onEditChange = { [weak shell, weak managed] key, generation, editing in
                 managed?.protectInput(key, generation: generation, editing: editing)
                 guard let shell, shell.state.reflectEdits(key, generation: generation, editing: editing) else { return }
@@ -178,6 +214,9 @@ private final class Odin: NSObject, NSApplicationDelegate {
                     guard let persistence else { throw LaunchError("No active session") }
                     try persistence.authorize(command)
                 }
+                for record in try disk.releasedPages() {
+                    managed.restartedReleases[record.key] = record.url
+                }
                 try persistence.resume()
                 liveSession = persistence
                 shell.sessionChanged = { [weak persistence] in persistence?.schedule() }
@@ -200,12 +239,8 @@ private final class Odin: NSObject, NSApplicationDelegate {
             pipe = try ControlPipe(output: output, host: controller, session: managed, engine: engine, options: options)
         }
         if options.automatic {
-            let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
-            source.setEventHandler { [weak self] in
-                guard let source = self?.pressure, let session = self?.session else { return }
-                do { _ = try session.pressure(source.data.contains(.critical) ? "critical" : "warning") }
-                catch { FileHandle.standardError.write(Data("Page retained: \(error.localizedDescription)\n".utf8)) }
-            }
+            let source = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: .main)
+            source.setEventHandler { [weak self] in self?.observePressure() }
             pressure = source
             source.resume()
         }
@@ -228,6 +263,7 @@ private final class Odin: NSObject, NSApplicationDelegate {
         #endif
         #if SERVO
         pressure?.cancel()
+        resample?.cancel()
         pipe = nil
         #endif
         host = nil

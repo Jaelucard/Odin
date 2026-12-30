@@ -274,8 +274,12 @@ impl Control {
             }
             "inventory" => return Ok(Some(engine.inventory())),
             "pressure" => {
-                let selected =
-                    engine.pressure(r.level.as_deref().ok_or("Missing pressure level")?)?;
+                let level = r.level.as_deref().ok_or("Missing pressure level")?;
+                let selected = if let Some(app) = product.as_deref_mut() {
+                    app.pressure(engine, level)?
+                } else {
+                    engine.pressure(level)?
+                };
                 if let Some(app) = product {
                     app.update(window, engine, true)?;
                 } else {

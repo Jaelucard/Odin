@@ -44,6 +44,8 @@ pub struct Link {
     scroll_y: Option<f64>,
     source_key: Option<Key>,
     source_generation: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_identity: Option<String>,
 }
 
 impl Link {
@@ -179,8 +181,20 @@ impl Library {
         bookmark: bool,
         source: Option<(&str, u64)>,
     ) -> Result<String, String> {
+        self.save(url, title, bookmark, source, None)
+    }
+
+    pub fn save(
+        &mut self,
+        url: &str,
+        title: &str,
+        bookmark: bool,
+        source: Option<(&str, u64)>,
+        read_identity: Option<String>,
+    ) -> Result<String, String> {
         if !self.allowed(url)
             || title.contains('\0')
+            || (read_identity.is_some() && source.is_none())
             || source.is_some_and(|(id, n)| id.is_empty() || n == 0 || bookmark)
         {
             return Err("Only a valid web link can be saved.".into());
@@ -214,6 +228,7 @@ impl Library {
             tags: vec![],
             source_key: source.map(|(id, _)| Key::test(id)),
             source_generation: source.map(|(_, n)| n),
+            read_identity,
         });
         self.persist(records)?;
         Ok(id)

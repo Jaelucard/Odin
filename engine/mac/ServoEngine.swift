@@ -78,6 +78,13 @@ final class ServoEngine: BrowserEngine {
         return odin_restartable(page.raw, url)
     }
 
+    func readIdentity(_ key: PageKey, generation: UInt64, url: String) -> String? {
+        guard let page = pages[key], page.phase == .ready, !stopped,
+              !url.utf8.contains(0), generations[key] == generation else { return nil }
+        let value = odin_read_identity(page.raw, url)
+        return value == 0 ? nil : String(format: "%016llx", value)
+    }
+
     // The host verifies the recovered content independently of Servo's load.
     // Keep the failed surface mounted until Retry has a replacement. The host
     // owns the saved record and emits the one user-facing failure event.
@@ -265,12 +272,20 @@ final class ServoEngine: BrowserEngine {
     }
 
     private func started(_ command: PageCommand) {
-        let key = command.key
         emit(command, .started)
+        checkDeadline(command)
+    }
+
+    private func checkDeadline(_ command: PageCommand) {
+        let key = command.key
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
             guard let self, let page = self.pages[key], self.generations[key] == command.generation,
                   page.deferredHistory?.generation == command.generation ||
                   (page.command.generation == command.generation && page.phase == .loading) else { return }
+            if page.deferredHistory == nil, odin_interactive(page.raw) {
+                self.checkDeadline(command)
+                return
+            }
             page.deferredHistory = nil
             page.phase = .failed
             self.emit(command, .failed, "Navigation timed out. Retry in Servo.")
@@ -452,7 +467,8 @@ final class ServoEngine: BrowserEngine {
     func pointer(_ surface: ServoSurface, _ action: Int32, _ point: CGPoint, _ button: UInt16,
                  _ dx: CGFloat, _ dy: CGFloat, _ flags: UInt32) {
         guard let page = page(for: surface), page.visible, !stopped,
-              page.deferredHistory == nil, page.command.generation == generations[surface.key] else { return }
+              page.deferredHistory == nil, page.command.generation == generations[surface.key],
+              page.phase != .failed, odin_interactive(page.raw) else { return }
         _ = odin_pointer(page.raw, action, Float(point.x), Float(point.y), button, Double(dx), Double(dy), flags)
     }
 
@@ -460,7 +476,7 @@ final class ServoEngine: BrowserEngine {
                   _ flags: UInt32, _ repeated: Bool) {
         guard let page = page(for: surface), page.visible, selected == surface.key, !stopped,
               page.deferredHistory == nil, page.command.generation == generations[surface.key],
-              page.phase == .ready, odin_ready(page.raw) else { return }
+              page.phase != .failed, odin_interactive(page.raw) else { return }
         _ = sendKey(page, down, value, code, flags, repeated)
     }
 

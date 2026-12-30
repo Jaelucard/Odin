@@ -79,6 +79,7 @@ impl Product {
             _ => "Automatic",
         };
         match kind {
+            Panel::Find => rows.push(("find".into(), self.tools.label.clone(), Row::Submit)),
             Panel::Edit => {
                 let label = match panel.edit.as_ref()? {
                     Edit::Name => "New workspace name",
@@ -170,6 +171,7 @@ impl Product {
                     ("Show all tabs   Ctrl+Shift+O", Command::Overview),
                     ("Link or unlink pages   Ctrl+Shift+S", Command::Split),
                     ("Focus other pane   Ctrl+Alt+P", Command::Pane),
+                    ("Find in page   Ctrl+F", Command::Find),
                     ("Recent history   Ctrl+H", Command::History),
                     ("Resources   Ctrl+Alt+R", Command::Panel(Panel::Resources)),
                     ("Tab information   Ctrl+Alt+I", Command::Info),
@@ -220,6 +222,12 @@ impl Product {
                     }
                 }
                 if !self.bench {
+                    for (id, title, url) in self.closed.iter().rev() {
+                        let text = format!("Recently closed / {title}   {url}");
+                        if matches_text(&text) || matches_text("Reopen closed tab   Ctrl+Shift+T") {
+                            rows.push((format!("closed:{id}"), text, Row::Closed(id.clone())));
+                        }
+                    }
                     if let Some(lib) = self.library.as_ref() {
                         for link in lib
                             .records()
@@ -362,7 +370,7 @@ impl Product {
         }
         if !matches!(
             kind,
-            Panel::Later | Panel::Bookmarks | Panel::Edit | Panel::Palette
+            Panel::Later | Panel::Bookmarks | Panel::Edit | Panel::Palette | Panel::Find
         ) && !query.is_empty()
         {
             rows.retain(|(_, label, _)| label.to_lowercase().contains(&query));
@@ -416,6 +424,7 @@ impl Product {
                 self.reopen(engine, &key, false)?;
             }
             Row::Visit(url) => self.visit_url(engine, &url)?,
+            Row::Closed(key) => self.reopen_closed(engine, Some(&key))?,
             Row::Search(query) => self.search_web(window, engine, &query, MenuAnchor::Query)?,
             Row::Command(cmd) => {
                 self.close_panel(true);
@@ -429,7 +438,10 @@ impl Product {
             Row::Setting(index) => match index {
                 0 => self.compact_titles = !self.compact_titles,
                 1 => self.show_history = !self.show_history,
-                2 if self.confirm_history_clear_modal(window, engine) => self.visits.clear(),
+                2 if self.confirm_history_clear_modal(window, engine) => {
+                    self.visits.clear();
+                    self.closed.clear();
+                }
                 2 => (),
                 3 => {
                     self.dismissed.clear();
@@ -462,6 +474,9 @@ impl Product {
                 _ => return Err("Unknown setting".into()),
             },
             Row::Submit => self.submit()?,
+        }
+        if kind == Panel::Settings {
+            self.changed();
         }
         Ok(())
     }

@@ -38,6 +38,7 @@ extension ProductWindowController {
         if flags == [.command, .shift] {
             if key == prefs.saveKey { perform(.later); return true }
             switch key {
+            case "t": state.reopenClosed(); refresh(.page)
             case "p": showSwitcher(overview: false)
             case "o": perform(.overview)
             case "n": perform(.privateWindow)
@@ -132,10 +133,7 @@ extension ProductWindowController {
         case .downloads: showDownloads()
         case .protection: protectionPanel()
         case .address: fullAddress()
-        case .find:
-            let name = state.current?.title ?? "this page"
-            state.inform("Find in \(name) is unavailable in this engine.")
-            refresh()
+        case .find: showFind()
         }
     }
 

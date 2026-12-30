@@ -36,6 +36,7 @@ fn tab(id: usize) -> Tab {
         keep: None,
         pinned: false,
         private: false,
+        read_identity: None,
     }
 }
 

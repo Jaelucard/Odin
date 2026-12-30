@@ -176,6 +176,7 @@ impl Policy {
             || record.generation != tab.generation
             || record.url != tab.url
             || record.title != tab.title
+            || record.read_identity != tab.read_identity
         {
             return Err(Error::Stale);
         }

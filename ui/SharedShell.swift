@@ -21,6 +21,27 @@ enum SharedShell {
 
     struct Search: Decodable { let url: String? }
 
+    static func linkScript(x: Double, y: Double) -> String? {
+        struct Request: Encodable {
+            let op = "link_script"
+            let x, y: Double
+        }
+        struct Response: Decodable { let script: String }
+        let reply: Response? = call(Request(x: x, y: y))
+        return reply?.script
+    }
+
+    static func findScript(text: String, index: Int) -> String? {
+        struct Request: Encodable {
+            let op = "find_script"
+            let text: String
+            let index: Int
+        }
+        struct Response: Decodable { let script: String }
+        let reply: Response? = call(Request(text: text, index: index))
+        return reply?.script
+    }
+
     static func address(_ text: String) -> Search? {
         struct Request: Encodable {
             let op = "address"
@@ -95,7 +116,7 @@ struct ShellAction: Encodable {
     var target: String?
 }
 
-private struct ShellState: Codable {
+struct ShellState: Codable {
     struct Row: Codable {
         let pages: [String]
         let active: String
@@ -128,6 +149,16 @@ private struct ShellState: Codable {
 }
 
 extension ProductWorkspace {
+    func restore(_ saved: ShellState, pages: inout [String: ProductPage]) -> Bool {
+        for id in saved.tabs.flatMap(\.pages) {
+            guard let page = pages.removeValue(forKey: id) else { return false }
+            tabs.append(ProductTab(page))
+        }
+        guard let commit = projection(saved) else { return false }
+        commit()
+        return true
+    }
+
     private func projection(_ state: ShellState, adding: ProductPage? = nil, removing: [ProductPage] = [],
                             moving: ProductTab? = nil) -> (() -> Void)? {
         var available = [String: ProductPage]()
@@ -212,5 +243,66 @@ extension ProductWorkspace {
     func drop(_ source: ProductTab, on destination: ProductTab) -> Bool {
         guard tabs.contains(where: { $0 === source }), tabs.contains(where: { $0 === destination }) else { return false }
         return apply(.init(op: "drop_tab", id: source.active.key.tab, target: destination.active.key.tab))
+    }
+}
+
+struct ProductDesktop: Codable {
+    struct Project: Codable {
+        let name: String
+        let space: ShellState
+    }
+
+    let projects: [Project]
+    let active: Int
+    let provider: String?
+    let showHistory: Bool
+    let compactTitles: Bool
+    let separateAddresses: Bool
+    let minimumTabWidth: Int
+    let strip: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case projects, active, provider, strip
+        case showHistory = "show_history"
+        case compactTitles = "compact_titles"
+        case separateAddresses = "separate_addresses"
+        case minimumTabWidth = "minimum_tab_width"
+    }
+
+    init(_ state: ProductSession) {
+        projects = state.profileSpaces.map { Project(name: $0.name, space: ShellState($0)) }
+        active = state.profileSpaces.firstIndex { $0 === state.workspace } ?? 0
+        provider = state.provider?.rawValue
+        showHistory = state.rememberHistory
+        compactTitles = state.preferences.compactTitles
+        separateAddresses = state.preferences.separateAddresses
+        minimumTabWidth = Int(state.preferences.minimumTabWidth)
+        strip = state.strip
+    }
+
+    func restore(in state: ProductSession, selected: PageKey?) -> Bool {
+        guard projects.indices.contains(active), !state.isPrivate, !state.benchmark else { return false }
+        var available = [String: ProductPage]()
+        for page in state.profilePages where page.screen == .web {
+            available[page.key.tab] = page
+        }
+        var spaces = [ProductWorkspace]()
+        for project in projects {
+            let space = ProductWorkspace(project.name, profile: state.profile)
+            guard space.restore(project.space, pages: &available) else { return false }
+            spaces.append(space)
+        }
+        guard available.isEmpty, selected == nil || spaces[active].selected?.active.key == selected else { return false }
+        state.workspaces = spaces
+        state.workspace = spaces[active]
+        state.lastRegularWorkspace = state.workspace
+        state.provider = provider.flatMap(ProductProvider.init(rawValue:))
+        state.rememberHistory = showHistory
+        state.preferences.compactTitles = compactTitles
+        state.preferences.separateAddresses = separateAddresses
+        state.preferences.minimumTabWidth = Double(minimumTabWidth)
+        state.strip = strip
+        if selected == nil { _ = state.newTab() }
+        return true
     }
 }

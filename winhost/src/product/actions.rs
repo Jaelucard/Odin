@@ -1,6 +1,17 @@
 use super::*;
 use odin_shell::Safety;
 
+pub(super) fn confirms_link<E: SessionEngine>(
+    engine: &E,
+    id: &str,
+    item: &crate::library::Link,
+) -> bool {
+    match &item.read_identity {
+        Some(expected) => engine.read_identity(id).as_ref() == Some(expected),
+        None => engine.verified(id),
+    }
+}
+
 pub(super) trait RetryEngine {
     fn ids(&self) -> Vec<String>;
     fn ready(&self, id: &str) -> bool;
@@ -370,10 +381,17 @@ impl Product {
         let generation = engine.generation(id).ok_or("Page not found")?;
         let label = engine.title(id).unwrap_or(&url).to_string();
         let candidate = engine.archive_eligible(id);
-        let key =
-            self.library_mut()?
-                .add(&url, &label, false, candidate.then_some((id, generation)))?;
-        let committed = self.library()?.get(&key)?.confirms(id, generation, &url);
+        let identity = engine.read_identity(id).filter(|_| candidate);
+        let key = self.library_mut()?.save(
+            &url,
+            &label,
+            false,
+            candidate.then_some((id, generation)),
+            identity,
+        )?;
+        let saved = self.library()?.get(&key)?;
+        let committed =
+            saved.confirms(id, generation, &url) && saved.read_identity == engine.read_identity(id);
         let gate = Safety {
             ready: engine.ready(id),
             protected: engine.edited(id),
@@ -574,7 +592,7 @@ impl Product {
                 && !item.permanent
                 && !item.bookmark
                 && engine.url(id) == Some(&item.url)
-                && engine.verified(id)
+                && confirms_link(engine, id, &item)
                 && !engine.edited(id)
         };
         let settled_url = |engine: &E| {
@@ -689,6 +707,22 @@ impl Product {
         engine_failed || self.attempts.get(id).is_some_and(|a| a.failure.is_some())
     }
 
+    pub(super) fn reopen_closed<E: RetryEngine>(
+        &mut self,
+        engine: &mut E,
+        key: Option<&str>,
+    ) -> Result<(), String> {
+        let index = self
+            .closed
+            .iter()
+            .rposition(|(id, _, _)| key.is_none_or(|k| id == k))
+            .ok_or("No recently closed page is available to reopen.")?;
+        let url = web_address(&self.closed[index].2)?;
+        self.open_with(engine, &identifier()?, &url, None)?;
+        self.closed.remove(index);
+        Ok(())
+    }
+
     pub fn dispatch(
         &mut self,
         command: Command,
@@ -700,11 +734,15 @@ impl Product {
             self.clear_notice();
         }
         match command {
+            Command::Find => self.start_find(engine)?,
+            Command::FindStep(delta) => self.find_step(engine, delta)?,
+            Command::LinkAt(x, y, menu) => self.link_at(window, engine, x, y, menu)?,
             Command::New => {
                 self.dashboard(None)?;
             }
+            Command::ReopenClosed => self.reopen_closed(engine, None)?,
             Command::Close | Command::ClosePane => {
-                let pages = if command == Command::ClosePane {
+                let mut pages = if command == Command::ClosePane {
                     vec![self.id()?]
                 } else {
                     self.space().current().ok_or("Missing tab")?.pages.clone()
@@ -712,8 +750,23 @@ impl Product {
                 if !pages.iter().any(|id| engine.edited(id))
                     || self.discard_edits_modal(window, engine)
                 {
+                    pages.sort_by_key(|id| self.current() == Some(id.as_str()));
                     for id in pages {
+                        let closed = (self.show_history && !self.bench && engine.can_reopen(&id))
+                            .then(|| {
+                                (
+                                    id.clone(),
+                                    self.label(engine, &id),
+                                    engine.url(&id).unwrap_or_default().to_owned(),
+                                )
+                            });
                         self.close(engine, &id)?;
+                        if let Some(entry) = closed {
+                            self.closed.push(entry);
+                            if self.closed.len() > 25 {
+                                self.closed.remove(0);
+                            }
+                        }
                     }
                 }
             }
@@ -775,6 +828,8 @@ impl Product {
                 };
                 let protection = if engine.verified(&id) {
                     "Verified local fixture"
+                } else if engine.read_identity(&id).is_some() {
+                    "Read-only page"
                 } else {
                     "Unverified web page"
                 };
@@ -853,6 +908,9 @@ impl Product {
                 if let Some(panel) = self.panel.as_mut() {
                     panel.query = value;
                     panel.selected = 0;
+                    if panel.kind == Panel::Find {
+                        self.find_step(engine, 0)?;
+                    }
                 }
             }
             Command::Activate(id) => self.activate(&id, window, engine)?,

@@ -11,8 +11,9 @@ struct PolicyTab: Codable {
     var load = "loading"
     var navigation = "unknown"
     var lastInteractionMs: UInt64 = 0
-    var keep: String?
+    var keep: String? = "automatic"
     var pinned = false
+    var readIdentity: String?
 }
 
 struct RestartPlan: Decodable {
@@ -33,6 +34,9 @@ struct RestartPlan: Decodable {
     }
     let session: Session
     let starts: [PageCommand]
+    #if PRODUCT
+    let workspace: ProductDesktop?
+    #endif
 }
 
 @MainActor
@@ -40,7 +44,7 @@ protocol RecoveryPort: AnyObject {
     func pressure(_ level: String, tabs: [PolicyTab]) throws -> PageCommand?
     func archive(_ tab: PolicyTab) throws -> Bool
     func authorize(_ command: PageCommand) throws -> Bool
-    func confirm(_ event: PageEvent, intended: Bool) throws -> Bool
+    func confirm(_ event: PageEvent, intended: Bool, readIdentity: String?) throws -> Bool
     func cancel(_ key: PageKey)
 }
 
@@ -70,9 +74,10 @@ final class DiskRecovery: RecoveryPort {
 
     func stop() { _ = try? Self.call(["op": "stop"]) }
 
-    func checkpoint(_ tabs: [PolicyTab], selected: PageKey?) throws {
+    func checkpoint(_ tabs: [PolicyTab], selected: PageKey?, workspace: [String: Any]? = nil) throws {
         var payload: [String: Any] = ["op": "checkpointTabs", "tabs": try encode(tabs)]
         if let selected { payload["selected"] = try encode(selected) }
+        if let workspace { payload["workspace"] = workspace }
         guard try Self.call(payload) as? Bool == true else { throw LaunchError("Session save failed") }
     }
 
@@ -106,8 +111,15 @@ final class DiskRecovery: RecoveryPort {
             && saved.url == command.url && saved.kind == .restore
     }
 
-    func confirm(_ event: PageEvent, intended: Bool) throws -> Bool {
-        let reply = try Self.call(["op": "confirm", "event": encode(event), "confirmed": intended])
+    func releasedPages() throws -> [RestartPlan.Page.Record] {
+        let reply = try Self.call(["op": "releases"])
+        return try JSONDecoder().decode([RestartPlan.Page.Record].self, from: JSONSerialization.data(withJSONObject: reply))
+    }
+
+    func confirm(_ event: PageEvent, intended: Bool, readIdentity: String?) throws -> Bool {
+        var request: [String: Any] = ["op": "confirm", "event": try encode(event), "confirmed": intended]
+        if let readIdentity { request["readIdentity"] = readIdentity }
+        let reply = try Self.call(request)
         return reply as? String == "consumed"
     }
 

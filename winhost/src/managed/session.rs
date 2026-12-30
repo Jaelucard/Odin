@@ -12,10 +12,11 @@ pub struct SessionTab {
     pub pinned: bool,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct SessionPlan {
     pub selected: Option<String>,
     pub pages: Vec<SessionTab>,
+    pub workspace: Option<odin_shell::Desktop>,
 }
 
 pub(super) struct Scope {
@@ -119,6 +120,7 @@ impl Prepared {
             plan: SessionPlan {
                 selected: selected.as_ref().map(|key| key.tab.clone()),
                 pages: vec![],
+                workspace: restart.workspace,
             },
             tabs: vec![],
             starts: vec![],
@@ -141,9 +143,9 @@ impl Prepared {
             let get = page.navigation == "get";
             let release = releases
                 .iter()
-                .any(|r| r.key == record.key && r.url == record.url);
+                .find(|r| r.key == record.key && r.url == record.url);
             if get
-                && (scope.tasks.is_some() || release)
+                && (scope.tasks.is_some() || release.is_some_and(|r| r.read_identity.is_none()))
                 && !fixture.as_ref().is_some_and(Fixture::safe_get)
             {
                 return Err("No trusted fixture for the saved request".into());
@@ -159,7 +161,7 @@ impl Prepared {
             }
             let restore = if !get {
                 Restore::AddressOnly
-            } else if release {
+            } else if release.is_some() {
                 Restore::SessionRelease
             } else {
                 Restore::Session
@@ -259,6 +261,7 @@ impl Managed {
         &mut self,
         ordered: &[SessionTab],
         selected: Option<&str>,
+        workspace: &odin_shell::Desktop,
         required: Option<(&str, u64, &str)>,
     ) -> Result<(), String> {
         let scope = self
@@ -267,7 +270,7 @@ impl Managed {
             .ok_or("Session persistence is disabled")?;
         let payload = Self::build_checkpoint(scope, &self.tabs, ordered, selected, required)?;
         self.store
-            .checkpoint(&payload.metadata, payload.selection)?;
+            .checkpoint(&payload.metadata, payload.selection, workspace)?;
         for (id, keep) in payload.keep_values {
             let index = self.index(&id)?;
             self.tabs[index].keep = keep;
@@ -279,19 +282,32 @@ impl Managed {
         &mut self,
         ordered: &[SessionTab],
         selected: Option<&str>,
+        workspace: &odin_shell::Desktop,
     ) -> Result<(), String> {
-        self.checkpoint_inner(ordered, selected, None)
+        self.checkpoint_inner(ordered, selected, workspace, None)
     }
 
     pub fn checkpoint_reopen(
         &mut self,
         ordered: &[SessionTab],
         selected: Option<&str>,
+        workspace: &odin_shell::Desktop,
         id: &str,
         generation: u64,
         url: &str,
     ) -> Result<(), String> {
-        self.checkpoint_inner(ordered, selected, Some((id, generation, url)))
+        self.checkpoint_inner(ordered, selected, workspace, Some((id, generation, url)))
+    }
+
+    pub fn can_reopen(&self, id: &str) -> bool {
+        self.session.as_ref().is_some_and(|scope| {
+            self.find(id).is_some_and(|tab| {
+                canonical_web(&tab.url)
+                    && scope.allows(&tab.url)
+                    && (tab.ready() || matches!(tab.phase, super::tab::Phase::Unloaded))
+                    && scope.replay(tab)
+            })
+        })
     }
 
     pub fn set_keep(&mut self, id: &str, value: &str) -> Result<(), String> {
@@ -394,6 +410,28 @@ mod tests {
     }
 
     #[test]
+    fn pressure_restores_require_proof_and_preserve_session_selection() {
+        let scope = Scope::new(Some(ROOT), &[], false).unwrap();
+        let prepare_release = |proof: Option<&str>| {
+            let mut release = page("lazy", "get", "automatic")["record"].clone();
+            release["readIdentity"] = json!(proof);
+            release["generation"] = json!(6);
+            Prepared::load(
+                &scope,
+                serde_json::from_value(restart()).unwrap(),
+                vec![serde_json::from_value(release).unwrap()],
+            )
+        };
+        assert!(prepare_release(None).is_err());
+        let prepared = prepare_release(Some("000000000000abcd")).unwrap();
+        assert_eq!(prepared.starts, [0, 4]);
+        assert_eq!(prepared.tabs[3].restore, Restore::SessionRelease);
+        assert_eq!(prepared.tabs[3].phase.label(), "unloaded");
+        assert_eq!(prepared.tabs[3].generation, 7);
+        assert_eq!(prepared.plan.selected.as_deref(), Some("selected"));
+    }
+
+    #[test]
     fn refuse_a_forged_missing_or_duplicate_reservation_before_any_dispatch() {
         for (pointer, replacement) in [
             ("/starts/0/generation", json!(6)),
@@ -479,6 +517,7 @@ mod tests {
             generation: 3,
             url: url.clone(),
             title: "Reopened".into(),
+            read_identity: None,
         };
         let tabs = vec![Tab::saved(record, None, Keep::Automatic, Restore::Live)];
         let ordered = vec![SessionTab {

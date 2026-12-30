@@ -73,7 +73,10 @@ final class LiveSession {
               state.profilePages.allSatisfy({ $0.screen == .dashboard && $0.generation == 0 })
         else { throw LaunchError("Session requires an unused test window") }
         let plan = try disk.restart()
-        guard !plan.session.pages.isEmpty else { return }
+        guard !plan.session.pages.isEmpty else {
+            _ = plan.workspace?.restore(in: state, selected: nil)
+            return
+        }
         for page in plan.session.pages {
             let record = page.record
             guard record.key.profile == state.profile, record.generation > 0,
@@ -125,6 +128,7 @@ final class LiveSession {
                 page.failure = "Odin kept the address. The previous request and any form text cannot be restored."
             }
         }
+        if plan.workspace?.restore(in: state, selected: plan.session.selected) == true { return }
         guard let key = plan.session.selected ?? dashboard?.active.key, key.profile == state.profile,
               state.workspace.apply(.init(op: "select", id: key.tab)) else {
             throw LaunchError("Cannot restore the selected tab")
@@ -153,13 +157,15 @@ final class LiveSession {
         for page in state.profilePages where page.generation > 0 && page.screen == .web {
             let original = page.needsRestore ? originals[page.key] : nil
             let pending = original.flatMap { $0.url == page.restoreURL ? $0 : nil }
-            let address = pending?.url ?? page.url
+            let releasedTitle = page.needsRestore ? page.restoreURL.flatMap { state.releasedTitle?(page.key, $0) } : nil
+            let target = releasedTitle != nil ? page.restoreURL : pending?.url
+            let address = target ?? page.url
             guard ProductAddress.web(address) == address else { continue }
-            let confirmed = pending == nil && page.protections.isEmpty && page.load == .ready &&
+            let confirmed = target == nil && page.protections.isEmpty && page.load == .ready &&
                 canReplay(page.key, page.generation, address)
-            let replay = SharedShell.safety(page, pendingGet: pending != nil, confirmedGet: confirmed)?.replayGet == true
+            let replay = SharedShell.safety(page, pendingGet: target != nil, confirmedGet: confirmed)?.replayGet == true
             var tab = PolicyTab(key: page.key, generation: page.generation,
-                                url: address, title: pending?.title ?? page.title)
+                                url: address, title: releasedTitle ?? pending?.title ?? page.title)
             tab.navigation = replay ? "get" : "unknown"
             tab.keep = page.keep == .running ? "keepRunning" : (page.keep == .loaded ? "keepLoaded" : "automatic")
             tab.pinned = state.locate(page.key)?.tab.pin != ProductPin.none
@@ -213,7 +219,7 @@ final class LiveSession {
             guard (try? confirmDiskRecord(key: key, generation: pending.generation, url: pending.url)) == true else {
                 continue
             }
-            guard (state.confirmReopen?(key, pending.generation, pending.url) ?? state.simulated) else {
+            guard state.confirmsEntry(entry, key: key, generation: pending.generation, url: pending.url) else {
                 continue
             }
             guard let currentPage = state.locate(key)?.page, currentPage === pending.page,
@@ -291,10 +297,18 @@ final class LiveSession {
         scheduleRetry()
     }
 
+    private func saveDesktop(_ metadata: [PolicyTab], selected: PageKey?) throws {
+        let data = try JSONEncoder().encode(ProductDesktop(state))
+        guard let layout = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw LaunchError("Cannot encode workspace layout")
+        }
+        try disk.checkpoint(metadata, selected: selected, workspace: layout)
+    }
+
     func checkpoint() throws {
         guard !state.isPrivate, !state.benchmark, state.profile == "test" else { return }
         let (metadata, selected) = buildCheckpointMetadata()
-        try disk.checkpoint(metadata, selected: selected)
+        try saveDesktop(metadata, selected: selected)
         markCheckpointSucceeded(metadata: metadata)
     }
 
@@ -308,7 +322,7 @@ final class LiveSession {
             return false
         }
         do {
-            try disk.checkpoint(metadata, selected: selected)
+            try saveDesktop(metadata, selected: selected)
             guard try confirmDiskRecord(key: key, generation: generation, url: url) else {
                 throw LaunchError("Reopened page was not confirmed in the saved session")
             }

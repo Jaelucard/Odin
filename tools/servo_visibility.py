@@ -17,12 +17,13 @@ import tempfile
 import time
 
 DOCUMENT = "dom/document/document.rs"
+ELEMENT = "dom/element/element.rs"
 THREAD = "event_loop/script_thread.rs"
 TIMING = "dom/performance/performanceresourcetiming.rs"
 IDL = "webidls/PerformanceResourceTiming.webidl"
 PACKAGES = {
     "servo-script-0.9.0": ("3fc8f877264cb7ff9371003223bbca36fee826d06a0c5937c930af57f3c95208",
-                           (DOCUMENT, THREAD, TIMING)),
+                           (DOCUMENT, ELEMENT, THREAD, TIMING)),
     "servo-script-bindings-0.9.0": ("09ad82fec7474c9eb617084276fa3e85ea10bbe33cd50e76b7c57f11b37eb423", (IDL,)),
 }
 
@@ -36,6 +37,37 @@ def change(source, old, new):
 def patch(path, data):
     source = data.decode()
     if path == DOCUMENT:
+        field = "    ready_state: Cell<DocumentReadyState>,"
+        source = change(source, field, field + "\n    odin_active_content: Cell<bool>,")
+        initial = "            ready_state: Cell::new(DocumentReadyState::Complete),"
+        source = change(source, initial, initial + "\n            odin_active_content: Cell::new(false),")
+        anchor = "    pub(crate) fn status_code(&self) -> Option<u16> {"
+        source = change(source, anchor, """    pub(crate) fn odin_protect(&self) {
+        self.odin_active_content.set(true);
+    }
+
+    pub(crate) fn odin_read_identity(&self) -> Option<String> {
+        use std::hash::{Hash, Hasher};
+        if self.odin_active_content.get() || !self.is_html_document() ||
+            self.ready_state.get() != DocumentReadyState::Complete ||
+            self.status_code() != Some(200) || self.will_declaratively_refresh() ||
+            !self.active_media_elements.borrow().is_empty() ||
+            self.has_active_request_animation_frame_callbacks() {
+            return None;
+        }
+        let title = self.title()?;
+        let body = self.GetBody()?.upcast::<Node>().descendant_text_content();
+        if title.str().trim().is_empty() || body.str().trim().is_empty() {
+            return None;
+        }
+        let mut digest = std::collections::hash_map::DefaultHasher::new();
+        self.url().as_str().hash(&mut digest);
+        title.str().hash(&mut digest);
+        body.str().hash(&mut digest);
+        Some(format!("{:016x}", digest.finish()))
+    }
+
+""" + anchor)
         anchor = "    /// <https://html.spec.whatwg.org/multipage/#visibility-state>\n    fn update_visibility_state("
         source = change(source, anchor, """    pub(crate) fn sync_webview_visibility(&self, cx: &mut JSContext) {
         let state = if self.window().throttled() {
@@ -49,7 +81,39 @@ def patch(path, data):
 """ + anchor)
         source = change(source, "document.update_visibility_state(cx, DocumentVisibilityState::Visible);",
                         "document.sync_webview_visibility(cx);")
+    elif path == ELEMENT:
+        anchor = "        Element {\n            node: Node::new_inherited(document),"
+        source = change(source, anchor, """        if namespace != ns!(html) || matches!(&*local_name,
+            "script" | "iframe" | "frame" | "frameset" | "form" | "button" | "input" |
+            "textarea" | "select" | "audio" | "video" | "object" | "embed" | "canvas" |
+            "dialog" | "details" | "template" | "progress") {
+            document.odin_protect();
+        }
+""" + anchor)
+        anchor = "        if is_relevant_attribute(attr.namespace(), attr.local_name()) {"
+        source = change(source, anchor, """        let name = &**attr.local_name();
+        if name.starts_with("on") || matches!(name, "contenteditable" | "download" | "ping") ||
+            (name == "href" && new_value.is_some_and(|href| {
+                let value = href.trim();
+                value.contains(':') && !value.starts_with("https:") && !value.starts_with("http:")
+            })) {
+            self.owner_document().odin_protect();
+        }
+""" + anchor)
     elif path == THREAD:
+        anchor = "        if let Err(err) = global_scope.evaluate_js_on_global("
+        source = change(source, anchor, """        let odin_check = script.starts_with("'odin:check';");
+""" + anchor)
+        anchor = "        let result = jsval_to_webdriver(cx, global_scope, return_value.handle());"
+        source = change(source, anchor, anchor + """
+        let result = if odin_check {
+            result.map(|value| {
+                let identity = window.Document().odin_read_identity().unwrap_or_default();
+                embedder_traits::JSValue::Array(vec![value, embedder_traits::JSValue::String(identity)])
+            })
+        } else {
+            result
+        };""")
         source = change(source, "self.handle_set_throttled_msg(pipeline_id, throttled)",
                         "self.handle_set_throttled_msg(cx, pipeline_id, throttled)")
         source = change(source, "fn handle_set_throttled_msg(&self, pipeline_id:",

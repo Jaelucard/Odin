@@ -59,7 +59,7 @@ struct ProductPreferences {
 
 struct ProductResult {
     enum Destination {
-        case page(PageKey), entry(UUID), visit(String), command(ProductAction), search(String)
+        case page(PageKey), entry(UUID), visit(String), closed(PageKey), command(ProductAction), search(String)
     }
     let title: String
     let label: String
@@ -120,7 +120,11 @@ extension ProductSession {
                 }
             case .history:
                 var seen = Set<String>()
-                group = history.filter { seen.insert($0.url).inserted }.map {
+                group = recentlyClosed.map {
+                    ProductResult($0.title, "Recently closed", "arrow.uturn.backward", .closed($0.key),
+                                  extra: "Recently closed Reopen closed tab " + $0.url)
+                }
+                group += history.filter { seen.insert($0.url).inserted }.map {
                     ProductResult($0.title, source.rawValue, "clock", .visit($0.url), extra: $0.url)
                 }
             case .actions:

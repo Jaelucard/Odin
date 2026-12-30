@@ -1138,7 +1138,7 @@ private final class ShellRecovery: RecoveryPort {
         guard let saved = saved else { return false }
         return command.key == saved.key && command.url == saved.url && command.generation > saved.generation
     }
-    func confirm(_ event: PageEvent, intended: Bool) throws -> Bool {
+    func confirm(_ event: PageEvent, intended: Bool, readIdentity: String?) throws -> Bool {
         checked.append(intended)
         if intended { saved = nil }
         return intended

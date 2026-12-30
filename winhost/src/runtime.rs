@@ -1,4 +1,6 @@
 use crate::cli::{web_address, Options, Profile};
+#[cfg(test)]
+mod memory_test;
 use crate::control::Control;
 use crate::managed::{Event, Managed, Viewport};
 use crate::pressure::Pressure;
@@ -256,7 +258,11 @@ fn run_loop(
         if let Some(watcher) = pressure.as_mut() {
             if Instant::now() >= *next_pressure {
                 match watcher.changed() {
-                    Ok(Some(level)) => match engine.pressure(level) {
+                    Ok(Some(level)) => match if let Some(app) = product.as_mut() {
+                        app.pressure(engine, level)
+                    } else {
+                        engine.pressure(level)
+                    } {
                         Ok(Some(_)) => changed = true,
                         Ok(None) => (),
                         Err(error) => {
@@ -494,19 +500,19 @@ fn handle(
             }
         }
         Action::Input(pointer) => {
-            if let Some(id) = current.filter(|id| engine.ready(id)) {
+            if let Some(id) = current.filter(|id| engine.interactive(id)) {
                 engine.pointer(&id, pointer)?;
             }
             Ok(())
         }
         Action::Text(text) => {
-            if let Some(id) = current.filter(|id| engine.ready(id)) {
+            if let Some(id) = current.filter(|id| engine.interactive(id)) {
                 type_text(engine, &id, &text)?;
             }
             Ok(())
         }
         Action::Key(key, down, mods, repeat) => {
-            if let Some(id) = current.filter(|id| engine.ready(id)) {
+            if let Some(id) = current.filter(|id| engine.interactive(id)) {
                 engine.key(&id, down, key, key, mods, repeat)?;
             }
             Ok(())

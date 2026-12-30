@@ -150,15 +150,20 @@ The [ordinary-page check](../evidence/mac/66b4445/ordinary08.jsonl) pressed
 without contacting the site. Pressing Return there sent a fresh GET while
 the original placeholder stayed unmounted. The POST count remained one.
 
-On restart, ordinary web pages return as individual tabs. Metadata includes
-URLs, titles, pins and keep choices. Workspace arrangement, group and split
-layout, the history timeline and preferences are session-only. There is no
-draft backup or scroll/history replay. A page with uncertain request provenance
-retains its address for review. Ordinary links stay saved until explicitly
-removed. Only an isolated workflow can supply trusted content confirmation.
+The desktop layout is part of the verified session file. On restart the
+shell reconciles projects, groups, pins, folds and panes against the
+recoverable web pages. Old sessions fall back to individual tabs.
+Search provider, title, width, split-heading and history preferences persist.
+Recently closed pages and the timeline stay in memory for one session.
+There is no draft backup or scroll/history replay. Uncertain requests keep
+their addresses for review. Verified passive pages can be parked and
+checked on return. Unverified saved links remain in the library.
+
+The [page tools](../README.md#follow-links-and-search-the-page) use shared
+scripts for link hit testing and single-document text search. Both shells
+check the current page before acting on an asynchronous result.
 
 Live site-data isolation remains unverified. The UI does not provide CPU/RAM
-estimates, blocking, downloads, camera permissions, Reader, Find, PDF handling,
+estimates, blocking, downloads, camera permissions, Reader, PDF handling,
 import/export, a credential provider, updates or add-ons. Unsupported controls
-say so. The live engine contract has no page-link context menu event. Add an
-unopened link by URL entry or drop a URL on Visit Later.
+say so.

@@ -110,12 +110,91 @@ private enum RestoredWindow {
         precondition(state.open(form.url) === review && state.current === review)
         print("PASS explicitly submitting a saved address opens a fresh GET and preserves the placeholder")
         second.stop()
+        try restoredProjects(root.appendingPathComponent("projects"), origin: origin)
         try interruption(root.appendingPathComponent("interruption"), origin: origin)
+        try interruptedPressureRestore(root.appendingPathComponent("pressure-redirect"), origin: origin)
         try protectedRestart(root.appendingPathComponent("protected"), origin: origin)
         try peerSelection(root.appendingPathComponent("peer"), origin: origin)
         try reopenDurabilityAndClose(root.appendingPathComponent("reopen-durability"), origin: origin)
         try reopenReconciliationEdges(root.appendingPathComponent("reopen-reconciliation"), origin: origin)
         try continuousUpdatesAndModalTimer(root.appendingPathComponent("continuous-updates"), origin: origin)
+    }
+
+    @MainActor static func restoredProjects(_ root: URL, origin: String) throws {
+        let writer = try DiskRecovery(root: root, enabled: false)
+        let source = ProductSession(simulated: false)
+        let live = LiveSession(state: source, disk: writer, origin: origin) { _, _, _ in true }
+        func add(_ id: String) -> ProductPage {
+            let page = source.open(origin + "/page/" + id, force: true)!
+            let command = page.pending!
+            _ = source.receive(PageEvent(command: command, outcome: .succeeded, url: command.url))
+            return page
+        }
+        source.workspace.name = "Research"
+        source.preferences.minimumTabWidth = 160
+        source.preferences.compactTitles = true
+        source.preferences.separateAddresses = true
+        source.provider = .brave
+        source.strip = true
+        let pin = add("t19")
+        precondition(source.workspace.pin(source.currentTab!, as: .profile))
+        let folded = add("t20")
+        precondition(source.workspace.put(source.currentTab!, in: "Reading"))
+        precondition(source.workspace.apply(.init(op: "fold", group: "Reading")))
+        _ = source.addWorkspace("Comparison")
+        let left = add("t21")
+        let right = add("t22")
+        source.select(left.key)
+        source.split(with: right.key)
+        source.select(right.key)
+        precondition(source.workspace.apply(.init(op: "ratio", ratio: 0.63)))
+        try live.checkpoint()
+        writer.stop()
+
+        let reader = try DiskRecovery(root: root, enabled: false)
+        defer { reader.stop() }
+        let state = ProductSession(simulated: false)
+        let restored = LiveSession(state: state, disk: reader, origin: origin) { _, _, _ in true }
+        try restored.resume()
+        precondition(state.workspaces.map(\.name) == ["Research", "Comparison"])
+        precondition(state.workspace === state.workspaces[1] && state.current?.key == right.key)
+        precondition(state.workspaces[0].pages.map(\.key) == [pin.key, folded.key])
+        precondition(state.workspaces[0].folded == ["Reading"])
+        precondition(state.sharedPins.first?.active.key == pin.key)
+        precondition(state.currentTab?.pages.map(\.key) == [left.key, right.key])
+        precondition(state.currentTab?.ratio == 0.63)
+        precondition(state.preferences.minimumTabWidth == 160 && state.preferences.compactTitles)
+        precondition(state.preferences.separateAddresses && state.provider == .brave && state.strip)
+        state.compactSplit = true
+        let starts = state.flushCommands().filter { $0.kind == .restore }
+        precondition(starts.map(\.key) == [right.key])
+        state.compactSplit = false
+        let peers = state.flushCommands().filter { $0.kind == .restore }
+        precondition(peers.map(\.key) == [left.key])
+        for command in starts + peers {
+            try restored.authorize(command)
+            _ = state.receive(PageEvent(command: command, outcome: .succeeded, url: command.url))
+        }
+        precondition(state.workspaces[0].pages.allSatisfy { $0.load == .unloaded })
+        state.canRestartReload = { key, _, _ in key == right.key }
+        state.close(right.key, entireTab: true, remember: true)
+        precondition(state.recentlyClosed.map(\.key) == [right.key])
+        let rows = state.palette("recently closed", preferences: state.preferences)
+        precondition(rows.contains { row in
+            if case .closed(let key) = row.destination { return key == right.key }
+            return false
+        })
+        state.reopenClosed()
+        precondition(state.current?.url == right.url && state.current?.key != right.key)
+        precondition(state.recentlyClosed.isEmpty)
+        state.rememberHistory = false
+        let hidden = state.current!
+        let current = hidden.pending!
+        _ = state.receive(PageEvent(command: current, outcome: .succeeded, url: current.url))
+        state.canRestartReload = { _, _, _ in true }
+        state.close(hidden.key, remember: true)
+        precondition(state.recentlyClosed.isEmpty)
+        print("PASS restored projects, folds, pins, split geometry, deferred tabs and recently closed GETs")
     }
 
     @MainActor static func protectedRestart(_ root: URL, origin: String) throws {
@@ -171,6 +250,46 @@ private enum RestoredWindow {
                      "An inactive split peer must not become the selected tab on disk")
         precondition(next.session.pages.first { $0.record.key == peer.key }?.record.generation == peer.generation)
         print("PASS inactive split peer reserves a generation without changing the durable selection")
+    }
+
+    @MainActor static func interruptedPressureRestore(_ root: URL, origin: String) throws {
+        let disk = try DiskRecovery(root: root, enabled: true)
+        let state = ProductSession(simulated: false)
+        let live = LiveSession(state: state, disk: disk, origin: origin) { _, _, _ in true }
+        let renderer = PendingRenderer()
+        let managed = ManagedEngine(engine: renderer, recovery: disk, automatic: true) { _, _, _ in }
+        managed.onEvent = { _ = state.receive($0) }
+        managed.readIdentity = { _, _, _ in "00000000000000ab" }
+        state.releasedTitle = { managed.releasedTitle($0, url: $1) }
+        let original = origin + "/page/t24"
+        let article = state.open(original, force: true)!
+        for command in state.flushCommands() { managed.send(command) }
+        renderer.onEvent?(PageEvent(command: article.pending!, outcome: .succeeded, url: original, title: "Saved"))
+        _ = state.newTab()
+        for command in state.flushCommands() {
+            managed.send(command)
+            if command.kind == .hide { renderer.onEvent?(PageEvent(command: command, outcome: .succeeded)) }
+        }
+        try live.checkpoint()
+        let released = try managed.pressure("critical")
+        precondition(released == article.key)
+        let unload = renderer.sent.last { $0.kind == .unload }!
+        renderer.onEvent?(PageEvent(command: unload, outcome: .succeeded))
+        state.select(article.key)
+        for command in state.flushCommands() { managed.send(command) }
+        let attempt = renderer.sent.last { $0.kind == .restore }!
+        renderer.onEvent?(PageEvent(command: attempt, outcome: .updated,
+                                    url: origin + "/page/interstitial", title: "Redirect"))
+        precondition(article.url != original)
+        try live.checkpoint()
+        disk.stop()
+        let reader = try DiskRecovery(root: root, enabled: true)
+        defer { reader.stop() }
+        let next = try reader.restart()
+        precondition(next.starts.count == 1 && next.starts[0].url == original)
+        precondition(next.session.pages[0].record.title == "Saved")
+        precondition(next.starts[0].generation == attempt.generation + 1)
+        print("PASS interruption during a pressure restore preserves the initial URL and title")
     }
 
     @MainActor static func interruption(_ root: URL, origin: String) throws {

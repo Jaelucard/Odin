@@ -13,6 +13,49 @@ fn order(state: &Workspace) -> Vec<&str> {
     state.tabs.iter().map(|t| t.active.as_str()).collect()
 }
 
+#[test]
+fn desktop_only_projects_saved_pages_and_follows_durable_selection() {
+    use odin_shell::{Desktop, Project};
+    let mut first = Project::new("Research".into());
+    first.space = workspace(&["a", "local"]);
+    command(
+        &mut first.space,
+        json!({"op":"pin","id":"a","pin":"profile"}),
+    );
+    let mut second = Project::new("Review".into());
+    second.space = workspace(&["left", "right"]);
+    command(&mut second.space, json!({"op":"split","id":"left"}));
+    command(&mut second.space, json!({"op":"ratio","ratio":0.65}));
+    let mut layout = Desktop {
+        projects: vec![first, second],
+        active: 0,
+        provider: Some("Google".into()),
+        show_history: false,
+        compact_titles: false,
+        separate_addresses: true,
+        minimum_tab_width: 140,
+        strip: true,
+    };
+    let pages = [("a", true), ("left", false), ("right", false)];
+    layout.reconcile(pages, Some("left")).unwrap();
+    assert_eq!(layout.active, 1);
+    assert_eq!(order(&layout.projects[0].space), ["a"]);
+    assert_eq!(layout.projects[0].space.tabs[0].pin, Pin::Profile);
+    let space = &layout.projects[1].space;
+    assert_eq!(space.active(), Some("left"));
+    assert_eq!(space.peer(), Some("right"));
+    assert_eq!(space.current().unwrap().ratio, 0.65);
+    assert!(layout.clone().reconcile(pages, Some("local")).is_err());
+    assert!(layout.clone().reconcile([("a", false)], None).is_err());
+    assert!(layout
+        .clone()
+        .reconcile([("missing", false)], None)
+        .is_err());
+    let duplicate = layout.projects[0].clone();
+    layout.projects.push(duplicate);
+    assert!(layout.reconcile(pages, Some("left")).is_err());
+}
+
 fn command(state: &mut Workspace, action: Value) {
     let message = json!({"op":"workspace", "state":state, "action":action});
     let reply = request(&serde_json::to_vec(&message).unwrap()).unwrap();

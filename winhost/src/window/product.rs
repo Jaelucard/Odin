@@ -393,6 +393,7 @@ pub(super) struct ProductView {
     pub controls: Chrome,
     pub size: (i32, i32),
     pub dragging: bool,
+    link_press: Option<(u16, String, POINT)>,
     pressed_tab: Option<(HWND, String)>,
     regions: Regions,
     selected: Option<String>,
@@ -406,6 +407,7 @@ impl ProductView {
             controls,
             size: (0, 0),
             dragging: false,
+            link_press: None,
             pressed_tab: None,
             regions: Regions::default(),
             selected: None,
@@ -682,6 +684,23 @@ impl Window {
             }
             return true;
         }
+        if input.action == 3 {
+            if let Some((button, id, start)) = view.link_press.take() {
+                if button == input.button
+                    && view.selected.as_ref() == Some(&id)
+                    && (point.x - start.x).abs() <= 6
+                    && (point.y - start.y).abs() <= 6
+                    && PointerState::inside(self.area, point)
+                {
+                    actions.push(Action::Product(Command::LinkAt(
+                        point.x,
+                        point.y,
+                        button == 2,
+                    )));
+                }
+                return true;
+            }
+        }
         if matches!(input.action, 2 | 5) {
             if let Some((id, r)) = regions
                 .panes
@@ -697,12 +716,30 @@ impl Window {
                     view.selected = Some(id.clone());
                     actions.push(Action::Product(Command::Select(id.clone())));
                 }
+                if input.action == 2 {
+                    view.link_press = None;
+                    if input.button != 0 || input.modifiers & 2 != 0 {
+                        view.link_press = Some((input.button, id.clone(), point));
+                        return true;
+                    }
+                }
             }
         }
         false
     }
 
+    pub(crate) fn link_position(&self, x: i32, y: i32) -> (f32, f32) {
+        PointerState::clamp(self.area, self.viewport, POINT { x, y })
+    }
+
     pub(crate) fn menu_position(&self, anchor: &MenuAnchor) -> (POINT, u32) {
+        if let MenuAnchor::Point(x, y) = *anchor {
+            let mut pt = POINT { x, y };
+            unsafe {
+                ClientToScreen(self.hwnd, &mut pt);
+            }
+            return (pt, TPM_LEFTALIGN);
+        }
         if let Some((target, align_right)) = self
             .product
             .as_ref()

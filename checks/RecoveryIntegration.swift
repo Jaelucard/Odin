@@ -114,6 +114,26 @@ private enum Integration {
         assertTrue(session.tabs[rejected] == nil && engine.sent.last?.generation == 1 &&
                    engine.sent.last?.kind == .close && events.last?.command.generation == 2,
                    "close after refused restore retires the original engine generation")
+        let article = PageKey(profile: "test", tab: "article")
+        let address = origin + "/page/article"
+        var identity = "00000000000000ab"
+        session.readIdentity = { key, _, url in key == article && url == address ? identity : nil }
+        session.send(PageCommand(kind: .open, key: article, generation: 1, url: address))
+        var checked = PolicyTab(key: article, generation: 1, url: address)
+        checked.navigation = "get"
+        checked.keep = "automatic"
+        try disk.checkpoint([checked], selected: article)
+        session.allowsRelease = { $0 != article }
+        assertTrue(try session.pressure("critical") == nil, "hidden split remains protected")
+        session.allowsRelease = nil
+        assertTrue(try session.pressure("critical") == article, "ordinary GET released after session checkpoint")
+        identity = "00000000000000cd"
+        session.send(PageCommand(kind: .restore, key: article, generation: 2, url: address))
+        assertTrue(try saved(article) && events.last?.outcome == .failed, "changed article keeps its entry")
+        identity = "00000000000000ab"
+        session.send(PageCommand(kind: .restore, key: article, generation: 3, url: address))
+        assertTrue(try !saved(article) && events.last?.outcome == .succeeded, "identical article consumes its entry")
+        session.send(PageCommand(kind: .close, key: article, generation: 3))
         session.send(PageCommand(kind: .hide, key: dormant, generation: 4))
         let lock = try fs.contentsOfDirectory(at: path, includingPropertiesForKeys: nil)
             .first { $0.pathExtension == "lock" }!

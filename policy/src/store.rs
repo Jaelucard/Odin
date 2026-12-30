@@ -71,6 +71,8 @@ struct Snapshot {
     profile: String,
     entries: BTreeMap<String, Entry>,
     session: Session,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workspace: Option<serde_json::Value>,
     // Persist reservations before dispatch so a retry after a crash cannot
     // accept the previous process's completion for the same target.
     generations: BTreeMap<String, u64>,
@@ -150,6 +152,7 @@ impl Store {
                 profile: profile.to_owned(),
                 entries: BTreeMap::new(),
                 session: Session::default(),
+                workspace: None,
                 generations: BTreeMap::new(),
             },
             Err(e) => return Err(e.into()),
@@ -248,7 +251,7 @@ impl Store {
             {
                 return Err(Error::Conflict);
             }
-            if old.record.url != record.url {
+            if old.record.url != record.url || old.record.read_identity != record.read_identity {
                 return Err(Error::Stale);
             }
         }
@@ -316,6 +319,15 @@ impl Store {
         }
         let command = entry.record.restore(target, generation);
         let mut next = self.state.clone();
+        if entry.kind == RecordKind::Unload && saved == target {
+            if let Some(page) = next.session.pages.iter_mut().find(|page| {
+                page.record.key == *target
+                    && page.record.url == entry.record.url
+                    && page.navigation == Navigation::Get
+            }) {
+                page.record.generation = generation;
+            }
+        }
         next.generations.insert(target.tab.clone(), generation);
         self.commit(next)?;
         self.pending.insert(saved.tab.clone(), command.clone());
@@ -376,8 +388,21 @@ impl Store {
 
     /// Checkpoint the ordered regular tab list, selection and per-profile rules.
     pub fn save_session(&mut self, session: Session) -> Result<(), Error> {
+        self.save_workspace(session, None)
+    }
+
+    pub fn workspace(&self) -> Option<&serde_json::Value> {
+        self.state.workspace.as_ref()
+    }
+
+    pub fn save_workspace(
+        &mut self,
+        session: Session,
+        workspace: Option<serde_json::Value>,
+    ) -> Result<(), Error> {
         session.validate(&self.state.profile)?;
         let mut next = self.state.clone();
+        next.workspace = workspace;
         for page in &session.pages {
             let record = &page.record;
             if record.generation < self.state.generation(&record.key) {
@@ -522,6 +547,7 @@ mod tests {
             keep: None,
             pinned: false,
             private: false,
+            read_identity: None,
         };
         run(&root, store, page);
         fs::remove_file(path.with_extension("lock")).unwrap();

@@ -196,6 +196,8 @@ final class ProductSession {
     let libraryStore: ProductLibraryStore?
     var clock: () -> Date = Date.init
     var confirmArchive: ((PageKey, UInt64, String) throws -> Bool)?
+    var readIdentity: ((PageKey, UInt64, String) -> String?)?
+    var releasedTitle: ((PageKey, String) -> String?)?
     var confirmReopen: ((PageKey, UInt64, String) -> Bool)?
     var confirmReopenSession: ((PageKey, UInt64, String) throws -> Bool)?
     var onReopenSessionFailure: ((ProductPage, UUID, UInt64, String, String, UUID?) -> Void)?
@@ -235,6 +237,7 @@ final class ProductSession {
         profileSpaces.filter { $0 !== workspace }.flatMap(\.tabs).filter { $0.pin == .profile }
     }
     var compactSplit = false
+    var preferences = ProductPreferences()
     var sidebar = false
     var pinnedSidebar = false
     var strip = false
@@ -249,6 +252,8 @@ final class ProductSession {
         }
     }
     var visits = [ProductVisit]()
+    var closed = [ProductVisit]()
+    var recentlyClosed: [ProductVisit] { closed.filter { $0.key.profile == profile } }
     var history: [ProductVisit] { visits.filter { $0.key.profile == profile } }
     var records = [SavedPage]()
     var libraryReadError: String?
@@ -414,10 +419,34 @@ final class ProductSession {
         activate(page)
     }
 
-    func close(_ key: PageKey, entireTab: Bool = false) {
+    func reopenClosed(_ key: PageKey? = nil) {
+        guard !isPrivate, !benchmark,
+              let index = closed.firstIndex(where: { $0.key.profile == profile && (key == nil || $0.key == key) }) else {
+            inform("No recently closed page is available to reopen.")
+            return
+        }
+        if open(closed[index].url, force: true) != nil { closed.remove(at: index) }
+    }
+
+    func close(_ key: PageKey, entireTab: Bool = false, remember: Bool = false) {
         guard key.profile == profile, let found = locate(key) else { return }
         let pages = entireTab ? found.tab.pages : [found.page]
+        let active = found.tab.active
         guard found.space.apply(.init(op: "close", id: key.tab, whole: entireTab), removing: pages) else { return }
+        if remember && rememberHistory {
+            for page in pages.sorted(by: { $0 !== active && $1 === active }) where
+                page.screen == .web && page.protections.isEmpty && ProductAddress.web(page.url) == page.url {
+                let deferred = page.load == .unloaded && page.needsRestore && page.restoreURL == page.url
+                let ready = page.load == .ready && !page.reviewOnFailure &&
+                    (canRestartReload?(page.key, page.generation, page.url) ?? simulated)
+                if ready || deferred {
+                    closed.insert(ProductVisit(key: page.key, title: page.title, url: page.url, time: clock()), at: 0)
+                    if recentlyClosed.count > 25, let last = closed.lastIndex(where: { $0.key.profile == profile }) {
+                        closed.remove(at: last)
+                    }
+                }
+            }
+        }
         for page in pages {
             if page.generation > 0 { emit(.close, page) }
             presented[page.key] = nil
@@ -454,6 +483,11 @@ final class ProductSession {
     // Reconcile visibility after layout so a narrow pair only routes to its active pane.
     // Select a newly exposed peer first. Select the command target last.
     func flushCommands() -> [PageCommand] {
+        if currentTab?.split == true {
+            for page in visible where page.load == .unloaded && page.needsRestore {
+                navigate(page, kind: .restore, to: page.url)
+            }
+        }
         let live = visible.filter { $0.generation > 0 && $0.load != .unloaded }
         let keys = Set(live.map(\.key))
         for key in presented.keys where !keys.contains(key) {

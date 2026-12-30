@@ -17,10 +17,17 @@ use url::Url;
 use crate::navigation::{GetIntent, Navigation, Verdict};
 use crate::{guard, string, text, OdinEngine, Wake};
 
+const INPUT_DOCUMENT: &str = r#"document.body &&
+    (document.readyState === 'interactive' || document.readyState === 'complete') &&
+    location.protocol !== 'about:' && document.title !== 'Certificate error' &&
+    document.title !== 'Error loading page' &&
+    !(performance.getEntriesByType?.('navigation')?.[0]?.responseStatus >= 400)
+    ? location.href : ''"#;
+
 // A Servo-generated network or certificate error is itself a complete HTML
 // document. Don't treat it, a crash page, or an incomplete document as success.
 // Return a string rather than retaining DOM objects across navigations.
-const VERIFY: &str = r#"((restoring) => {
+const VERIFY: &str = r#"'odin:check';((restoring) => {
   if (document.readyState !== 'complete') return 'Document is not complete';
   const first = document.querySelector('body > p:first-child')?.textContent;
   if (document.title === 'Error loading page' && first?.startsWith('Could not load the requested page:'))
@@ -99,6 +106,7 @@ struct Delegate {
     unsafe_history: Cell<bool>,
     get_intent: RefCell<GetIntent>,
     script_errors: Cell<u32>,
+    read_identity: Cell<u64>,
     possible_edits: Cell<bool>,
     next_probe: Cell<Option<Instant>>,
     broken: Cell<bool>,
@@ -116,6 +124,7 @@ impl Delegate {
             unsafe_history: Cell::new(false),
             get_intent: RefCell::default(),
             script_errors: Cell::new(0),
+            read_identity: Cell::new(0),
             possible_edits: Cell::new(false),
             next_probe: Cell::new(None),
             broken: Cell::new(false),
@@ -167,6 +176,10 @@ impl Delegate {
     fn ready(&self) -> bool {
         !self.broken.get() && !self.loading.get() && self.navigation.borrow().ready()
     }
+
+    fn interactive(&self) -> bool {
+        self.ready() || (!self.broken.get() && self.navigation.borrow().early_input())
+    }
 }
 
 impl WebViewDelegate for Delegate {
@@ -184,6 +197,7 @@ impl WebViewDelegate for Delegate {
     }
 
     fn notify_url_changed(&self, _: WebView, url: Url) {
+        self.read_identity.set(0);
         self.navigation.borrow_mut().commit(url.to_string());
         self.send(UPDATED, None);
     }
@@ -196,13 +210,15 @@ impl WebViewDelegate for Delegate {
     fn notify_load_status_changed(&self, _: WebView, status: LoadStatus) {
         match status {
             LoadStatus::Started => {
+                self.read_identity.set(0);
                 self.next_probe.set(None);
                 self.possible_edits.set(false);
                 self.loading.set(true);
                 self.navigation.borrow_mut().started();
             }
-            LoadStatus::HeadParsed => (),
+            LoadStatus::HeadParsed => self.navigation.borrow_mut().body_available(),
             LoadStatus::Complete => {
+                self.next_probe.set(None);
                 self.loading.set(false);
                 self.navigation.borrow_mut().complete();
             }
@@ -233,6 +249,7 @@ impl WebViewDelegate for Delegate {
     fn load_web_resource(&self, _: WebView, load: WebResourceLoad) {
         let request = load.request();
         if request.is_for_main_frame {
+            self.read_identity.set(0);
             self.get_intent
                 .borrow_mut()
                 .request(request.method.as_str(), request.url.as_str());
@@ -270,12 +287,35 @@ impl OdinPage {
     }
 
     pub(crate) fn input(&self, event: InputEvent, needs_focus: bool) -> Result<bool, String> {
-        if !self.visible || (needs_focus && !self.view.focused()) {
+        if !self.visible || !self.delegate.interactive() || (needs_focus && !self.view.focused()) {
             return Err("Page is not the input target".into());
         }
         self.view.notify_input_event(event);
         self.wake.wake();
         Ok(true)
+    }
+
+    fn probe_input(&self) {
+        let Some(ticket) = self.delegate.navigation.borrow_mut().input_probe() else {
+            return;
+        };
+        let delegate = Rc::downgrade(&self.delegate);
+        self.view
+            .evaluate_javascript(INPUT_DOCUMENT, move |result| {
+                let Some(delegate) = delegate.upgrade() else {
+                    return;
+                };
+                let url = match result {
+                    Ok(JSValue::String(url)) if parse_url(&url).is_ok() => url,
+                    _ => String::new(),
+                };
+                if delegate.navigation.borrow_mut().confirm_input(ticket, &url) {
+                    delegate
+                        .next_probe
+                        .set(Some(Instant::now() + Duration::from_millis(50)));
+                }
+            });
+        self.wake.wake();
     }
 
     fn verify_document(&self) {
@@ -288,6 +328,7 @@ impl OdinPage {
             return;
         }
         self.delegate.next_probe.set(None);
+        self.probe_input();
         let Some(ticket) = self.delegate.navigation.borrow_mut().probe() else {
             return;
         };
@@ -297,6 +338,16 @@ impl OdinPage {
             .evaluate_javascript(format!("{VERIFY}({restoring})"), move |result| {
                 let Some(delegate) = delegate.upgrade() else {
                     return;
+                };
+                let mut identity = 0;
+                let result = match result {
+                    Ok(JSValue::Array(mut reply)) if reply.len() == 2 => {
+                        if let Some(JSValue::String(value)) = reply.pop() {
+                            identity = u64::from_str_radix(&value, 16).unwrap_or(0);
+                        }
+                        Ok(reply.pop().unwrap_or(JSValue::Undefined))
+                    }
+                    other => other,
                 };
                 let result = match result {
                     Ok(JSValue::String(value))
@@ -314,6 +365,9 @@ impl OdinPage {
                     Err(error) => Err(format!("Document verification failed: {error:?}")),
                 };
                 let verdict = delegate.navigation.borrow_mut().verify(ticket, result);
+                if matches!(verdict, Some(Verdict::Success(_))) {
+                    delegate.read_identity.set(identity);
+                }
                 delegate.finish(verdict);
             });
         self.wake.wake();
@@ -520,6 +574,11 @@ unsafe extern "C" fn odin_ready(page: *const OdinPage) -> bool {
 }
 
 #[no_mangle]
+unsafe extern "C" fn odin_interactive(page: *const OdinPage) -> bool {
+    guard(|| Ok((&*page).delegate.interactive()))
+}
+
+#[no_mangle]
 unsafe extern "C" fn odin_recheck_pending(page: *const OdinPage) -> bool {
     guard(|| Ok((&*page).delegate.next_probe.get().is_some()))
 }
@@ -534,6 +593,17 @@ unsafe extern "C" fn odin_restartable(page: *const OdinPage, url: *const c_char)
             && !delegate.unsafe_history.get()
             && delegate.navigation.borrow().committed.as_deref() == Some(expected)
             && delegate.get_intent.borrow().matches(expected))
+    })
+}
+
+#[no_mangle]
+unsafe extern "C" fn odin_read_identity(page: *const OdinPage, url: *const c_char) -> u64 {
+    guard(|| {
+        let page = &*page;
+        if page.delegate.script_errors.get() != 0 || !odin_restartable(page, url) {
+            return Ok(0);
+        }
+        Ok(page.delegate.read_identity.get())
     })
 }
 

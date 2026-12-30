@@ -136,16 +136,21 @@ into a fresh temporary folder.
 Keep private data out of both prototypes. The test profile records saved
 links, URLs, titles, pin and memory choices and recent session information.
 Pausing history in Settings stops new timeline entries. It does not erase
-previous visits, saved links or session recovery information. Settings,
-timeline, workspace arrangement, groups and pane layout last for this
-session. On restart the browser retains safe addresses and can load the
-selected page and Keep running pages. A submitted form, possible edit or
+previous visits, saved links or session recovery information. The timeline
+and up to 25 eligible recently closed tabs are session-only. The browser
+restores web workspaces, groups, pane layout, pins, search provider,
+history preference and display choices. On restart it can load the
+selected page, visible split peer and Keep running pages. A submitted form, possible edit or
 uncertain request needs review. Odin cannot recover entered text.
 
 | Action | Windows | Mac |
 | --- | --- | --- |
 | Edit the address | Ctrl+L | Command+L |
 | New tab or close the whole tab | Ctrl+T or Ctrl+W | Command+T or Command+W |
+| Reopen last eligible tab | Ctrl+Shift+T | Command+Shift+T |
+| Find in active pane | Ctrl+F | Command+F |
+| Next or previous match | Enter or Shift+Enter | Return or Shift+Return |
+| Open a background link | Middle-click or Ctrl-click | Middle-click or Command-click |
 | Next or previous tab | Ctrl+Tab or Ctrl+Shift+Tab | Control+Tab or Control+Shift+Tab |
 | Select by position, 9 for last | Ctrl+1 through Ctrl+9 | Command+1 through Command+9 |
 | Link or unlink panes | Ctrl+Shift+S | Command+Shift+S |
@@ -173,15 +178,20 @@ search. Typing in Commands searches local tabs, bookmarks, saved links
 and history. Select a web search to send it to a provider. Overview and
 library filters stay local.
 
-Saving an ordinary page keeps the original tab available. A failed or
+Right-click a web link to open it in a background tab, open beside an
+unpinned page, or save the link without loading it. Find searches text
+within the main document and selects the current result. Escape closes it.
+
+Saving a verified passive page can close the source after the library
+write is confirmed. Scripted, edited and uncertain pages stay open. A failed or
 unverified reopen keeps its saved link. If the first request failed before
 loading a document, Retry can open the same safe address in that tab.
 For an unconfirmed saved page with a live document or edits, press F5,
 use Reload or click the retry message to open a separate copy. The
 original document stays open.
 
-Only controlled fixtures supply the content verification needed
-to consume a temporary record. Both shells save the replacement session
+For an ordinary parked page the URL and native content fingerprint must
+match before a temporary entry can be removed. Both shells save the replacement session
 and verify that it contains the reopened tab before removing its link. If
 the save fails, the link stays in the library. While changes are pending,
 Odin retries the write. A failed save on quit lets you keep the window
@@ -206,10 +216,21 @@ window cases above with `--window full`.
 
 ```powershell
 & $env:PYTHON -m checks.windows_ui --odin $odin --window full
+& $env:PYTHON -B -m checks.windows_early_input --odin $odin
+& $env:PYTHON -B -m checks.windows_page_tools --odin $odin
+& $env:PYTHON -B -m checks.windows_workspace_resume --odin $odin
+$hostTests = cargo test --manifest-path winhost/Cargo.toml --locked --offline --no-run --message-format=json |
+    ForEach-Object { $_ | ConvertFrom-Json } |
+    Where-Object { $_.target.name -eq "odin" -and $_.profile.test -and $_.executable }
+& $env:PYTHON -B -m checks.native_read_only --odin $odin --revision $rev --pressure-test $hostTests.executable
 & $env:PYTHON -m checks.native_workflow --odin $odin --revision $rev --out "out\$rev\workflow"
 & $env:PYTHON -m checks.native_workflow --odin $odin --revision $rev --disconnect --out "out\$rev\workflow-drop"
 & $env:PYTHON -m checks.native_ordinary --odin $odin --revision $rev --out "out\$rev\ordinary"
 ```
+
+The read-only check uses a real renderer and simulated pressure signals.
+It verifies the checkpoint before release, protected pages, changed content
+and successful retry. It does not measure memory savings.
 
 [Compare the three recordings](../ui/README.md#compare-recordings) to
 the Mac traces from the same commit.

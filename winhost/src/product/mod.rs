@@ -1,4 +1,5 @@
 mod actions;
+mod page_tools;
 mod panels;
 mod workflow;
 
@@ -7,7 +8,7 @@ use crate::library::{identifier, Library};
 use crate::managed::{Event, Managed, SessionTab};
 use crate::product_ui::{Command, Item, MenuAnchor, MenuItem, Model, Panel, Placeholder, RowItem};
 use crate::window::Window;
-use odin_shell::{title, Action, Pin, Workspace};
+use odin_shell::{title, Action, Desktop, Pin, Project, Workspace};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -18,13 +19,22 @@ pub(super) trait SessionEngine {
     fn url(&self, id: &str) -> Option<&str>;
     fn generation(&self, id: &str) -> Option<u64>;
     fn verified(&self, id: &str) -> bool;
+    fn read_identity(&self, _id: &str) -> Option<String> {
+        None
+    }
     fn edited(&self, id: &str) -> bool;
     fn keep(&self, id: &str) -> Option<&str>;
-    fn checkpoint(&mut self, ordered: &[SessionTab], selected: Option<&str>) -> Result<(), String>;
+    fn checkpoint(
+        &mut self,
+        ordered: &[SessionTab],
+        selected: Option<&str>,
+        workspace: &Desktop,
+    ) -> Result<(), String>;
     fn checkpoint_reopen(
         &mut self,
         ordered: &[SessionTab],
         selected: Option<&str>,
+        workspace: &Desktop,
         id: &str,
         generation: u64,
         url: &str,
@@ -44,24 +54,33 @@ impl SessionEngine for Managed {
     fn verified(&self, id: &str) -> bool {
         Managed::verified(self, id)
     }
+    fn read_identity(&self, id: &str) -> Option<String> {
+        Managed::read_identity(self, id)
+    }
     fn edited(&self, id: &str) -> bool {
         Managed::edited(self, id)
     }
     fn keep(&self, id: &str) -> Option<&str> {
         Managed::keep(self, id)
     }
-    fn checkpoint(&mut self, ordered: &[SessionTab], selected: Option<&str>) -> Result<(), String> {
-        Managed::checkpoint(self, ordered, selected)
+    fn checkpoint(
+        &mut self,
+        ordered: &[SessionTab],
+        selected: Option<&str>,
+        workspace: &Desktop,
+    ) -> Result<(), String> {
+        Managed::checkpoint(self, ordered, selected, workspace)
     }
     fn checkpoint_reopen(
         &mut self,
         ordered: &[SessionTab],
         selected: Option<&str>,
+        workspace: &Desktop,
         id: &str,
         generation: u64,
         url: &str,
     ) -> Result<(), String> {
-        Managed::checkpoint_reopen(self, ordered, selected, id, generation, url)
+        Managed::checkpoint_reopen(self, ordered, selected, workspace, id, generation, url)
     }
 }
 
@@ -131,20 +150,6 @@ fn confirm_session_file(path: &Path, id: &str, generation: u64, url: &str) -> Re
     }
 }
 
-struct Project {
-    name: String,
-    space: Workspace,
-}
-
-impl Project {
-    fn new(name: String) -> Self {
-        Self {
-            name,
-            space: Workspace::default(),
-        }
-    }
-}
-
 #[derive(Debug, PartialEq, Eq)]
 enum Focus {
     Address(Option<String>),
@@ -180,6 +185,7 @@ pub(super) enum StripTarget {
 #[derive(Clone)]
 enum Row {
     Page(String),
+    Closed(String),
     Project(usize),
     Link(String),
     Visit(String),
@@ -199,6 +205,7 @@ struct PanelState {
 }
 
 pub struct Product {
+    tools: page_tools::PageTools,
     projects: Vec<Project>,
     active: usize,
     bench: bool,
@@ -206,6 +213,7 @@ pub struct Product {
     library: Option<Library>,
     attempts: HashMap<String, Attempt>,
     visits: Vec<(u64, String, String)>,
+    closed: Vec<(String, String, String)>,
     next_visit: u64,
     touched: HashMap<String, Instant>,
     exclude: HashSet<String>,
@@ -236,6 +244,7 @@ impl Product {
         engine: &mut Managed,
     ) -> Result<Self, String> {
         let mut state = Self {
+            tools: Default::default(),
             projects: vec![Project::new("Workspace".into())],
             active: 0,
             bench: options.bench,
@@ -243,6 +252,7 @@ impl Product {
             library: None,
             attempts: HashMap::new(),
             visits: vec![],
+            closed: vec![],
             next_visit: 0,
             touched: HashMap::new(),
             exclude: HashSet::new(),
@@ -275,14 +285,25 @@ impl Product {
                 tasks,
                 options.workflow.is_some() && !options.unclassified,
             )?;
-            for page in plan.pages {
-                let id = page.id;
-                state.space_mut().apply(Action::Open { id: id.clone() })?;
-                if page.pinned {
-                    state.space_mut().apply(Action::Pin {
-                        id,
-                        pin: Pin::Project,
-                    })?;
+            if let Some(workspace) = plan.workspace {
+                state.apply_desktop(workspace);
+                for project in &state.projects {
+                    for tab in project.space.tabs.iter().filter(|t| t.split()) {
+                        for id in &tab.pages {
+                            engine.set_split(id, true)?;
+                        }
+                    }
+                }
+            } else {
+                for page in plan.pages {
+                    let id = page.id;
+                    state.space_mut().apply(Action::Open { id: id.clone() })?;
+                    if page.pinned {
+                        state.space_mut().apply(Action::Pin {
+                            id,
+                            pin: Pin::Project,
+                        })?;
+                    }
                 }
             }
             if let Some(id) = plan.selected {
@@ -293,6 +314,31 @@ impl Product {
             }
         }
         Ok(state)
+    }
+
+    fn desktop(&self) -> Desktop {
+        Desktop {
+            projects: self.projects.clone(),
+            active: self.active,
+            provider: self.provider.map(str::to_owned),
+            show_history: self.show_history,
+            compact_titles: self.compact_titles,
+            separate_addresses: self.separate_addresses,
+            minimum_tab_width: self.minimum_tab_width,
+            strip: false,
+        }
+    }
+
+    fn apply_desktop(&mut self, layout: Desktop) {
+        self.projects = layout.projects;
+        self.active = layout.active;
+        self.provider = odin_shell::PROVIDERS
+            .into_iter()
+            .find(|p| Some(*p) == layout.provider.as_deref());
+        self.show_history = layout.show_history;
+        self.compact_titles = layout.compact_titles;
+        self.separate_addresses = layout.separate_addresses;
+        self.minimum_tab_width = layout.minimum_tab_width;
     }
 
     fn space(&self) -> &Workspace {
@@ -557,7 +603,7 @@ impl Product {
         }
         self.checkpointing = true;
         let pages = self.session_tabs(engine);
-        let result = engine.checkpoint(&pages, self.current());
+        let result = engine.checkpoint(&pages, self.current(), &self.desktop());
         self.checkpointing = false;
         match result {
             Ok(()) => {
@@ -590,7 +636,7 @@ impl Product {
         self.checkpointing = true;
         let pages = self.session_tabs(engine);
         let result = engine
-            .checkpoint_reopen(&pages, self.current(), id, generation, url)
+            .checkpoint_reopen(&pages, self.current(), &self.desktop(), id, generation, url)
             .and_then(|()| {
                 if let Some(path) = self.session_file.as_deref() {
                     confirm_session_file(path, id, generation, url)?;
@@ -629,7 +675,11 @@ impl Product {
                 let included = pages.iter().any(|page| page.id == *id);
                 let unchanged = included
                     && engine.ready(id)
-                    && engine.verified(id)
+                    && self
+                        .library()
+                        .ok()
+                        .and_then(|library| library.get(&attempt.entry).ok())
+                        .is_some_and(|item| actions::confirms_link(engine, id, item))
                     && !engine.edited(id)
                     && engine.generation(id) == Some(attempt.generation)
                     && engine.url(id) == Some(url);
@@ -664,6 +714,20 @@ impl Product {
 
     pub fn flush_pending_checkpoint(&mut self, engine: &mut Managed) {
         self.flush_pending_checkpoint_at(engine, Instant::now());
+    }
+
+    pub fn pressure(
+        &mut self,
+        engine: &mut Managed,
+        level: &str,
+    ) -> Result<Option<String>, String> {
+        if level != "normal" && !self.bench {
+            self.flush_pending_checkpoint(engine);
+            if self.checkpointing || self.checkpoints.is_pending() {
+                return Ok(None);
+            }
+        }
+        engine.pressure_except(level, |id| self.attempts.contains_key(id))
     }
 
     pub(super) fn flush_pending_checkpoint_at<E: SessionEngine>(
@@ -892,6 +956,9 @@ impl Product {
         engine: &mut Managed,
         force: bool,
     ) -> Result<(), String> {
+        if let Err(error) = self.update_tools(window, engine) {
+            self.inform(error);
+        }
         self.flush_due_checkpoint(engine, Instant::now());
         if self.dirty || force {
             let has_page = self
@@ -947,6 +1014,11 @@ impl Product {
             return;
         }
         match event {
+            Event::Evaluated {
+                id,
+                request,
+                result,
+            } => self.tools.reply(id, *request, result),
             Event::Completed { id, result, .. } => {
                 self.changed();
                 if result.is_ok() && engine.ready(id) {
@@ -968,7 +1040,6 @@ impl Product {
                 self.clear_attempt_on_navigation(id, engine.generation(id), engine.url(id));
                 self.changed();
             }
-            _ => (),
         }
     }
 }
@@ -977,7 +1048,9 @@ pub fn shortcut(mods: u32, key: u16) -> Option<Command> {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
     Some(match (mods, key) {
         (2, VK_L) => Command::FocusAddress,
+        (2, VK_F) => Command::Find,
         (2, VK_T) => Command::New,
+        (3, VK_T) => Command::ReopenClosed,
         (2, VK_W) => Command::Close,
         (2, VK_R) | (0, VK_F5) => Command::Reload,
         (2, VK_D) => Command::Bookmark,
@@ -1109,6 +1182,7 @@ mod durability_tests {
             &mut self,
             _ordered: &[SessionTab],
             _selected: Option<&str>,
+            _workspace: &Desktop,
         ) -> Result<(), String> {
             self.checkpoints += 1;
             let has_link = std::fs::read_to_string(&self.library_file)
@@ -1125,11 +1199,12 @@ mod durability_tests {
             &mut self,
             ordered: &[SessionTab],
             selected: Option<&str>,
+            workspace: &Desktop,
             _id: &str,
             _generation: u64,
             _url: &str,
         ) -> Result<(), String> {
-            self.checkpoint(ordered, selected)
+            self.checkpoint(ordered, selected, workspace)
         }
     }
 
@@ -1158,10 +1233,12 @@ mod durability_tests {
             projects: vec![project],
             active: 0,
             bench: false,
+            tools: Default::default(),
             workflow: Some("http://127.0.0.1:8080".into()),
             library: Some(lib),
             attempts,
             visits: vec![],
+            closed: vec![],
             next_visit: 0,
             touched: HashMap::new(),
             exclude: HashSet::new(),
@@ -2692,6 +2769,33 @@ mod durability_tests {
             .map(|t| t.active.as_str())
             .collect();
         assert_eq!(reordered, vec!["t04", "t01", "dash"]);
+    }
+
+    #[test]
+    fn reopen_closed_uses_new_pages_and_stable_palette_ids() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_T;
+        assert_eq!(shortcut(3, VK_T), Some(Command::ReopenClosed));
+        let dir = tempfile::tempdir().unwrap();
+        let url = "http://127.0.0.1:8080/page/t01";
+        let other = "http://127.0.0.1:8080/page/t04";
+        let (mut product, _, _) = setup_reopen_product(dir.path(), "t01", url);
+        product.closed = vec![
+            ("old".into(), "Rust book".into(), url.into()),
+            ("new".into(), "Other".into(), other.into()),
+        ];
+        let mut engine = FakeRetryEngine::default();
+        product.show_panel(Panel::Palette);
+        product.panel.as_mut().unwrap().query = "rust book".into();
+        let section = product.section_with(&engine).unwrap();
+        assert!(section.items.iter().any(|row| row.id == "closed:old"));
+        assert!(!section.items.iter().any(|row| row.id == "closed:new"));
+        product.reopen_closed(&mut engine, Some("old")).unwrap();
+        assert_ne!(product.current(), Some("t01"));
+        assert_eq!(engine.opened[0].1, url);
+        assert!(product.reopen_closed(&mut engine, Some("old")).is_err());
+        product.reopen_closed(&mut engine, None).unwrap();
+        assert_eq!(engine.opened[1].1, other);
+        assert!(product.closed.is_empty());
     }
 
     #[test]
