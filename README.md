@@ -196,8 +196,9 @@ Chrome and the minimal window. Its [preflight](evidence/jae/1de9e64/probe.json)
 deferred timing under memory pressure. This release predates the Windows
 workspace. The [compatibility matrix](workload/COMPATIBILITY.md)
 records seven of eight successful public checks. MDN produced one script
-exception. In a separate [24-tab Mac comparison](bench/REPORT.md#mac-result-for-af93164),
-`af93164` met the standby return target and missed the RAM target.
+exception. In the [24-tab Mac comparison](bench/REPORT.md#mac-result-for-351e56b),
+`351e56b` used 53.02% less RAM than Chrome Balanced. All 100 Odin standby
+returns finished within 250 ms. No tabs were unloaded during the comparison.
 The Windows comparison still needs a quiet desktop with normal memory pressure.
 The [integration ledger](STATUS.md) links the raw evidence and reviews.
 The [interface notes](ui/README.md) distinguish AppKit checks from VoiceOver

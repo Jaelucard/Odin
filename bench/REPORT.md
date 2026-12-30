@@ -1,5 +1,69 @@
 # Working memory and return times
 
+## Mac result for 351e56b
+
+**Odin used 53.02% less RAM than Chrome Balanced** on the M2 Pro Mac on
+30 December 2026. The signed, media-enabled build at
+`351e56b79815b37564a031acf225d02c04030b84` used 402.16 MiB against
+856.06 MiB for Chrome 159.0.8154.113. The 25% target allowed 642.05 MiB.
+These are medians of five trial medians on the frozen 24-tab workload.
+They apply to this Mac, its full window and this workload. Windows and
+ordinary browsing need their own measurements.
+
+| Pair in run order | Chrome median bytes | Odin median bytes | Saving |
+| --- | ---: | ---: | ---: |
+| 1, Chrome first | 897,244,376 | 426,056,784 | 52.515% |
+| 2, Odin first | 897,646,540 | 421,698,616 | 53.022% |
+| 3, Chrome first | 897,212,136 | 411,917,296 | 54.089% |
+| 4, Odin first | 898,358,596 | 412,580,704 | 54.074% |
+| 5, Chrome first | 911,819,900 | 431,004,608 | 52.731% |
+| Median per browser | 897,646,540 | 421,698,616 | 53.022% |
+
+The [final report](../evidence/mac/351e56b/final/report.json) and
+[independent calculation](../evidence/mac/351e56b/audit/summary.json)
+agree. Chrome's trial medians spanned 1.63% of its median and Odin's
+spanned 4.53%. Paired savings varied by 1.57 percentage points. All three
+spreads were within the [stability limits](#decision-rule-mac).
+
+Both browsers completed 360 of 360 actions and retained all protected state.
+All 100 standby returns per browser took less than 250 ms. Median standby
+latency was 84.77 ms in Odin and 27.21 ms in Chrome. The slowest standby return
+took 112.01 ms in Odin and 43.34 ms in Chrome. Odin had automatic unloading
+enabled. Neither browser deactivated a tab.
+
+The [allocation profiles](../evidence/mac/351e56b/profiling.md) show why
+memory use fell. Odin now shares one renderer across live tabs and releases
+the image held by each hidden view's layer. Split panes kept their own
+geometry and matched the reference pixels, including after recovery.
+
+### Run conditions and replay
+
+Each trial used a fresh profile and a 1280 by 800 point window. The
+[launch check](../evidence/mac/351e56b/guard-launch.json) recorded an idle,
+unlocked display. Both the raw and filtered overlay counts were zero.
+Power stayed on battery with Low Power Mode off. All 3,840 samples recorded
+normal memory pressure. The collector summed Darwin physical footprint once per browser
+process every 250 ms for 96 seconds per trial. As in the prior comparison,
+the launcher waited 0.5 seconds after each clean exit to let helpers finish.
+This wait applied to both browsers outside the measured interval.
+
+The [first attempt](../evidence/mac/351e56b/invalid-01/report.json) stopped
+in trial five because macOS returned no footprint for one Chrome process.
+We saved its [checksums](../evidence/mac/351e56b/invalid-01/SHA256SUMS.txt)
+and excluded the entire attempt. The replacement run
+`a4e817ddd1554acdac497ae6205d0895` started from pair one using the same
+build, workload, collector and scoring rules.
+
+The Mac verified all 30 [file checksums](../evidence/mac/351e56b/SHA256SUMS.txt)
+in `live-351e56b-_d8q5ps6`. The private copy on Jae includes the ten raw
+trials and run metadata. We verified their hashes and replayed them locally.
+Both replays matched the recorded report. To repeat on Jae from the root
+of the measurement checkout, run the following command with Python 3.12.
+
+```sh
+python -B -m bench report out/ram/final35/final --json
+```
+
 ## Mac result for af93164
 
 **Odin missed the 25% memory-saving target.** The signed Mac build at
