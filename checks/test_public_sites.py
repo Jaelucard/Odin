@@ -91,15 +91,38 @@ class PublicSites(unittest.TestCase):
                       visible=True, shown=True, count=15, hit=False, offset=315, scroll=0)
         runtime.inspect_target.return_value = target
         runtime.lib.odin_pointer.return_value = True
-        self.assertTrue(forecast.evaluate(runtime, 1, "act", 2)["ok"])
+        movement = {}
+        self.assertTrue(forecast.evaluate(runtime, 1, "act", 2, movement)["ok"])
         self.assertEqual(runtime.inspect_target.call_args.args[2], 9)
-        self.assertFalse(forecast.evaluate(runtime, 1, "verify", 2)["ok"])
+        self.assertFalse(forecast.evaluate(runtime, 1, "verify", 2, movement)["ok"])
         target.update(hit=True)
-        self.assertTrue(forecast.evaluate(runtime, 1, "verify", 2)["ok"])
+        self.assertFalse(forecast.evaluate(runtime, 1, "verify", 2, movement)["ok"])
+        target.update(scroll=310, offset=5)
+        self.assertTrue(forecast.evaluate(runtime, 1, "verify", 2, movement)["ok"])
         target.update(path="https://example.invalid/")
-        self.assertFalse(forecast.evaluate(runtime, 1, "back", 2)["ok"])
+        self.assertFalse(forecast.evaluate(runtime, 1, "back", 2, movement)["ok"])
         self.assertEqual(runtime.inspect_target.call_args.args[2], 2)
         runtime.lib.odin_pointer.assert_called_once()
+
+    def test_interactive_replacement_pumps_and_preserves_task_on_late_denial(self):
+        runtime = Mock()
+        runtime.lib.odin_interactive.return_value = False
+        runtime.lib.odin_poll.return_value = False
+        runtime.tick.side_effect = lambda: setattr(runtime.lib.odin_interactive, "return_value", True)
+        row = {"case": "weather"}
+
+        def load(*args):
+            if args[-1]:
+                row["task_started_early"] = True
+            else:
+                raise RuntimeError("HTTP 403")
+
+        with patch.object(survey, "wait_for_load", side_effect=load), \
+                patch.object(forecast, "evaluate", return_value=dict(OK, complete=False, interactive=True)):
+            survey.check(runtime, survey.tasks("corrected")["weather"], row, True)
+        runtime.tick.assert_called_once()
+        self.assertEqual((row["outcome"], row["status"]), ("passed", 200))
+        self.assertEqual((row["load"], row["load_status"]), ("failed", 403))
 
     def test_early_success_does_not_count_as_final_load(self):
         runtime = Mock()

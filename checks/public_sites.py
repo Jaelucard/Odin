@@ -170,26 +170,36 @@ def check(runtime, task, row, corrected):
         row["outcome"] = "load timeout"
         return
 
+    movement = {}
+    early = row.get("task_started_early", False)
+    available = lib.odin_interactive if early else lib.odin_ready
+
     def evaluate(step, timeout):
-        if row.get("task_started_early"):
-            from . import forecast
-            return forecast.evaluate(runtime, page, step, timeout)
-        if corrected and step in READS and not lib.odin_ready(page):
+        if corrected and step in READS and not available(page):
             deadline = time.monotonic() + timeout
-            while not lib.odin_ready(page):
+            while not available(page):
                 pump(runtime, page)
                 timeout = deadline - time.monotonic()
                 if timeout <= 0:
                     raise TimeoutError("replacement document")
-                if not lib.odin_ready(page):
+                if not available(page):
                     time.sleep(.005)
+        if early:
+            from . import forecast
+            return forecast.evaluate(runtime, page, step, timeout, movement)
         return runtime.evaluate(page, task["scripts"][step], timeout=timeout)
 
     run_steps(evaluate, row, corrected)
     row["task_ms"] = round((time.monotonic() - start) * 1000)
     row["exceptions"] = lib.odin_script_errors(page)
     if row["load"] == "pending":
-        wait_for_load(runtime, page, task, start, row, corrected, False)
+        try:
+            wait_for_load(runtime, page, task, start, row, corrected, False)
+        except RuntimeError as error:
+            row["load"] = "failed"
+            status = re.fullmatch(r"HTTP (\d{3})", str(error))
+            if status:
+                row["load_status"] = int(status[1])
 
 
 def worker(path, version, name):
