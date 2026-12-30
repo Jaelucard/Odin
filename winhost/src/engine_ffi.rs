@@ -27,10 +27,23 @@ pub struct Pointer {
     pub modifiers: u32,
 }
 
-pub struct Frame {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
+pub struct Frame<'a> {
+    raw: RawFrame,
+    len: usize,
+    api: &'a Api,
+}
+
+impl Frame<'_> {
+    pub fn pixels(&self) -> (u32, u32, &[u8]) {
+        let rgba = unsafe { std::slice::from_raw_parts(self.raw.bytes, self.len) };
+        (self.raw.width, self.raw.height, rgba)
+    }
+}
+
+impl Drop for Frame<'_> {
+    fn drop(&mut self) {
+        unsafe { (self.api.free_pixels)(self.raw.bytes, self.len) };
+    }
 }
 
 pub enum Signal {
@@ -322,29 +335,19 @@ impl Page {
         api.check(unsafe { (api.evaluate)(self.raw.as_ptr(), request, script.as_ptr()) })
     }
 
-    pub fn frame(&mut self) -> Result<Option<Frame>, String> {
+    pub fn frame(&mut self) -> Result<Option<Frame<'_>>, String> {
         let api = &self.engine.api;
         let mut raw = MaybeUninit::<RawFrame>::uninit();
         if !unsafe { (api.frame)(self.raw.as_ptr(), raw.as_mut_ptr()) } {
             return Ok(None);
         }
-        let RawFrame {
-            bytes,
-            width,
-            height,
-        } = unsafe { raw.assume_init() };
-        let len = (width as usize)
-            .checked_mul(height as usize)
+        let raw = unsafe { raw.assume_init() };
+        let len = (raw.width as usize)
+            .checked_mul(raw.height as usize)
             .and_then(|n| n.checked_mul(4))
-            .filter(|n| *n <= isize::MAX as usize && !bytes.is_null())
+            .filter(|n| *n > 0 && *n <= isize::MAX as usize && !raw.bytes.is_null())
             .ok_or("Invalid engine frame")?;
-        let rgba = unsafe { std::slice::from_raw_parts(bytes, len) }.to_vec();
-        unsafe { (api.free_pixels)(bytes, len) };
-        Ok(Some(Frame {
-            width,
-            height,
-            rgba,
-        }))
+        Ok(Some(Frame { raw, len, api }))
     }
 
     pub fn pointer(&mut self, pointer: Pointer) -> Result<(), String> {

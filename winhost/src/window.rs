@@ -870,33 +870,30 @@ impl Window {
         if chrome {
             self.minimal().refresh(engine);
         }
-        let Some(id) = engine.selected().map(str::to_owned) else {
+        let visible = engine.selected().filter(|id| engine.visible(id));
+        let Some(key) =
+            visible.and_then(|id| engine.surface(id).map(|surface| (id.to_owned(), surface)))
+        else {
             if self.mounted.is_some() {
                 self.clear();
             }
             return Ok(());
         };
-        let Some(surface) = engine.surface(&id) else {
-            if self.mounted.is_some() {
-                self.clear();
-            }
-            return Ok(());
-        };
-        let key = (id, surface);
         if self.mounted.as_ref() != Some(&key) {
             self.clear();
             self.mounted = Some(key.clone());
         }
-        if engine.visible(&key.0) {
-            if let Some(frame) = engine.frame(&key.0)? {
-                self.present(frame);
-            }
+        if let Some(frame) = engine.frame(&key.0)? {
+            self.present(frame);
         }
         Ok(())
     }
 
-    fn present(&self, frame: Frame) {
-        VIEW.with_borrow_mut(|view| *view = Some((self.area, Bitmap::new(frame))));
+    fn present(&self, frame: Frame<'_>) {
+        VIEW.with_borrow_mut(|view| {
+            let previous = view.take().map(|(_, image)| image);
+            *view = Some((self.area, Bitmap::update(previous, frame)));
+        });
         unsafe {
             InvalidateRect(self.hwnd, &self.area, 0);
             UpdateWindow(self.hwnd);

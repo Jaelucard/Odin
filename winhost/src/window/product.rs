@@ -537,17 +537,17 @@ impl Window {
             if !engine.visible(id) {
                 continue;
             }
+            let surface = engine.surface(id);
             let Some(frame) = engine.frame(id)? else {
                 continue;
             };
-            let surface = engine.surface(id);
             CONTENT.with_borrow_mut(|slot| {
                 if let Some(item) = slot.as_mut().and_then(|s| {
                     s.panes
                         .iter_mut()
                         .find(|p| &p.id == id && Some(p.key) == surface)
                 }) {
-                    item.bitmap = Some(Bitmap::new(frame));
+                    item.bitmap = Some(Bitmap::update(item.bitmap.take(), frame));
                 }
             });
             unsafe {
@@ -863,6 +863,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hidden_or_replaced_panes_do_not_reuse_old_images() {
+        let pane = |id: &str, key, bitmap| Surface {
+            id: id.into(),
+            key,
+            rect: RECT::default(),
+            bitmap,
+        };
+        begin();
+        let left = Bitmap::from_bgra(1, 1, vec![0, 0, 255, 255]);
+        let right = Bitmap::from_bgra(1, 1, vec![255, 0, 0, 255]);
+        apply_scene(
+            vec![pane("a", 1, Some(left)), pane("b", 2, Some(right))],
+            None,
+            1.0,
+        );
+        let before = capture("b", 2).unwrap();
+        assert_ne!(capture("a", 1).unwrap(), before);
+        apply_scene(vec![pane("b", 2, None)], None, 1.0);
+        assert!(capture("a", 1).is_err());
+        assert_eq!(capture("b", 2).unwrap(), before);
+        apply_scene(vec![pane("a", 1, None), pane("b", 3, None)], None, 1.0);
+        assert_eq!(capture("a", 1).unwrap()["ink"], 0);
+        assert_eq!(capture("b", 3).unwrap()["ink"], 0);
+        assert!(capture("b", 2).is_err());
+        end();
+    }
+
+    #[test]
     fn removal_confirmation_names_title_and_url_and_defaults_to_no() {
         let prompt = removal_confirmation("Atlas notes", "http://127.0.0.1:8080/page/t01");
         assert!(prompt.contains("Atlas notes"));
@@ -923,11 +951,8 @@ mod tests {
         };
         assert!(apply_scene(vec![make_pane("t01", 1, rect)], None, 1.0));
         CONTENT.with_borrow_mut(|slot| {
-            slot.as_mut().unwrap().panes[0].bitmap = Some(Bitmap::new(Frame {
-                width: 1,
-                height: 1,
-                rgba: vec![10, 20, 30, 255],
-            }));
+            slot.as_mut().unwrap().panes[0].bitmap =
+                Some(Bitmap::from_bgra(1, 1, vec![30, 20, 10, 255]));
         });
         assert!(!apply_scene(vec![make_pane("t01", 1, rect)], None, 1.0));
         assert!(CONTENT.with_borrow(|slot| slot.as_ref().unwrap().panes[0].bitmap.is_some()));

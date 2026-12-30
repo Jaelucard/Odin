@@ -38,7 +38,7 @@ libs=(odin_recovery)
 flags+=(-L "$frameworks" -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
 printf '#include "%s/bridge/odin_recovery.h"\n' "$PWD" > "$dest/Imports.h"
 if [[ $variant != simulation ]]; then
-    packages+=(-p odin-engine)
+    packages+=(-p odin-engine --features odin-engine/shared-paint)
     libs+=(odin_engine)
     sources+=(engine/mac/*.swift)
     flags+=(-D SERVO -D RECOVERY)

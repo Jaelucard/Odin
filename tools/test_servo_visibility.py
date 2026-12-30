@@ -27,6 +27,21 @@ class OverrideTests(unittest.TestCase):
             expected = ["D:/outil \u00e9"] * len(visibility.PACKAGES)
             self.assertEqual(config.read_bytes(), ("paths = " + json.dumps(expected, ensure_ascii=False) + "\n").encode())
 
+    def test_shared_paint_config_preserves_the_script_overrides(self):
+        def packages(config):
+            paths = json.loads(config.read_text("utf8").removeprefix("paths = "))
+            return [Path(path).name for path in paths]
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.object(visibility, "materialize", side_effect=lambda cache, dest, name, *args: dest / name):
+                normal = visibility.prepare(None, root)
+                shared = visibility.prepare(None, root, shared_paint=True)
+                self.assertEqual(normal, visibility.prepare(None, root))
+                self.assertNotEqual(normal, shared)
+            self.assertEqual(packages(normal), list(visibility.PACKAGES))
+            self.assertEqual(packages(shared), [*packages(normal), "servo-0.9.0", "servo-paint-0.9.0"])
+
     def test_accepts_legacy_crlf_config_and_rejects_modifications(self):
         with tempfile.TemporaryDirectory() as temp:
             path = PureWindowsPath("\\\\?\\D:\\outil \u00e9")

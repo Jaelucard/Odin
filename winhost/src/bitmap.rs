@@ -12,14 +12,30 @@ pub struct Bitmap {
 }
 
 impl Bitmap {
-    pub fn new(mut frame: Frame) -> Self {
-        for pixel in frame.rgba.as_chunks_mut::<4>().0 {
+    pub fn update(previous: Option<Self>, frame: Frame<'_>) -> Self {
+        let (width, height, rgba) = frame.pixels();
+        Self::from_rgba(previous, width, height, rgba)
+    }
+
+    fn from_rgba(previous: Option<Self>, width: u32, height: u32, rgba: &[u8]) -> Self {
+        let mut bgra = previous
+            .filter(|image| image.bgra.len() == rgba.len())
+            .map(|image| image.bgra)
+            .unwrap_or_default();
+        bgra.clear();
+        bgra.extend_from_slice(rgba);
+        for pixel in bgra.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
         }
+        Self::from_bgra(width, height, bgra)
+    }
+
+    pub fn from_bgra(width: u32, height: u32, bgra: Vec<u8>) -> Self {
+        assert_eq!(width as usize * height as usize * 4, bgra.len());
         Self {
-            width: frame.width,
-            height: frame.height,
-            bgra: frame.rgba,
+            width,
+            height,
+            bgra,
         }
     }
 
@@ -94,13 +110,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repaint_reuses_pixels_but_a_smaller_view_drops_the_large_buffer() {
+        let initial = Bitmap::from_rgba(None, 128, 64, &vec![0; 128 * 64 * 4]);
+        let storage = initial.bgra.as_ptr();
+        let replacement = Bitmap::from_rgba(Some(initial), 128, 64, &vec![19; 128 * 64 * 4]);
+        assert_eq!(replacement.bgra.as_ptr(), storage);
+        assert!(replacement.bgra.iter().all(|&v| v == 19));
+        let small = Bitmap::from_rgba(Some(replacement), 1, 1, &[1, 2, 3, 255]);
+        assert!(small.bgra.capacity() < 128 * 64 * 4);
+        assert_eq!(small.bgra, [3, 2, 1, 255]);
+    }
+
+    #[test]
     fn gdi_and_png_use_the_right_channel_order() {
         let source = [217, 92, 45, 255, 40, 129, 210, 249];
-        let bitmap = Bitmap::new(Frame {
-            width: 2,
-            height: 1,
-            rgba: source.to_vec(),
-        });
+        let bitmap = Bitmap::from_rgba(None, 2, 1, &source);
         assert_eq!(bitmap.bgra, [45, 92, 217, 255, 210, 129, 40, 249]);
         let info = bitmap.capture().unwrap();
         assert_eq!(info["ink"], 1);

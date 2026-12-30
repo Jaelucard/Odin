@@ -103,6 +103,7 @@ $odin = Join-Path $PWD "out\$rev\minimal-media\odin.exe"
 cargo fmt --manifest-path winhost/Cargo.toml -- --check
 cargo test --manifest-path winhost/Cargo.toml --locked --offline
 cargo clippy --manifest-path winhost/Cargo.toml --locked --offline --all-targets -- -D warnings
+& $env:PYTHON -B -m checks.shared_paint (Join-Path (Split-Path -Parent $odin) 'odin_engine.dll')
 & $env:PYTHON -m checks.windows_ui --odin $odin
 & $env:PYTHON -m checks.native_window --odin $odin --revision $rev --window minimal --policy off --out "out\$rev\minimal-off"
 & $env:PYTHON -m checks.native_window --odin $odin --revision $rev --window minimal --policy on --out "out\$rev\minimal-on"
@@ -227,8 +228,9 @@ Run Stage 0 preflight in a dedicated x64 PowerShell process:
 powershell.exe -NoProfile -File .\scripts\check-windows.ps1
 ```
 
-Prepare the private Servo visibility and navigation-timing Cargo override
-(`tools/servo_visibility.py`) and build the engine in a dedicated process:
+The packaged build shares one renderer across live tabs. For an engine-only
+build, use a dedicated process to prepare the private visibility, navigation
+and painting overrides and enable the matching Cargo feature.
 
 ```powershell
 powershell.exe -NoProfile -Command {
@@ -237,8 +239,8 @@ powershell.exe -NoProfile -Command {
     Set-OdinWindowsEnvironment
     cargo fetch --locked --target x86_64-pc-windows-msvc
     $cache = if ($env:CARGO_HOME) { "$env:CARGO_HOME\registry\cache" } else { "$HOME\.cargo\registry\cache" }
-    $override = python.exe tools\servo_visibility.py --cache $cache --target $env:CARGO_TARGET_DIR
-    cargo --config $override build --release --locked -p odin-engine
+    $override = python.exe tools\servo_visibility.py --shared-paint --cache $cache --target $env:CARGO_TARGET_DIR
+    cargo --config $override build --release --locked -p odin-engine --features odin-engine/shared-paint
 }
 ```
 
@@ -246,7 +248,7 @@ For a media-enabled engine build, add `--features odin-engine/media` (and
 `-p odin-recovery` when also building the recovery bridge):
 
 ```powershell
-cargo --config $override build --release --locked -p odin-engine --features odin-engine/media -p odin-recovery
+cargo --config $override build --release --locked -p odin-engine --features 'odin-engine/media,odin-engine/shared-paint' -p odin-recovery
 ```
 
 `scripts/check-windows.ps1` checks `cl.exe` (x64 C++17, `windows.h`, ATL),

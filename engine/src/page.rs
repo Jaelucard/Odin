@@ -338,7 +338,7 @@ impl OdinEngine {
         &self,
         size: PhysicalSize<u32>,
     ) -> Result<Rc<SoftwareRenderingContext>, String> {
-        #[cfg(target_os = "macos")]
+        #[cfg(feature = "shared-paint")]
         if let Some(context) = self.context.borrow().upgrade() {
             return Ok(context);
         }
@@ -346,7 +346,7 @@ impl OdinEngine {
             SoftwareRenderingContext::new(size)
                 .map_err(|error| format!("Servo rendering context: {error:?}"))?,
         );
-        #[cfg(target_os = "macos")]
+        #[cfg(feature = "shared-paint")]
         self.context.replace(Rc::downgrade(&context));
         Ok(context)
     }
@@ -373,7 +373,7 @@ unsafe extern "C" fn odin_open(
         )));
         delegate.get_intent.borrow_mut().address(url.as_str());
         let builder = WebViewBuilder::new(&engine.servo, context);
-        #[cfg(target_os = "macos")]
+        #[cfg(feature = "shared-paint")]
         let builder = builder.viewport_size(viewport);
         let view = builder
             .url(url)
@@ -641,18 +641,18 @@ unsafe extern "C" fn odin_frame(page: *const OdinPage, out: *mut OdinFrame) -> b
             DeviceIntPoint::zero(),
             DeviceIntSize::new(size.width as i32, size.height as i32),
         );
-        #[cfg(target_os = "macos")]
+        #[cfg(feature = "shared-paint")]
         let Some(rect) = page.view.frame_rect() else {
             page.delegate.dirty.set(true);
             return Ok(false);
         };
-        #[cfg(target_os = "macos")]
+        #[cfg(feature = "shared-paint")]
         let image = (!rect.is_empty() && bounds.contains_box(&rect))
             .then(|| context.read_to_image(rect))
             .flatten();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(feature = "shared-paint"))]
         let image = context.read_to_image(bounds);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(feature = "shared-paint"))]
         context.present();
         let Some(image) = image else {
             page.delegate.broken("Could not read the Servo frame");

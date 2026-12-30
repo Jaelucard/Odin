@@ -508,7 +508,7 @@ impl Managed {
         Ok(())
     }
 
-    pub fn frame(&mut self, id: &str) -> Result<Option<Frame>, String> {
+    pub fn frame(&mut self, id: &str) -> Result<Option<Frame<'_>>, String> {
         let index = self.index(id)?;
         if !self.tabs[index].visible {
             return Err("Page is not visible".into());

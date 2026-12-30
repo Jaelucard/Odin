@@ -128,13 +128,14 @@ def exercise(win, refuse, profile, *, disconnect=False):
     win.op("split", id="t01")
     win.select("t01")
     split = snapshot(win, "split", lambda w: w["split"] and w["current"] == "t01")
-    require(all(p["mounted"] and p["visible"] for p in split["pages"]), "both panes must be visible")
+    require(set(pages(split)) == {"t01", "t04"} and all(p["mounted"] and p["visible"] for p in split["pages"]),
+            "both panes must be visible")
     require([p["id"] for p in split["pages"] if p["focused"]] == ["t01"], "wrong pane has focus")
     require(split["stripTitle"].startswith(pages(split)["t01"]["title"] + " + "),
             "tab strip does not lead with the active right pane")
     win.value("t01", "draft", "unsaved")
     require(win.op("get-intent", id="t01") is False, "typed page still eligible for an ordinary restart")
-    win.frame("t01", workspace=True)
+    win.frame("t01", workspace=True, panes=("t04", "t01"))
     win.op("shortcut", id="t01", text="address")
     snapshot(win, "address-selected", lambda w: w["editingAddress"] and w["address"] == win.origin + "/page/t01")
     win.op("shortcut", id="t01", text="cancel")

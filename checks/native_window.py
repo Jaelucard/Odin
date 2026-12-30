@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import threading
 import time
+import uuid
 
 from bench.__main__ import exclusive
 from bench.drivers import launch
@@ -132,7 +133,36 @@ class Window:
         self.record("input", state)
         return state
 
-    def frame(self, tab, *, workspace=False):
+    def settled(self, tab):
+        until(lambda: self.js(tab, "JSON.stringify(document.visibilityState)"),
+              lambda value: value == "visible", "visible document " + tab)
+        key = json.dumps(f"__odin_raf_{uuid.uuid4().hex}")
+        self.js(tab, (
+            f"(()=>{{const k={key},s={{done:false,id:0}};globalThis[k]=s;"
+            "s.id=requestAnimationFrame(()=>{if(globalThis[k]!==s)return;"
+            "s.id=requestAnimationFrame(()=>{if(globalThis[k]===s)s.done=true})});"
+            "return JSON.stringify(true)})()"
+        ))
+        completed = False
+        try:
+            until(lambda: self.js(tab, (
+                f"JSON.stringify([document.visibilityState,Boolean(globalThis[{key}]&&globalThis[{key}].done)])"
+            )), lambda value: value == ["visible", True], "painted frame " + tab)
+            completed = True
+        finally:
+            try:
+                self.js(tab, (
+                    f"(()=>{{const k={key},s=globalThis[k];"
+                    "if(s&&s.id)cancelAnimationFrame(s.id);delete globalThis[k];"
+                    "return JSON.stringify(true)})()"
+                ))
+            except Exception:
+                if completed:
+                    raise
+
+    def frame(self, tab, *, workspace=False, panes=()):
+        for pane in dict.fromkeys((*panes, tab)):
+            self.settled(pane)
         operation = "workspace-frame" if workspace else "frame"
         image = until(lambda: self.op(operation, id=tab), lambda v: v["ink"] > 20,
                       "expected foreground ink in native frame")

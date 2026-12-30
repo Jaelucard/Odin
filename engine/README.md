@@ -39,12 +39,12 @@ the navigation response status. Unmodified Servo did not advance the hidden
 fixture counters on this host. Use the project build script for the tested
 behavior. The registry cache is left intact.
 
-On macOS the build also passes `--shared-paint` to apply the
+The macOS and Windows builds pass `--shared-paint` to apply the
 [viewport changes](../tools/servo_paint.py) to private copies of `servo`
 and `servo-paint`. All four archives must match their lockfile checksums.
-Use the build script for macOS. A standalone Cargo invocation without
-these overrides lacks the per-view viewport API. Windows and Linux keep
-the original Servo painting path.
+Both build scripts enable the matching `odin-engine/shared-paint` feature.
+The standalone engine and the Linux fixture checks use the original
+per-view renderers when built without that feature and those two overrides.
 
 From the integrated snapshot on the designated Mac, use the root build script
 with the project Rust toolchain and Xcode command-line tools. The base example
@@ -88,7 +88,7 @@ then calls `benchOpen(key:url:)` and `benchSelect(key:)` with the original key.
 
 All calls run on the main thread. The Rust waker coalesces worker notifications
 and enqueues a main-queue pump. Each live key has its own Servo WebView,
-viewport, document and event queue. The Mac engine shares a single
+viewport, document and event queue. Both desktop builds share a single
 `SoftwareRenderingContext` and WebRender instance among its live views.
 The engine holds a weak reference so closing the last page can release them.
 
@@ -101,8 +101,12 @@ Odin reads only the requested pane in RGBA8. Core Graphics owns that buffer
 until the image is released. A hidden view clears both the Swift image and
 the backing layer before detachment. Otherwise the layer can hold the last
 frame indefinitely. The [Mac regression](../evidence/mac/351e56b/profiling.md#appkit)
-checks release counts and redraws. A renderer failure can affect every pane
-in that engine.
+checks release counts and redraws. Windows keeps a bitmap only for each
+displayed surface. It reuses the buffer for the same pixel count and
+discards it on hide, close or replacement with a different pixel count.
+
+A failure of the shared renderer can affect every pane in the engine.
+Retrying a page while another view is live may reuse that renderer.
 
 Run the [shared painting check](../checks/shared_paint.py) from the repo
 root against the built library. It exercises unequal panes, input routing,

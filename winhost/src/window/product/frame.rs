@@ -50,14 +50,8 @@ impl Window {
             }
         }
         for pixel in pixels.as_chunks_mut::<4>().0 {
-            pixel.swap(0, 2);
             pixel[3] = 255;
         }
-        Bitmap::new(Frame {
-            width: width as u32,
-            height: height as u32,
-            rgba: pixels,
-        })
-        .capture()
+        Bitmap::from_bgra(width as u32, height as u32, pixels).capture()
     }
 }

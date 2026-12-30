@@ -9,6 +9,7 @@ name = "odin_engine"
 crate-type = ["cdylib"]
 
 [features]
+shared-paint = []
 media = ["servo/media-gstreamer", "dep:gstreamer"]
 
 [dependencies]

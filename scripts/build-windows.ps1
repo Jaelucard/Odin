@@ -32,9 +32,9 @@ try {
     if ($Offline) { $options += '--offline' }
     $cache = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
     if (!$Offline) { Invoke-OdinCargo fetch --locked --target x86_64-pc-windows-msvc }
-    $config = & $env:PYTHON tools/servo_visibility.py --cache "$cache\registry\cache" --target $env:CARGO_TARGET_DIR
+    $config = & $env:PYTHON -B tools/servo_visibility.py --shared-paint --cache "$cache\registry\cache" --target $env:CARGO_TARGET_DIR
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $config -PathType Leaf)) { throw 'Servo override preparation failed' }
-    Invoke-OdinCargo --config $config build --release @options -p odin-engine -p odin-recovery --features odin-engine/media
+    Invoke-OdinCargo --config $config build --release @options -p odin-engine -p odin-recovery --features 'odin-engine/media,odin-engine/shared-paint'
     $hostTarget = Join-Path $PWD 'winhost\target'
     Invoke-OdinCargo build --manifest-path winhost/Cargo.toml --target-dir $hostTarget --release @options
     if ((Get-OdinRevision) -ne $revision) { throw 'The checked-out revision changed during the build' }
