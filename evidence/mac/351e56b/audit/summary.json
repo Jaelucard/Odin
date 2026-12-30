@@ -1,0 +1,329 @@
+{
+  "independent": {
+    "trial_medians_bytes": {
+      "chrome": [
+        897244376.0,
+        897646540.0,
+        897212136.0,
+        898358596.0,
+        911819900.0
+      ],
+      "full-on": [
+        426056784.0,
+        421698616.0,
+        411917296.0,
+        412580704.0,
+        431004608.0
+      ]
+    },
+    "median_of_trial_medians_bytes": {
+      "chrome": 897646540.0,
+      "full-on": 421698616.0
+    },
+    "savings_pct": 53.02175219212676,
+    "paired_savings_pct": [
+      52.514967449626006,
+      53.02175219212676,
+      54.08919702798135,
+      54.07394042456516,
+      52.73138829279773
+    ],
+    "paired_spread_points": 1.574229578355343,
+    "relative_spread": {
+      "chrome": 0.016273403114771656,
+      "full-on": 0.04526292303506161
+    },
+    "stable": true,
+    "status": "pass"
+  },
+  "revision": "351e56b79815b37564a031acf225d02c04030b84",
+  "suite": "final",
+  "status": "pass",
+  "stable": true,
+  "volatility": [],
+  "savings_pct": 53.02175219212676,
+  "summary": {
+    "chrome": {
+      "build": "Chrome/159.0.8154.113",
+      "median_bytes": 897646540.0,
+      "range_bytes": [
+        897212136.0,
+        911819900.0
+      ],
+      "trial_medians_bytes": [
+        897244376.0,
+        897646540.0,
+        897212136.0,
+        898358596.0,
+        911819900.0
+      ],
+      "standby": {
+        "attempts": 100,
+        "within_250_ms": 100,
+        "median_ms": 27.2146665,
+        "range_ms": [
+          7.215,
+          43.3365
+        ],
+        "timeouts": 0
+      },
+      "resume_by_role": {
+        "active": {
+          "count": 50,
+          "median_ms": 27.9601665,
+          "range_ms": [
+            11.701542,
+            46.669667
+          ]
+        },
+        "standby": {
+          "count": 100,
+          "median_ms": 27.2146665,
+          "range_ms": [
+            7.215,
+            43.3365
+          ]
+        },
+        "dormant": {
+          "count": 60,
+          "median_ms": 27.413145999999998,
+          "range_ms": [
+            7.963791,
+            46.993584
+          ]
+        }
+      },
+      "deactivations": 0,
+      "timeouts": 0,
+      "state_failures": 0,
+      "protected_failures": 0
+    },
+    "full-on": {
+      "build": "351e56b79815b37564a031acf225d02c04030b84",
+      "median_bytes": 421698616.0,
+      "range_bytes": [
+        411917296.0,
+        431004608.0
+      ],
+      "trial_medians_bytes": [
+        426056784.0,
+        421698616.0,
+        411917296.0,
+        412580704.0,
+        431004608.0
+      ],
+      "standby": {
+        "attempts": 100,
+        "within_250_ms": 100,
+        "median_ms": 84.7688335,
+        "range_ms": [
+          69.513667,
+          112.005083
+        ],
+        "timeouts": 0
+      },
+      "resume_by_role": {
+        "active": {
+          "count": 50,
+          "median_ms": 86.7147495,
+          "range_ms": [
+            16.132083,
+            112.25225
+          ]
+        },
+        "standby": {
+          "count": 100,
+          "median_ms": 84.7688335,
+          "range_ms": [
+            69.513667,
+            112.005083
+          ]
+        },
+        "dormant": {
+          "count": 60,
+          "median_ms": 85.317396,
+          "range_ms": [
+            70.315625,
+            109.611208
+          ]
+        }
+      },
+      "deactivations": 0,
+      "timeouts": 0,
+      "state_failures": 0,
+      "protected_failures": 0
+    }
+  },
+  "pairs": [
+    {
+      "pair": 1,
+      "order": [
+        "chrome",
+        "full-on"
+      ],
+      "trial_medians_bytes": {
+        "chrome": 897244376.0,
+        "full-on": 426056784.0
+      },
+      "savings_pct": 52.514967449626006
+    },
+    {
+      "pair": 2,
+      "order": [
+        "full-on",
+        "chrome"
+      ],
+      "trial_medians_bytes": {
+        "full-on": 421698616.0,
+        "chrome": 897646540.0
+      },
+      "savings_pct": 53.02175219212676
+    },
+    {
+      "pair": 3,
+      "order": [
+        "chrome",
+        "full-on"
+      ],
+      "trial_medians_bytes": {
+        "chrome": 897212136.0,
+        "full-on": 411917296.0
+      },
+      "savings_pct": 54.08919702798135
+    },
+    {
+      "pair": 4,
+      "order": [
+        "full-on",
+        "chrome"
+      ],
+      "trial_medians_bytes": {
+        "full-on": 412580704.0,
+        "chrome": 898358596.0
+      },
+      "savings_pct": 54.07394042456516
+    },
+    {
+      "pair": 5,
+      "order": [
+        "chrome",
+        "full-on"
+      ],
+      "trial_medians_bytes": {
+        "chrome": 911819900.0,
+        "full-on": 431004608.0
+      },
+      "savings_pct": 52.73138829279773
+    }
+  ],
+  "trial_rows": [
+    {
+      "trial": 1,
+      "variant": "chrome",
+      "median_mib": 855.67892,
+      "standby_median_ms": 27.157083,
+      "standby_under_250": 20,
+      "deactivated": 0,
+      "sample_count": 384,
+      "wall_s": 103.2117
+    },
+    {
+      "trial": 2,
+      "variant": "full-on",
+      "median_mib": 406.31941,
+      "standby_median_ms": 88.556604,
+      "standby_under_250": 20,
+      "deactivated": 0,
+      "sample_count": 384,
+      "wall_s": 104.8302
+    },
+    {
+      "trial": 3,
+      "variant": "full-on",
+      "median_mib": 402.16314,
+      "standby_median_ms": 85.02670850000001,
+      "standby_under_250": 20,
+      "deactivated": 0,
+      "sample_count": 384,
+      "wall_s": 104.6344
+    },
+    {
+      "trial": 4,
+      "variant": "chrome",
+      "median_mib": 856.06245,
+      "standby_median_ms": 26.7563335,
+      "standby_under_250": 20,
+      "deactivated": 0,
+      "sample_count": 384,
+      "wall_s": 103.2096
+    },
+    {
+      "trial": 5,
+      "variant": "chrome",
+      "median_mib": 855.64817,
+      "standby_median_ms": 27.7706875,
+      "standby_under_250": 20,
+      "deactivated": 0,
+      "sample_count": 384,
+      "wall_s": 103.1811
+    },
+    {
+      "trial": 6,
+      "variant": "full-on",
+      "median_mib": 392.83495,
+      "standby_median_ms": 83.3731255,
+      "standby_under_250": 20,
+      "deactivated": 0,
+      "sample_count": 384,
+      "wall_s": 104.7444
+    },
+    {
+      "trial": 7,
+      "variant": "full-on",
+      "median_mib": 393.46762,
+      "standby_median_ms": 84.414208,
+      "standby_under_250": 20,
+      "deactivated": 0,
+      "sample_count": 384,
+      "wall_s": 104.7011
+    },
+    {
+      "trial": 8,
+      "variant": "chrome",
+      "median_mib": 856.74152,
+      "standby_median_ms": 27.841708500000003,
+      "standby_under_250": 20,
+      "deactivated": 0,
+      "sample_count": 384,
+      "wall_s": 103.2243
+    },
+    {
+      "trial": 9,
+      "variant": "chrome",
+      "median_mib": 869.57922,
+      "standby_median_ms": 26.868146,
+      "standby_under_250": 20,
+      "deactivated": 0,
+      "sample_count": 384,
+      "wall_s": 103.1692
+    },
+    {
+      "trial": 10,
+      "variant": "full-on",
+      "median_mib": 411.03802,
+      "standby_median_ms": 83.893854,
+      "standby_under_250": 20,
+      "deactivated": 0,
+      "sample_count": 384,
+      "wall_s": 104.8335
+    }
+  ],
+  "totals": {
+    "trials": 10,
+    "samples": 3840,
+    "attempts": 720,
+    "failed": 0,
+    "lost": 0
+  },
+  "json_equal": true
+}

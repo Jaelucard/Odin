@@ -87,6 +87,8 @@ struct OdinEngine {
     servo: Servo,
     wake: Wake,
     backend: Rc<Backend>,
+    #[cfg(target_os = "macos")]
+    context: RefCell<std::rc::Weak<servo::SoftwareRenderingContext>>,
 }
 
 #[no_mangle]
@@ -123,6 +125,8 @@ extern "C" fn odin_create(notify: extern "C" fn()) -> *mut OdinEngine {
             servo,
             wake,
             backend,
+            #[cfg(target_os = "macos")]
+            context: RefCell::default(),
         })))
     })
 }

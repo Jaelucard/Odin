@@ -333,6 +333,25 @@ fn size(width: u32, height: u32, scale: f32) -> Result<PhysicalSize<u32>, String
     Ok(PhysicalSize::new(width, height))
 }
 
+impl OdinEngine {
+    fn rendering_context(
+        &self,
+        size: PhysicalSize<u32>,
+    ) -> Result<Rc<SoftwareRenderingContext>, String> {
+        #[cfg(target_os = "macos")]
+        if let Some(context) = self.context.borrow().upgrade() {
+            return Ok(context);
+        }
+        let context = Rc::new(
+            SoftwareRenderingContext::new(size)
+                .map_err(|error| format!("Servo rendering context: {error:?}"))?,
+        );
+        #[cfg(target_os = "macos")]
+        self.context.replace(Rc::downgrade(&context));
+        Ok(context)
+    }
+}
+
 #[no_mangle]
 unsafe extern "C" fn odin_open(
     engine: *const OdinEngine,
@@ -346,16 +365,17 @@ unsafe extern "C" fn odin_open(
     guard(|| {
         let engine = &*engine;
         let url = parse_url(text(url)?)?;
-        let context = Rc::new(
-            SoftwareRenderingContext::new(size(width, height, scale)?)
-                .map_err(|error| format!("Servo rendering context: {error:?}"))?,
-        );
+        let viewport = size(width, height, scale)?;
+        let context = engine.rendering_context(viewport)?;
         let delegate = Rc::new(Delegate::new(Navigation::new(
             generation,
             restore.then(|| url.to_string()),
         )));
         delegate.get_intent.borrow_mut().address(url.as_str());
-        let view = WebViewBuilder::new(&engine.servo, context)
+        let builder = WebViewBuilder::new(&engine.servo, context);
+        #[cfg(target_os = "macos")]
+        let builder = builder.viewport_size(viewport);
+        let view = builder
             .url(url)
             .hidpi_scale_factor(Scale::new(scale))
             .delegate(delegate.clone())
@@ -617,11 +637,22 @@ unsafe extern "C" fn odin_frame(page: *const OdinPage, out: *mut OdinFrame) -> b
         let context = page.view.rendering_context();
         page.view.paint();
         let size = context.size();
-        let rect = DeviceIntRect::from_origin_and_size(
+        let bounds = DeviceIntRect::from_origin_and_size(
             DeviceIntPoint::zero(),
             DeviceIntSize::new(size.width as i32, size.height as i32),
         );
-        let image = context.read_to_image(rect);
+        #[cfg(target_os = "macos")]
+        let Some(rect) = page.view.frame_rect() else {
+            page.delegate.dirty.set(true);
+            return Ok(false);
+        };
+        #[cfg(target_os = "macos")]
+        let image = (!rect.is_empty() && bounds.contains_box(&rect))
+            .then(|| context.read_to_image(rect))
+            .flatten();
+        #[cfg(not(target_os = "macos"))]
+        let image = context.read_to_image(bounds);
+        #[cfg(not(target_os = "macos"))]
         context.present();
         let Some(image) = image else {
             page.delegate.broken("Could not read the Servo frame");

@@ -30,7 +30,7 @@ Without `servo/media-gstreamer` the [Servo backend](https://docs.rs/crate/servo/
 uses dummy media. A silent PCM task still requires working decoding and playback.
 Record the media variant and runtime separately from the base build.
 
-The integrated build applies two local Cargo path overrides. The
+The integrated build applies local Cargo path overrides. The
 [preparation script](../tools/servo_visibility.py) checks the locked crate
 archives and expected source text, creates private copies of `servo-script`
 and `servo-script-bindings` and writes a configuration below the target
@@ -38,6 +38,13 @@ directory. This connects native visibility updates to the document and exposes
 the navigation response status. Unmodified Servo did not advance the hidden
 fixture counters on this host. Use the project build script for the tested
 behavior. The registry cache is left intact.
+
+On macOS the build also passes `--shared-paint` to apply the
+[viewport changes](../tools/servo_paint.py) to private copies of `servo`
+and `servo-paint`. All four archives must match their lockfile checksums.
+Use the build script for macOS. A standalone Cargo invocation without
+these overrides lacks the per-view viewport API. Windows and Linux keep
+the original Servo painting path.
 
 From the integrated snapshot on the designated Mac, use the root build script
 with the project Rust toolchain and Xcode command-line tools. The base example
@@ -53,7 +60,7 @@ test "$("$odin" --version)" = "$rev"
 ```
 
 The script targets macOS 14+ and Swift 5 language mode. It builds
-`cargo build --release --locked -p odin-engine`, installs
+`odin-engine` in release mode with the private Cargo configuration, installs
 `libodin_engine.dylib` in `Contents/Frameworks` with install name
 `@rpath/libodin_engine.dylib`, imports `engine/include/odin_engine.h`, and links
 `engine/mac/*.swift` with AppKit, CoreGraphics, `-lodin_engine` and rpath
@@ -81,11 +88,29 @@ then calls `benchOpen(key:url:)` and `benchSelect(key:)` with the original key.
 
 All calls run on the main thread. The Rust waker coalesces worker notifications
 and enqueues a main-queue pump. Each live key has its own Servo WebView,
-rendering context and event queue. Dirty visible frames are painted into an
-offscreen `SoftwareRenderingContext` and read back as RGBA8 before presentation.
-Core Graphics releases the owned buffer when the image is no longer used.
-This permits independent pane sizes and detached views, at the cost of separate
-renderers and pixel readback. Measure the footprint on the actual build.
+viewport, document and event queue. The Mac engine shares a single
+`SoftwareRenderingContext` and WebRender instance among its live views.
+The engine holds a weak reference so closing the last page can release them.
+
+Visible panes occupy adjacent rectangles at their own backing resolutions.
+Each pane gets its own clip and local input coordinates. Hiding or resizing
+a pane updates the shared frame without resizing other documents. After a
+layout change the painter waits for the new scene before input or readback.
+Both panes read from the same render during a pump unless the scene changes.
+Odin reads only the requested pane in RGBA8. Core Graphics owns that buffer
+until the image is released. A hidden view clears both the Swift image and
+the backing layer before detachment. Otherwise the layer can hold the last
+frame indefinitely. The [Mac regression](../evidence/mac/351e56b/profiling.md#appkit)
+checks release counts and redraws. A renderer failure can affect every pane
+in that engine.
+
+Run the [shared painting check](../checks/shared_paint.py) from the repo
+root against the built library. It exercises unequal panes, input routing,
+hidden work, rapid switching, closing and reopening.
+
+```sh
+python3.12 -B -m checks.shared_paint "$(dirname "$odin")/../Frameworks/libodin_engine.dylib"
+```
 
 | Operation | Observed boundary |
 | --- | --- |

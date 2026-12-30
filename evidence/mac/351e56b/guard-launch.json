@@ -1,0 +1,31 @@
+{
+  "utc": "2026-12-30T02:04:24.775603+00:00",
+  "revision": "351e56b79815b37564a031acf225d02c04030b84",
+  "eligible": true,
+  "idle_s": 861.923892,
+  "power": {
+    "source": "battery",
+    "modes": {
+      "lowpowermode": "0"
+    }
+  },
+  "pressure": 1,
+  "asleep": false,
+  "roots": [],
+  "heavy_count": 0,
+  "other_automation_count": 0,
+  "session": "unlocked and awake",
+  "charge": "100",
+  "visible_points": {
+    "width": 1512,
+    "height": 869
+  },
+  "frame_points": {
+    "width": 1512,
+    "height": 982
+  },
+  "menu_inset_points": 33,
+  "overlay_count": 0,
+  "unfiltered_overlay_count": 0,
+  "inactive_system_hosts": 0
+}

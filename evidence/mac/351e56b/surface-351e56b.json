@@ -1,0 +1,43 @@
+{
+  "before_clear": [
+    {
+      "frame": 8,
+      "live": 1,
+      "released": 7
+    },
+    {
+      "frame": 24,
+      "live": 1,
+      "released": 23
+    },
+    {
+      "frame": 32,
+      "live": 1,
+      "released": 31
+    },
+    {
+      "frame": 48,
+      "live": 1,
+      "released": 47
+    },
+    {
+      "frame": 56,
+      "live": 1,
+      "released": 55
+    },
+    {
+      "frame": 72,
+      "live": 1,
+      "released": 71
+    }
+  ],
+  "callbacks": 72,
+  "clears_with_unreleased_frames": 0,
+  "frames": 72,
+  "mismatch_sample": [],
+  "outstanding": 0,
+  "pass": true,
+  "redraw_checks": 360,
+  "redraw_failures": 0,
+  "released_bytes": 1061683200
+}

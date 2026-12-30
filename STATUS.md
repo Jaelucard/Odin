@@ -34,6 +34,15 @@ for the remaining gates. The current build supports `ui`, `final` and
 
 ### Mac
 
+The signed [351e56b result](bench/REPORT.md#mac-result-for-351e56b) passed
+the 25% RAM target on the M2 Pro Mac. Odin used 402.16 MiB against Chrome
+Balanced's 856.06 MiB on the frozen 24-tab workload. All 100 standby
+returns finished within 250 ms in each browser. All ten trials replayed
+on Jae. The [profiles and regression checks](evidence/mac/351e56b/profiling.md)
+cover shared rendering, hidden images and split-pane recovery.
+
+#### Prior Mac comparison
+
 The verified `af93164` snapshot passed the three native builds, strict
 code-signing checks, 3,362 Swift model checks and 80 simulation checks
 on the M2 Pro. All six live page cases passed in minimal mode with policy

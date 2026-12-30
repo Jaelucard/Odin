@@ -1,0 +1,40 @@
+{
+  "reference": {
+    "id": "t01",
+    "sha256": "7ccb8a374c1efd2f8eb94fe0a5f11284540cc93706904f84d3ddcd4d791f265c",
+    "height": 1600,
+    "width": 2560,
+    "ink": 19008
+  },
+  "candidate": {
+    "id": "t01",
+    "sha256": "60c71247c3bc797c0aaf195c4626a870dc05c9ecf3dd637dd94b4b2d33709e94",
+    "height": 1600,
+    "ink": 19007,
+    "width": 2560
+  },
+  "areas": [
+    {
+      "pane": "left",
+      "compared_pixels": 1749294,
+      "content_pixels": 99102,
+      "ink_pixels": 99102,
+      "reference_ink": 99102,
+      "mean_absolute_channel_error": 0.0,
+      "versus_other_pane": 9.8697,
+      "identical_percent": 100.0,
+      "content_within_8_percent": 100.0
+    },
+    {
+      "pane": "right",
+      "compared_pixels": 1749294,
+      "content_pixels": 113243,
+      "ink_pixels": 113243,
+      "reference_ink": 113243,
+      "mean_absolute_channel_error": 0.0,
+      "versus_other_pane": 9.8697,
+      "identical_percent": 100.0,
+      "content_within_8_percent": 100.0
+    }
+  ]
+}
