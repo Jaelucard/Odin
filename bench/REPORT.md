@@ -42,8 +42,8 @@ Each trial used a fresh profile and a 1280 by 800 point window. The
 [launch check](../evidence/mac/351e56b/guard-launch.json) recorded an idle,
 unlocked display. Both the raw and filtered overlay counts were zero.
 Power stayed on battery with Low Power Mode off. All 3,840 samples recorded
-normal memory pressure. The collector summed Darwin physical footprint once per browser
-process every 250 ms for 96 seconds per trial. As in the prior comparison,
+normal memory pressure. The collector summed Darwin physical footprint
+once per browser process every 250 ms for 96 seconds per trial. As in the prior comparison,
 the launcher waited 0.5 seconds after each clean exit to let helpers finish.
 This wait applied to both browsers outside the measured interval.
 
@@ -54,9 +54,17 @@ and excluded the entire attempt. The replacement run
 `a4e817ddd1554acdac497ae6205d0895` started from pair one using the same
 build, workload, collector and scoring rules.
 
+The retry verified the completed functional checks against the signed
+build and read the active display sleep timer. The battery profile already
+had display sleep disabled, with 100% charge and 861 seconds of idle time.
+The 30-minute estimate used during preparation came from the AC profile.
+No settings changed. The collector repeated its probe and checked for a
+locked or sleeping display at every sample.
+
 The Mac verified all 30 [file checksums](../evidence/mac/351e56b/SHA256SUMS.txt)
-in `live-351e56b-_d8q5ps6`. The private copy on Jae includes the ten raw
-trials and run metadata. We verified their hashes and replayed them locally.
+in `live-351e56b-_d8q5ps6`. Jae verified 29 of those files, including
+the ten raw trials and run metadata. Only the standard error log stayed
+on the Mac because it contains personal paths and updater details.
 Both replays matched the recorded report. To repeat on Jae from the root
 of the measurement checkout, run the following command with Python 3.12.
 
