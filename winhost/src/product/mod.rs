@@ -843,8 +843,13 @@ impl Product {
             } else {
                 "Review address"
             };
+            let title = if detail == "HTTP 403" {
+                "This site denied access"
+            } else {
+                "Could not load this page"
+            };
             Placeholder {
-                title: "Could not load this page".into(),
+                title: title.into(),
                 detail: detail.into(),
                 primary: primary.into(),
                 secondary: "Close tab".into(),

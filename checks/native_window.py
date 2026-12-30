@@ -31,6 +31,8 @@ def site(*, restart_fault=None, disconnect=False):
 
     class Fault(Handler):
         def do_GET(self):
+            if self.path == "/checks/denied":
+                return self.reply(b"<!doctype html><title>Denied</title>", "text/html", 403)
             if self.path == "/checks/keys":
                 self.reply(b'<!doctype html><title>Preparing keyboard</title><script src="/checks/keys.js"></script>'
                            b'<p>Keyboard input</p><textarea autofocus></textarea>',

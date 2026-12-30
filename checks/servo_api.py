@@ -166,6 +166,14 @@ class Engine:
         self.must(self.lib.odin_evaluate(page, self.seq, code.encode()))
         return self.wait(page, self.seq, timeout)
 
+    def inspect_target(self, page, selector, index, timeout=3):
+        inspect = self.lib.odin_inspect_target
+        inspect.argtypes = [c.c_void_p, c.c_uint64, c.c_char_p, c.c_uint32]
+        inspect.restype = c.c_bool
+        self.seq += 1
+        self.must(inspect(page, self.seq, selector.encode("ascii"), index))
+        return self.wait(page, self.seq, timeout)
+
     def expect(self, page, valid, label, probe=expression()):
         end = time.monotonic() + 8
         while True:

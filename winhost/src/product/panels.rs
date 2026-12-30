@@ -107,15 +107,13 @@ impl Product {
             }
             Panel::Resources => {
                 for id in engine.ids() {
-                    let state = if engine.visible(&id) {
-                        "Visible"
-                    } else {
-                        match engine.load(&id) {
-                            Some("ready") => "Loaded",
-                            Some("failed") => "Failed",
-                            Some("unloaded") => "Unloaded",
-                            _ => "Loading",
-                        }
+                    let state = match engine.load(&id) {
+                        Some("interactive") => "Interactive",
+                        _ if engine.visible(&id) => "Visible",
+                        Some("ready") => "Loaded",
+                        Some("failed") => "Failed",
+                        Some("unloaded") => "Unloaded",
+                        _ => "Loading",
                     };
                     let keep = keep_for(&id);
                     rows.push((

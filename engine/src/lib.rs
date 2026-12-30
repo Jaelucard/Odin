@@ -109,6 +109,10 @@ extern "C" fn odin_create(notify: extern "C" fn()) -> *mut OdinEngine {
             notify,
         };
         let servo = ServoBuilder::default()
+            .preferences(servo::Preferences {
+                dom_intersection_observer_enabled: true,
+                ..servo::Preferences::default()
+            })
             .opts(Opts {
                 // Report a failed content pipeline through notify_crashed so
                 // that the test session can offer a retry.

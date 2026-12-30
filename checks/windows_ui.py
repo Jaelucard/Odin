@@ -870,6 +870,10 @@ def exercise_saved_retry(binary, origin):
 def exercise_retry(binary, origin, refuse):
     with isolated_workspace(binary, "retry") as (ui, _):
         try:
+            ui.enter(143, origin + "/checks/denied", 13)
+            ui.wait_text(171, "This site denied access", 14)
+            ui.wait_text(172, "HTTP 403")
+            ui.wait_text(173, "Retry")
             url = origin + "/page/t19"
             refuse.set()
             ui.enter(143, url, 13)

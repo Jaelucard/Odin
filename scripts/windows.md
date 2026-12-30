@@ -199,6 +199,13 @@ open, retry the save or explicitly close without saving. Keep loaded and
 Keep running are independent of pinning. Resources shows state and
 protection choices. It has no per-tab RAM or CPU readings.
 
+Resources shows **Interactive** when a foreground page accepts input while
+the rest of its content is loading. An outstanding frame can keep a page in
+that state past 30 seconds. A replacement document must qualify again.
+The state does not authorize automatic unloading, replay or general script
+evaluation. An HTTP 403 response has its own access-denied heading and
+keeps the HTTP status and the ordinary retry rules.
+
 ### Check the full window
 
 The Windows control checks exercise the app's own windows and synthetic
@@ -240,6 +247,36 @@ editors and additional appearance and shortcut settings. Windows uses
 native controls and menus, has a smaller settings panel and can display
 both addresses as pane labels. Test screen readers and OS-level focus on
 each platform before drawing accessibility conclusions.
+
+## Page visibility and public browsing checks
+
+Run these commands one at a time from the Windows environment above.
+The first two use local fixtures. The last two visit 24 public pages
+with a separate process and temporary profile for each task. They use
+the engine directly. The native window and its controls have separate checks.
+
+```powershell
+$dll = Join-Path (Split-Path -Parent $odin) 'odin_engine.dll'
+& $env:PYTHON -B -m checks.engine_visibility $dll
+& $env:PYTHON -B -m unittest checks.test_public_sites
+& $env:PYTHON -B -m checks.public_sites $dll --version original
+& $env:PYTHON -B -m checks.public_sites $dll --version corrected
+```
+
+Use `--cases bbc reddit weather ikea youtube so` for a focused run. Save the
+JSON lines with the engine hash, script hash and version. A nonzero exit
+can mean that a public task failed. Check each outcome, including access
+denials and verification pages. Live results vary by time and network.
+
+The original version checks the frozen task scripts after full load.
+The corrected version measures BBC headlines, selects distinct Reddit posts,
+and requires a visible price on the selected IKEA card. It can retry stale
+reads within a deadline. It never retries an action. For Singapore weather,
+if the page is still loading after three seconds, a fixed inspection query
+checks the fifth cell of each qualifying row. The driver scrolls to rows
+10 and 3 using wheel events and verifies that each target receives a hit.
+Task success and the 30-second load outcome are independent. Compare runs
+of the same version and keep these checks separate from memory benchmarks.
 
 ## Preflight and engine-only build commands
 

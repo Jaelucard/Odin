@@ -24,7 +24,17 @@ document.addEventListener('DOMContentLoaded', () => {
     if (interactive()) report('painted');
   }));
 });
-field.addEventListener('click', () => { if (interactive()) report('click'); });
+field.addEventListener('click', () => {
+  if (!interactive()) return;
+  let count = 0;
+  const update = () => {
+    if (!interactive()) return;
+    history.replaceState(++count, '', location.href);
+    if (count === 3) report('click');
+    if (count < 60) requestAnimationFrame(update);
+  };
+  update();
+});
 field.addEventListener('input', () => {
   if (interactive() && field.value === 'od') report('prefix');
   if (document.readyState === 'complete' && field.value === 'odin') report('word');
@@ -83,6 +93,14 @@ def exercise(binary, hold):
         require(markers['painted'].wait(6), 'no focused interactive field before child completion')
         ui.wait_focus(0)
         time.sleep(hold)
+        ui.menu_item(146, 2)
+        ui.panel('Commands')
+        ui.enter(158, 'Resources', 13)
+        ui.panel('Resources')
+        ui.has_result('Interactive')
+        ui.click(152)
+        ui.visible(150, False)
+        ui.wait_focus(0)
         point = (390 << 16) | 310
         ui.post(0, 0x0201, 1, point)
         ui.post(0, 0x0202, 0, point)

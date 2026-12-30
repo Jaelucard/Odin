@@ -90,6 +90,9 @@ pub(super) enum Phase {
         verification: Option<u64>,
         deadline: Instant,
     },
+    Interactive {
+        op: &'static str,
+    },
     Ready,
     Failed(String),
     Unloaded,
@@ -97,16 +100,33 @@ pub(super) enum Phase {
 
 impl Phase {
     fn start(op: &'static str) -> Self {
+        Self::waiting(op, Instant::now())
+    }
+
+    fn waiting(op: &'static str, now: Instant) -> Self {
         Self::Pending {
             op,
             verification: None,
-            deadline: Instant::now() + NAVIGATION_TIMEOUT,
+            deadline: now + NAVIGATION_TIMEOUT,
         }
+    }
+
+    fn update_input(&mut self, interactive: bool, now: Instant) -> bool {
+        *self = match *self {
+            Self::Pending {
+                op,
+                verification: None,
+                ..
+            } if interactive => Self::Interactive { op },
+            Self::Interactive { op } if !interactive => Self::waiting(op, now),
+            _ => return false,
+        };
+        true
     }
 
     pub fn label(&self) -> &'static str {
         match self {
-            Phase::Pending { .. } => "loading",
+            Phase::Pending { .. } | Phase::Interactive { .. } => "loading",
             Phase::Ready => "ready",
             Phase::Failed(_) => "failed",
             Phase::Unloaded => "unloaded",
@@ -217,6 +237,7 @@ impl Tab {
             && matches!(
                 self.phase,
                 Phase::Ready
+                    | Phase::Interactive { .. }
                     | Phase::Pending {
                         verification: None,
                         ..
@@ -347,7 +368,7 @@ impl Tab {
         events: &mut Vec<Event>,
     ) -> Result<(), String> {
         let (op, from_ready) = match self.phase {
-            Phase::Pending { op, .. } => (op, false),
+            Phase::Pending { op, .. } | Phase::Interactive { op } => (op, false),
             Phase::Ready if result.is_err() => ("navigate", true),
             _ => return Ok(()),
         };
@@ -481,28 +502,24 @@ impl Tab {
                     events.push(Event::Updated {
                         id: self.id.clone(),
                     });
-                } else if matches!(
-                    self.phase,
-                    Phase::Pending {
-                        verification: None,
-                        ..
-                    }
-                ) {
+                } else if let Phase::Pending {
+                    op,
+                    verification: None,
+                    ..
+                }
+                | Phase::Interactive { op } = self.phase
+                {
                     if self
                         .fixture
                         .as_ref()
                         .is_some_and(|f| message.url.as_ref() == Some(&f.intended))
                     {
                         if let Ok(ticket) = self.send_script(VERIFY) {
-                            if let Phase::Pending {
-                                verification,
-                                deadline,
-                                ..
-                            } = &mut self.phase
-                            {
-                                *verification = Some(ticket);
-                                *deadline = Instant::now() + SCRIPT_TIMEOUT;
-                            }
+                            self.phase = Phase::Pending {
+                                op,
+                                verification: Some(ticket),
+                                deadline: Instant::now() + SCRIPT_TIMEOUT,
+                            };
                             return Ok(());
                         }
                     }
@@ -521,11 +538,16 @@ impl Tab {
             self.message(message, store, events)?;
         }
         let now = Instant::now();
-        if matches!(self.phase, Phase::Pending { .. }) && self.interactive() {
-            if let Phase::Pending { deadline, .. } = &mut self.phase {
-                *deadline = now + NAVIGATION_TIMEOUT;
-            }
-        } else if matches!(self.phase, Phase::Pending { deadline, .. } if deadline <= now) {
+        if matches!(
+            self.phase,
+            Phase::Pending { .. } | Phase::Interactive { .. }
+        ) && self.phase.update_input(self.interactive(), now)
+        {
+            events.push(Event::Updated {
+                id: self.id.clone(),
+            });
+        }
+        if matches!(self.phase, Phase::Pending { deadline, .. } if deadline <= now) {
             self.finish(
                 Err("Navigation timed out. Retry in Servo.".into()),
                 store,
@@ -557,6 +579,42 @@ mod tests {
             "id":"t19","kind":"journal","page":"/page/t19","role":"dormant",
             "reload_safe":true,"protection":[]
         })
+    }
+
+    #[test]
+    fn interactive_load_never_confirms_and_replacement_gets_one_fresh_deadline() {
+        let now = Instant::now();
+        let mut phase = Phase::waiting("open", now);
+        assert!(phase.update_input(true, now));
+        assert!(matches!(phase, Phase::Interactive { op: "open" }));
+        let later = now + NAVIGATION_TIMEOUT * 2;
+        assert!(!phase.update_input(true, later));
+        assert_eq!(phase.label(), "loading");
+        assert!(phase.update_input(false, later));
+        let end = later + NAVIGATION_TIMEOUT;
+        assert!(!phase.update_input(false, end));
+        assert!(matches!(
+            phase,
+            Phase::Pending { op: "open", deadline, verification: None } if deadline == end
+        ));
+    }
+
+    #[test]
+    fn input_cannot_extend_verification_or_reactivate_failure() {
+        let now = Instant::now();
+        let mut phase = Phase::Pending {
+            op: "restore",
+            verification: Some(1),
+            deadline: now,
+        };
+        assert!(!phase.update_input(true, now));
+        assert!(matches!(
+            phase,
+            Phase::Pending { verification: Some(1), deadline, .. } if deadline == now
+        ));
+        let mut failed = Phase::Failed("expired".into());
+        assert!(!failed.update_input(true, now));
+        assert_eq!(failed.label(), "failed");
     }
 
     #[test]

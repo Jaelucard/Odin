@@ -653,15 +653,48 @@ unsafe extern "C" fn odin_evaluate(
         if !page.delegate.ready() {
             return Err("Document is not ready for JavaScript".into());
         }
-        let document = page.delegate.navigation.borrow().document_token();
-        let generation = page.delegate.navigation.borrow().generation;
-        let delegate = Rc::downgrade(&page.delegate);
-        page.view.evaluate_javascript(text(script)?, move |result| {
+        page.evaluate(request, text(script)?, Delegate::ready);
+        Ok(true)
+    })
+}
+
+#[no_mangle]
+unsafe extern "C" fn odin_inspect_target(
+    page: *const OdinPage,
+    request: u64,
+    selector: *const c_char,
+    index: u32,
+) -> bool {
+    guard(|| {
+        let page = &*page;
+        if !page.visible || !page.delegate.interactive() {
+            return Err("Document is not ready for inspection".into());
+        }
+        let selector = text(selector)?;
+        if selector.is_empty()
+            || selector.len() > 512
+            || !selector.bytes().all(|c| matches!(c, 32..=126))
+        {
+            return Err("Expected a short printable ASCII selector".into());
+        }
+        let inspect = include_str!("inspect_target.js");
+        let script = format!("({inspect})({selector:?}, {index})");
+        page.evaluate(request, &script, Delegate::interactive);
+        Ok(true)
+    })
+}
+
+impl OdinPage {
+    fn evaluate(&self, request: u64, script: &str, valid: fn(&Delegate) -> bool) {
+        let document = self.delegate.navigation.borrow().document_token();
+        let generation = self.delegate.navigation.borrow().generation;
+        let delegate = Rc::downgrade(&self.delegate);
+        self.view.evaluate_javascript(script, move |result| {
             let Some(delegate) = delegate.upgrade() else {
                 return;
             };
             let (kind, detail) =
-                if !delegate.ready() || document != delegate.navigation.borrow().document_token() {
+                if !valid(&delegate) || document != delegate.navigation.borrow().document_token() {
                     (
                         JS_ERROR,
                         "Document changed during JavaScript evaluation".into(),
@@ -685,9 +718,8 @@ unsafe extern "C" fn odin_evaluate(
                 title: None,
             });
         });
-        page.wake.wake();
-        Ok(true)
-    })
+        self.wake.wake();
+    }
 }
 
 #[repr(C)]

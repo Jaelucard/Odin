@@ -57,6 +57,7 @@ typedef struct {
 // Borrowed strings expire at the next poll on this page or its close.
 bool odin_poll(OdinPage *, OdinEvent *out);
 bool odin_evaluate(OdinPage *, uint64_t request, const char *script);
+bool odin_inspect_target(const OdinPage *, uint64_t request, const char *selector, uint32_t index);
 
 // RGBA8, top row first. On success the caller owns exactly width*height*4
 // bytes. Release once on any thread, including after the page closes.

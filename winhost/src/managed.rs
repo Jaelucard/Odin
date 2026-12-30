@@ -197,7 +197,10 @@ impl Managed {
     }
 
     pub fn load(&self, id: &str) -> Option<&str> {
-        self.find(id).map(|t| t.phase.label())
+        self.find(id).map(|tab| match tab.phase {
+            Phase::Interactive { .. } => "interactive",
+            _ => tab.phase.label(),
+        })
     }
 
     pub fn failure(&self, id: &str) -> Option<&str> {

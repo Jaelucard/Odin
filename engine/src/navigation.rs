@@ -211,6 +211,12 @@ impl Navigation {
     }
 
     pub fn commit(&mut self, url: String) {
+        if self.committed.as_ref() == Some(&url) {
+            if self.complete || self.restoring() || self.waiting_for_traversal {
+                self.invalidate();
+            }
+            return;
+        }
         if self.input != InputState::Waiting {
             self.input = InputState::Parsed;
         }
@@ -298,6 +304,56 @@ mod tests {
     use super::*;
 
     const PAGE: &str = "http://127.0.0.1:8000/a?query=1";
+
+    #[test]
+    fn repeated_history_notifications_preserve_input_but_recheck_final_verification() {
+        let mut nav = Navigation::new(3, None);
+        nav.commit(PAGE.into());
+        nav.body_available();
+        let input = nav.input_probe().unwrap();
+        nav.commit(PAGE.into());
+        assert!(!nav.confirm_input(input, PAGE));
+        for _ in 0..8 {
+            nav.commit(PAGE.into());
+            assert!(nav.early_input());
+            assert!(!nav.ready());
+            assert!(nav.input_probe().is_none());
+        }
+        nav.complete();
+        let final_check = nav.probe().unwrap();
+        nav.commit(PAGE.into());
+        assert!(nav.early_input());
+        assert!(nav.verify(final_check, Ok(PAGE.into())).is_none());
+        let current = nav.probe().unwrap();
+        assert!(matches!(
+            nav.verify(current, Ok(PAGE.into())),
+            Some(Verdict::Success(_))
+        ));
+    }
+
+    #[test]
+    fn same_address_replacement_needs_fresh_input_confirmation() {
+        let mut nav = Navigation::new(4, None);
+        nav.commit(PAGE.into());
+        nav.body_available();
+        let original = nav.input_probe().unwrap();
+        nav.confirm_input(original, PAGE);
+        assert!(nav.early_input());
+        let token = nav.document_token();
+        nav.started();
+        nav.commit(PAGE.into());
+        assert_ne!(nav.document_token(), token);
+        assert!(!nav.early_input());
+        assert!(nav.input_probe().is_none());
+        nav.body_available();
+        let replacement = nav.input_probe().unwrap();
+        nav.confirm_input(original, PAGE);
+        assert!(!nav.early_input());
+        nav.confirm_input(replacement, PAGE);
+        assert!(nav.early_input());
+        nav.commit(format!("{PAGE}#other"));
+        assert!(!nav.early_input());
+    }
 
     #[test]
     fn long_running_parsers_do_not_poll_forever_or_use_final_verification_retries() {
