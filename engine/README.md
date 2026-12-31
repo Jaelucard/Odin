@@ -46,6 +46,20 @@ Both build scripts enable the matching `odin-engine/shared-paint` feature.
 The standalone engine and the Linux fixture checks use the original
 per-view renderers when built without that feature and those two overrides.
 
+The [document.all override](../tools/servo_all.py) gives each document a live
+[HTMLAllCollection](https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#the-htmlallcollection-interface).
+The collection is falsy but strictly distinct from undefined. YouTube uses
+that distinction when it decides whether to hide search results. Only this
+collection uses SpiderMonkey's undefined emulation flag and call trap.
+The trap calls the generated `item` method so both paths use the same argument
+conversion. Multiple matches return an ordinary live `HTMLCollection`. Both
+collection types use length-aware property names, including embedded nulls,
+and reject attempts to redefine indexed elements. The
+[local check](../checks/document_all.py) covers these operations and tab
+switches. Compare [Servo's proposal](https://github.com/servo/servo/pull/51246)
+when updating the pinned crates. The modified Servo sources remain under
+[MPL 2.0](https://mozilla.org/MPL/2.0/).
+
 From the integrated snapshot on the designated Mac, use the root build script
 with the project Rust toolchain and Xcode command-line tools. The base example
 assumes `ODIN_MEDIA_PREFIX` is unset. In a clean Git checkout use

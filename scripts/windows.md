@@ -248,6 +248,18 @@ native controls and menus, has a smaller settings panel and can display
 both addresses as pane labels. Test screen readers and OS-level focus on
 each platform before drawing accessibility conclusions.
 
+## YouTube search
+
+Check the browser's `document.all` behavior locally, then run the original
+live task in a disposable profile. It scrolls to the fourth visible result
+and back to the first, checking which links receive pointer hits.
+
+```powershell
+$dll = Join-Path (Split-Path -Parent $odin) 'odin_engine.dll'
+& $env:PYTHON -B -m checks.document_all $dll
+& $env:PYTHON -B -m checks.public_sites $dll --version original --cases youtube
+```
+
 ## Page visibility and public browsing checks
 
 Run these commands one at a time from the Windows environment above.

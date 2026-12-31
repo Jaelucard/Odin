@@ -8,7 +8,7 @@ if [[ -f REVISION ]]; then
     rev=$(cat REVISION)
 else
     rev=$(git rev-parse HEAD)
-    [[ -z $(git status --porcelain --untracked-files=normal -- Cargo.toml Cargo.lock scripts tools/servo_visibility.py tools/servo_paint.py shared app engine ui policy bridge shell workload) ]] ||
+    [[ -z $(git status --porcelain --untracked-files=normal -- Cargo.toml Cargo.lock scripts tools/servo_visibility.py tools/servo_paint.py tools/servo_all.py tools/servo_all shared app engine ui policy bridge shell workload) ]] ||
         { echo 'Commit the build inputs first to preserve revision identity' >&2; exit 2; }
 fi
 [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid revision' >&2; exit 2; }

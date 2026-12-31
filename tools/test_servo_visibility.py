@@ -1,5 +1,6 @@
 import json
 from pathlib import Path, PureWindowsPath
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -61,6 +62,29 @@ class OverrideTests(unittest.TestCase):
                 existing.write_bytes(b"paths = []\r\n")
                 with self.assertRaises(ValueError):
                     visibility.prepare(None, Path(temp))
+
+    def test_collection_sources_are_verified_and_part_of_the_build_key(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "registry" / "fixture.crate"
+            archive.parent.mkdir()
+            with tarfile.open(archive, "w:gz") as package:
+                package.addfile(tarfile.TarInfo("fixture/Cargo.toml"))
+            digest = visibility.sha256(archive.read_bytes()).hexdigest()
+            name = visibility.servo_all.COLLECTION
+
+            def materialize():
+                return visibility.materialize(root, root, "fixture", digest, (name,))
+
+            first = materialize()
+            self.assertEqual(first, materialize())
+            with patch.object(visibility.servo_all, "addition", return_value="changed"):
+                other = materialize()
+                self.assertNotEqual(first, other)
+                self.assertEqual((other / name).read_bytes(), b"changed")
+            (first / name).write_bytes(b"unexpected")
+            with self.assertRaisesRegex(ValueError, "modified private build input"):
+                materialize()
 
     @patch("tools.servo_visibility.time.sleep")
     def test_publish_retries_a_temporary_lock_only(self, sleep):

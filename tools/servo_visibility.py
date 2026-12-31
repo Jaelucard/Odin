@@ -16,6 +16,11 @@ import tarfile
 import tempfile
 import time
 
+if __package__:
+    from . import servo_all
+else:
+    import servo_all
+
 DOCUMENT = "dom/document/document.rs"
 ELEMENT = "dom/element/element.rs"
 THREAD = "event_loop/script_thread.rs"
@@ -81,6 +86,7 @@ def patch(path, data):
 """ + anchor)
         source = change(source, "document.update_visibility_state(cx, DocumentVisibilityState::Visible);",
                         "document.sync_webview_visibility(cx);")
+        source = servo_all.patch(path, source, change)
     elif path == ELEMENT:
         anchor = "        Element {\n            node: Node::new_inherited(document),"
         source = change(source, anchor, """        if namespace != ns!(html) || matches!(&*local_name,
@@ -136,7 +142,7 @@ def patch(path, data):
         anchor = "    readonly attribute DOMHighResTimeStamp responseEnd;"
         source = change(source, anchor, anchor + "\n    readonly attribute unsigned short      responseStatus;")
     else:
-        raise ValueError("unexpected override " + path)
+        source = servo_all.patch(path, source, change)
     return source.encode()
 
 
@@ -179,8 +185,13 @@ def materialize(cache, root, package, digest, changed, transform=patch):
             name = "/".join(parts[1:])
             if name in files:
                 raise ValueError("duplicate package member")
+            if name in changed and name in servo_all.ADDITIONS:
+                raise ValueError("unexpected upstream implementation " + name)
             data = archive.extractfile(item).read()
             files[name] = transform(name, data) if name in changed else data
+    for name in servo_all.ADDITIONS:
+        if name in changed:
+            files[name] = servo_all.addition(name).encode()
     key = sha256(contents + b"".join(files[name] for name in changed)).hexdigest()[:20]
     dest = root / (package + "-" + key)
     if not dest.exists():
@@ -204,7 +215,10 @@ def materialize(cache, root, package, digest, changed, transform=patch):
 def prepare(cache, target, shared_paint=False):
     root = target.resolve() / "odin-overrides"
     root.mkdir(parents=True, exist_ok=True)
-    dirs = [cargo_path(materialize(cache, root, name, *spec)) for name, spec in PACKAGES.items()]
+    dirs = []
+    for name, (digest, paths) in PACKAGES.items():
+        inputs = paths + servo_all.INPUTS.get(name, ())
+        dirs.append(cargo_path(materialize(cache, root, name, digest, inputs)))
     if shared_paint:
         if __package__:
             from . import servo_paint

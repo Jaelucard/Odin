@@ -185,9 +185,10 @@ paths on repeat runs. [Compare the recordings](ui/README.md#compare-recordings)
 from the same revision on both systems.
 
 The [engine notes](engine/README.md) cover the private Cargo overrides for
-document visibility, response status and optional shared painting. The
-original registry sources stay intact. Building without the media prefix
-omits native playback.
+document visibility, response status, `document.all` and shared painting.
+The [YouTube search checks](scripts/windows.md#youtube-search) exercise
+the collection locally and verify live result links. The original registry
+sources stay intact. Building without the media prefix omits native playback.
 
 ### Portable and Linux checks on Jae
 
