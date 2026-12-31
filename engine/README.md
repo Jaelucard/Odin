@@ -60,6 +60,35 @@ switches. Compare [Servo's proposal](https://github.com/servo/servo/pull/51246)
 when updating the pinned crates. The modified Servo sources remain under
 [MPL 2.0](https://mozilla.org/MPL/2.0/).
 
+The Windows build passes `--media-source` to include the
+[Media Source Extensions interfaces](../tools/servo_mse.py) and private
+overrides for `servo-media-player` and `servo-media-gstreamer`. The window
+owns its media object URLs. Attaching one checks the document's media policy
+and uses the existing video renderer and playback controls. Revoking a URL
+prevents a new attachment while the current player keeps its reference.
+The [backend](../tools/servo_mse/backend/source.rs) uses one
+[GStreamer MediaSource](https://gstreamer.freedesktop.org/documentation/mselib/gstmediasource.html)
+per track in the same player. Sharing one native source across buffers can
+stall in [GStreamer 1.28.10](https://github.com/GStreamer/gstreamer/blob/1.28.10/subprojects/gst-plugins-bad/gst-libs/gst/mse/gstmsesrc.c#L1249-L1280)
+when the first initialization segment arrives before the second.
+The native update signal can arrive while the parser is still registering
+the first track. The buffer's event thread waits up to 50 ms for activation
+before reporting that update. A partial segment may need another append
+to finish initialization, so it must still complete its update. Only the
+native track registration signal adds a buffer to the active list.
+
+The player keeps incomplete MP4 input until it receives a complete movie
+header or media payload. Aborting an append clears that input while retaining
+the media already available for playback. The pending input limit matches
+[GStreamer's 16 MiB buffer limit](https://github.com/GStreamer/gstreamer/blob/1.28.10/subprojects/gst-plugins-bad/gst-libs/gst/mse/gstsourcebuffer.c#L195).
+
+This implementation targets on-demand fragmented MP4 with H.264 and AAC.
+It does not provide encrypted playback, worker-based attachment, codec
+changes, appending after end of stream, nonzero append window starts or
+scripted removal of buffered ranges. It requires boxes with a declared size.
+The [Windows media check](../scripts/windows.md#adaptive-playback) runs
+without a public site.
+
 From the integrated snapshot on the designated Mac, use the root build script
 with the project Rust toolchain and Xcode command-line tools. The base example
 assumes `ODIN_MEDIA_PREFIX` is unset. In a clean Git checkout use

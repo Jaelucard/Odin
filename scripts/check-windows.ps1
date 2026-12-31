@@ -56,6 +56,7 @@ try {
         'gstreamer-app-1.0'
         'gstreamer-audio-1.0'
         'gstreamer-base-1.0'
+        'gstreamer-mse-1.0'
         'gstreamer-play-1.0'
         'gstreamer-sdp-1.0'
         'gstreamer-video-1.0'
@@ -74,6 +75,10 @@ try {
     }
     $gstElements = @(
         'playbin3'
+        'msesrc'
+        'qtdemux'
+        'h264parse'
+        'aacparse'
         'webrtcbin'
         'appsrc'
         'appsink'

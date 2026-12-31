@@ -260,6 +260,25 @@ $dll = Join-Path (Split-Path -Parent $odin) 'odin_engine.dll'
 & $env:PYTHON -B -m checks.public_sites $dll --version original --cases youtube
 ```
 
+## Adaptive playback
+
+Use the Windows media build and run the following check with the SDK on
+PATH. It generates a moving test pattern and a silent track in a disposable
+directory using `x264enc`, `avenc_aac` and `mp4mux`. It feeds both tracks
+through the page's `MediaSource`. It checks empty buffer removal, cancellation,
+decoded dimensions, repeated play, pause, seeking, natural completion,
+detachment and object URL revocation.
+
+```powershell
+$dll = Join-Path (Split-Path -Parent $odin) 'odin_engine.dll'
+& $env:PYTHON -B -m checks.media_source $dll
+```
+
+For a public check, open a signed-out video from search results and again
+from its watch URL. Verify that the picture advances and the player pauses
+and resumes in both cases. YouTube can offer a combined MP4 on one route
+and separate audio and video tracks on the other.
+
 ## Page visibility and public browsing checks
 
 Run these commands one at a time from the Windows environment above.
@@ -314,10 +333,11 @@ powershell.exe -NoProfile -Command {
 }
 ```
 
-For a media-enabled engine build, add `--features odin-engine/media` (and
-`-p odin-recovery` when also building the recovery bridge):
+For a media-enabled engine build, include the two player overrides and the
+recovery bridge in the same Windows environment.
 
 ```powershell
+$override = python.exe tools\servo_visibility.py --shared-paint --media-source --cache $cache --target $env:CARGO_TARGET_DIR
 cargo --config $override build --release --locked -p odin-engine --features 'odin-engine/media,odin-engine/shared-paint' -p odin-recovery
 ```
 
@@ -326,8 +346,9 @@ cargo --config $override build --release --locked -p odin-engine --features 'odi
 `mozjs`), `rustc` `1.101.0` MSVC host and drift detection plus compile/run,
 `libclang.dll` loading from x64 Python 3.12+, `pkg-config` prefix isolation and
 exact `1.28.10` versions for `gstreamer-1.0` and
-`gstreamer-{app,audio,base,play,sdp,video,webrtc}-1.0`, `gst-inspect-1.0 --exists`
-for `playbin3`, `webrtcbin`, `appsrc`, `appsink`, `proxysrc`, `proxysink`,
+`gstreamer-{app,audio,base,mse,play,sdp,video,webrtc}-1.0`, `gst-inspect-1.0 --exists`
+for `playbin3`, `msesrc`, `qtdemux`, `h264parse`, `aacparse`,
+`webrtcbin`, `appsrc`, `appsink`, `proxysrc`, `proxysink`,
 `opusenc`, `vp8enc`, `autoaudiosink`, and `wasapi2sink`, and a silent pipeline
 into `fakesink`. It runs inside a fresh `target\win\toolchain-<guid>` directory
 with an isolated registry cache, removes only that validated directory on a

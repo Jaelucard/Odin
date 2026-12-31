@@ -166,7 +166,8 @@ def publish(staged, dest):
             time.sleep(0.05 * 2 ** attempt)
 
 
-def materialize(cache, root, package, digest, changed, transform=patch):
+def materialize(cache, root, package, digest, changed, transform=patch, extensions=(servo_all,)):
+    additions = {name: module for module in extensions for name in module.ADDITIONS if name in changed}
     archives = sorted(cache.glob("*/" + package + ".crate"))
     if not archives:
         raise FileNotFoundError("run cargo fetch --locked for the build host first")
@@ -185,13 +186,12 @@ def materialize(cache, root, package, digest, changed, transform=patch):
             name = "/".join(parts[1:])
             if name in files:
                 raise ValueError("duplicate package member")
-            if name in changed and name in servo_all.ADDITIONS:
+            if name in additions:
                 raise ValueError("unexpected upstream implementation " + name)
             data = archive.extractfile(item).read()
             files[name] = transform(name, data) if name in changed else data
-    for name in servo_all.ADDITIONS:
-        if name in changed:
-            files[name] = servo_all.addition(name).encode()
+    for name, module in additions.items():
+        files[name] = module.addition(name).encode()
     key = sha256(contents + b"".join(files[name] for name in changed)).hexdigest()[:20]
     dest = root / (package + "-" + key)
     if not dest.exists():
@@ -212,13 +212,41 @@ def materialize(cache, root, package, digest, changed, transform=patch):
     return dest
 
 
-def prepare(cache, target, shared_paint=False):
+def prepare_script(cache, root, name, digest, paths, media=None):
+    base = paths + servo_all.INPUTS.get(name, ())
+    extra = media.INPUTS.get(name, ()) if media else ()
+
+    def transform(path, data):
+        if path in base:
+            data = patch(path, data)
+        if path in extra:
+            data = media.patch(path, data.decode(), change).encode()
+        return data
+
+    extensions = (servo_all, media) if media else (servo_all,)
+    inputs = tuple(dict.fromkeys(base + extra))
+    return materialize(cache, root, name, digest, inputs, transform, extensions)
+
+
+def prepare(cache, target, shared_paint=False, media_source=False):
     root = target.resolve() / "odin-overrides"
     root.mkdir(parents=True, exist_ok=True)
     dirs = []
+    media = None
+    if media_source:
+        if __package__:
+            from . import servo_mse as media, servo_mse_backend as backend
+        else:
+            import servo_mse as media, servo_mse_backend as backend
+
+        def patch_player(path, data):
+            return backend.patch(path, data.decode(), change).encode()
+
+        for name, digest in media.DIGESTS.items():
+            dirs.append(cargo_path(materialize(cache, root, name, digest, backend.INPUTS[name],
+                                               patch_player, (backend,))))
     for name, (digest, paths) in PACKAGES.items():
-        inputs = paths + servo_all.INPUTS.get(name, ())
-        dirs.append(cargo_path(materialize(cache, root, name, digest, inputs)))
+        dirs.append(cargo_path(prepare_script(cache, root, name, digest, paths, media)))
     if shared_paint:
         if __package__:
             from . import servo_paint
@@ -242,5 +270,6 @@ if __name__ == "__main__":
     cli.add_argument("--cache", required=True, type=Path)
     cli.add_argument("--target", required=True, type=Path)
     cli.add_argument("--shared-paint", action="store_true")
+    cli.add_argument("--media-source", action="store_true")
     args = cli.parse_args()
-    print(prepare(args.cache, args.target, args.shared_paint))
+    print(prepare(args.cache, args.target, args.shared_paint, args.media_source))

@@ -32,7 +32,7 @@ try {
     if ($Offline) { $options += '--offline' }
     $cache = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
     if (!$Offline) { Invoke-OdinCargo fetch --locked --target x86_64-pc-windows-msvc }
-    $config = & $env:PYTHON -B tools/servo_visibility.py --shared-paint --cache "$cache\registry\cache" --target $env:CARGO_TARGET_DIR
+    $config = & $env:PYTHON -B tools/servo_visibility.py --shared-paint --media-source --cache "$cache\registry\cache" --target $env:CARGO_TARGET_DIR
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $config -PathType Leaf)) { throw 'Servo override preparation failed' }
     Invoke-OdinCargo --config $config build --release @options -p odin-engine -p odin-recovery --features 'odin-engine/media,odin-engine/shared-paint'
     $hostTarget = Join-Path $PWD 'winhost\target'

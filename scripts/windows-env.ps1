@@ -52,6 +52,7 @@ function Set-OdinWindowsEnvironment {
     }
     $media = (Resolve-Path -LiteralPath $env:ODIN_MEDIA_PREFIX -ErrorAction Stop).Path.TrimEnd('\')
     foreach ($required in @('bin\gstreamer-1.0-0.dll', 'bin\pkg-config.exe', 'lib\gstreamer-1.0.lib',
+            'bin\gstmse-1.0-0.dll', 'lib\gstmse-1.0.lib', 'lib\gstreamer-1.0\gstmse.dll',
             'lib\pkgconfig\gstreamer-1.0.pc', 'libexec\gstreamer-1.0\gst-plugin-scanner.exe')) {
         if (!(Test-Path -LiteralPath "$media\$required" -PathType Leaf)) { throw "Missing MSVC SDK file $media\$required" }
     }

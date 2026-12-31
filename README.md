@@ -186,9 +186,11 @@ from the same revision on both systems.
 
 The [engine notes](engine/README.md) cover the private Cargo overrides for
 document visibility, response status, `document.all` and shared painting.
-The [YouTube search checks](scripts/windows.md#youtube-search) exercise
-the collection locally and verify live result links. The original registry
-sources stay intact. Building without the media prefix omits native playback.
+The Windows media build also supports separate H.264 video and AAC audio
+tracks in fragmented MP4. The [YouTube checks](scripts/windows.md#youtube-search)
+cover live result links and [local playback](scripts/windows.md#adaptive-playback).
+The original registry sources stay intact. Building without the media prefix
+omits native playback.
 
 ### Portable and Linux checks on Jae
 
