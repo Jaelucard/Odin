@@ -6,16 +6,18 @@ enum ProductInk {
         NSColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
                 blue: CGFloat(rgb & 255) / 255, alpha: 1)
     }
-    static let graphite = color(0x16181D)
-    static let bar = color(0x292C32)
-    static let body = color(0x181B20)
-    static let panel = color(0x22262D)
-    static let tile = color(0x30353D)
-    static let ink = color(0xF3F5F6)
-    static let muted = color(0xB7BFC9)
-    static let mint = color(0x98EFCF)
-    static let forest = color(0x25463D)
-    static let deep = color(0x102B22)
+    static let strip = color(0x202938)
+    static let bar = color(0x354256)
+    static let body = color(0x283346)
+    static let panel = color(0x323F53)
+    static let tile = color(0x42526A)
+    static let ink = color(0xECF2FA)
+    static let muted = color(0xC0CDDF)
+    static let accent = color(0x92D5F0)
+    static let selected = color(0x304F68)
+    static let onAccent = color(0x132C3D)
+    static let workspace = color(0x373C55)
+    static let workspaceText = color(0xD4D6FF)
     static let blue = color(0xA5C9FF)
     static let amber = color(0xF8C788)
     static let coral = color(0xFFA68C)
@@ -23,7 +25,7 @@ enum ProductInk {
     static let purple = color(0x291E37)
     static let plum = color(0x463455)
     static var edge: NSColor {
-        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? muted : color(0x42474F)
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? muted : color(0x53647B)
     }
     static var contrast: Bool { NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
     static func symbol(_ name: String, size: CGFloat = 15) -> NSImage? {
@@ -262,7 +264,7 @@ final class ProductField: NSTextField, NSTextFieldDelegate {
     init(_ placeholder: String, size: CGFloat = 13) {
         super.init(frame: .zero)
         delegate = self
-        placeholderString = placeholder
+        placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.foregroundColor: Ink.muted])
         font = .systemFont(ofSize: size)
         isBezeled = false
         isBordered = false
@@ -355,7 +357,7 @@ final class ProductContour: ProductBoard {
                 let point = NSPoint(x: origin.x + 0.9 * x + 0.42 * y, y: origin.y - 0.42 * x + 0.9 * y)
                 if step == 0 { line.move(to: point) } else { line.line(to: point) }
             }
-            Ink.mint.withAlphaComponent(index.isMultiple(of: 5) ? 0.22 : 0.1).setStroke()
+            Ink.accent.withAlphaComponent(index.isMultiple(of: 5) ? 0.22 : 0.1).setStroke()
             line.lineWidth = 0.75
             line.stroke()
         }

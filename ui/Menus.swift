@@ -215,7 +215,7 @@ extension ProductWindowController {
             field.setAccessibilityLabel("Complete URL")
             scroll.documentView = field
             view.addSubview(scroll)
-            view.button("Edit address", x: 16, y: 146, w: 117, color: Ink.mint, fill: Ink.forest) { [weak self] in
+            view.button("Edit address", x: 16, y: 146, w: 117, color: Ink.accent, fill: Ink.selected) { [weak self] in
                 self?.popover?.close()
                 self?.focusAddress()
             }
@@ -242,7 +242,7 @@ extension ProductWindowController {
             panel.text("Filtering is unverified", 16, 46, 298, 23, color: Ink.amber, weight: .semibold)
             panel.text("The engine has not confirmed ad, tracker or third-party script filtering. No exception or permission is granted here.",
                        16, 80, 296, 70, color: Ink.muted, wrap: true)
-            panel.button("Privacy settings", x: 16, y: 158, w: 154, color: Ink.mint, fill: Ink.forest) { [weak self] in
+            panel.button("Privacy settings", x: 16, y: 158, w: 154, color: Ink.accent, fill: Ink.selected) { [weak self] in
                 self?.popover?.close()
                 self?.settingsSection = "Privacy"
                 self?.perform(.settings)
@@ -283,7 +283,7 @@ extension ProductWindowController {
             }
             panel.scroll(13, 74, 334, height - 138, document: rows)
             panel.text("RAM and CPU by tab unavailable", 17, height - 57, 325, 21, size: 12, color: Ink.muted)
-            panel.button("Memory settings", x: 13, y: height - 33, w: 144, color: Ink.mint) { [weak self] in
+            panel.button("Memory settings", x: 13, y: height - 33, w: 144, color: Ink.accent) { [weak self] in
                 self?.popover?.close()
                 self?.settingsSection = "Memory"
                 self?.perform(.settings)

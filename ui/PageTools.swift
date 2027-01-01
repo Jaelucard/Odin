@@ -222,7 +222,7 @@ private final class ProductFindBar: ProductBoard {
     override init(frame: NSRect) {
         super.init(frame: frame)
         paint(Ink.panel, radius: 9, border: Ink.edge)
-        panel(6, 6, 145, 28, Ink.body, radius: 6, border: Ink.mint)
+        panel(6, 6, 145, 28, Ink.body, radius: 6, border: Ink.accent)
         place(field, 12, 11, 133, 20)
         result.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         result.textColor = Ink.muted

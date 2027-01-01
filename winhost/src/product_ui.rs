@@ -156,7 +156,7 @@ mod panels;
 mod tests;
 
 use self::controls::{controls, field, text, Control, Fonts};
-pub use self::paint::{background, message};
+pub use self::paint::{background, divider_grip, message};
 use crate::window::wide;
 use odin_shell::Layout;
 use windows_sys::Win32::Foundation::HWND;

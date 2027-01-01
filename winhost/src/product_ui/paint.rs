@@ -4,7 +4,8 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows_sys::Win32::UI::Controls::{
-    DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_FOCUS, ODS_SELECTED, ODT_LISTBOX,
+    DRAWITEMSTRUCT, EM_GETCUEBANNER, EM_GETRECT, MEASUREITEMSTRUCT, ODS_FOCUS, ODS_SELECTED,
+    ODT_LISTBOX,
 };
 
 #[derive(Clone, Copy)]
@@ -17,8 +18,9 @@ struct Colors {
     edge: u32,
     text: u32,
     muted: u32,
-    mint: u32,
+    accent: u32,
     amber: u32,
+    workspace_text: u32,
     workspace: u32,
     selected: u32,
     selected_text: u32,
@@ -55,8 +57,9 @@ impl Colors {
                     edge: fg,
                     text: fg,
                     muted: fg,
-                    mint: fg,
+                    accent: fg,
                     amber: fg,
+                    workspace_text: fg,
                     workspace: bg,
                     selected: highlight,
                     selected_text: ink,
@@ -68,23 +71,24 @@ impl Colors {
             }
         }
         Self {
-            strip: rgb(0x16181D),
-            bar: rgb(0x292C32),
-            body: rgb(0x181B20),
-            panel: rgb(0x22262D),
-            tile: rgb(0x30353D),
-            edge: rgb(0x42474F),
-            text: rgb(0xF3F5F6),
-            muted: rgb(0xB7BFC9),
-            mint: rgb(0x98EFCF),
+            strip: rgb(0x202938),
+            bar: rgb(0x354256),
+            body: rgb(0x283346),
+            panel: rgb(0x323F53),
+            tile: rgb(0x42526A),
+            edge: rgb(0x53647B),
+            text: rgb(0xECF2FA),
+            muted: rgb(0xC0CDDF),
+            accent: rgb(0x92D5F0),
             amber: rgb(0xF8C788),
-            workspace: rgb(0x302C28),
-            selected: rgb(0x25463D),
-            selected_text: rgb(0xF3F5F6),
-            selected_accent: rgb(0x98EFCF),
-            button: rgb(0x98EFCF),
-            button_text: rgb(0x102B22),
-            disabled: rgb(0x8A939E),
+            workspace_text: rgb(0xD4D6FF),
+            workspace: rgb(0x373C55),
+            selected: rgb(0x304F68),
+            selected_text: rgb(0xECF2FA),
+            selected_accent: rgb(0x92D5F0),
+            button: rgb(0x92D5F0),
+            button_text: rgb(0x132C3D),
+            disabled: rgb(0x9AAEC6),
         }
     }
 }
@@ -93,6 +97,54 @@ thread_local! { static INK: Cell<Colors> = Cell::new(Colors::load()); }
 
 pub fn background() -> u32 {
     INK.get().body
+}
+
+pub fn divider_grip() -> u32 {
+    INK.get().muted
+}
+
+// EDIT ignores WM_CTLCOLOREDIT's text colour for cue banners. Keep the native
+// hint as the source of truth and let EDIT handle all nonempty text.
+pub(super) unsafe fn field_hint(hwnd: HWND, supplied: HDC) -> bool {
+    let mut hint = [0u16; 128];
+    if SendMessageW(
+        hwnd,
+        EM_GETCUEBANNER,
+        hint.as_mut_ptr() as usize,
+        hint.len() as isize,
+    ) == 0
+        || hint[0] == 0
+    {
+        return false;
+    }
+    let mut ps = PAINTSTRUCT::default();
+    let dc = if supplied.is_null() {
+        BeginPaint(hwnd, &mut ps)
+    } else {
+        supplied
+    };
+    let saved = SaveDC(dc);
+    let p = INK.get();
+    let mut bounds = RECT::default();
+    GetClientRect(hwnd, &mut bounds);
+    SetDCBrushColor(dc, p.body);
+    FillRect(dc, &bounds, GetStockObject(DC_BRUSH));
+    SendMessageW(hwnd, EM_GETRECT, 0, (&raw mut bounds) as isize);
+    SelectObject(dc, SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT);
+    SetBkMode(dc, TRANSPARENT as i32);
+    SetTextColor(dc, p.muted);
+    DrawTextW(
+        dc,
+        hint.as_ptr(),
+        -1,
+        &mut bounds,
+        DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+    );
+    RestoreDC(dc, saved);
+    if supplied.is_null() {
+        EndPaint(hwnd, &ps);
+    }
+    true
 }
 
 pub unsafe fn message(hwnd: HWND, msg: u32, wp: usize, lp: isize) -> Option<isize> {
@@ -275,7 +327,7 @@ impl Canvas {
             self.tile(
                 inset(r, self.px(1)),
                 if selected { p.selected } else { p.panel },
-                p.mint,
+                p.accent,
                 5,
                 i32::from(focused),
             );
@@ -319,7 +371,7 @@ impl Canvas {
                 fill
             };
             let edge = if focused {
-                p.mint
+                p.accent
             } else if hot {
                 p.muted
             } else {
@@ -369,7 +421,7 @@ impl Canvas {
                 self.tile(
                     r,
                     p.body,
-                    if focus { p.mint } else { p.edge },
+                    if focus { p.accent } else { p.edge },
                     7,
                     if focus { 2 } else { 1 },
                 );
@@ -385,7 +437,7 @@ impl Canvas {
                         top: r.top + px(2),
                         bottom: r.top + px(5),
                     },
-                    p.mint,
+                    p.accent,
                     2,
                 );
             }
@@ -424,7 +476,7 @@ impl Canvas {
                 let accent = if active || pressed {
                     p.selected_text
                 } else {
-                    p.mint
+                    p.accent
                 };
                 if r.right < px(70) {
                     self.icon(r, "\u{e8f1}", accent);
@@ -434,7 +486,11 @@ impl Canvas {
             }
             PROJECTS => {
                 frame(p.workspace, p.edge, 7, 1);
-                let accent = if pressed { p.selected_text } else { p.amber };
+                let accent = if pressed {
+                    p.selected_text
+                } else {
+                    p.workspace_text
+                };
                 let mut bounds = if r.right < px(142) {
                     RECT {
                         left: r.left + px(9),
@@ -478,7 +534,7 @@ impl Canvas {
                             right: tab.right - px(7),
                             ..tab
                         },
-                        p.mint,
+                        p.accent,
                         0,
                     );
                 }
@@ -486,7 +542,7 @@ impl Canvas {
                     self.tile(
                         inset(r, px(2)),
                         if pressed { p.selected } else { p.tile },
-                        p.mint,
+                        p.accent,
                         5,
                         if focused { 2 } else { 0 },
                     );
@@ -525,7 +581,7 @@ impl Canvas {
             LEFT | RIGHT => {
                 frame(
                     if active { p.selected } else { p.panel },
-                    p.mint,
+                    p.accent,
                     0,
                     i32::from(active),
                 );
@@ -549,7 +605,7 @@ impl Canvas {
             LATER..=CLEANUP => {
                 frame(
                     if active { p.selected } else { p.panel },
-                    p.mint,
+                    p.accent,
                     5,
                     i32::from(active),
                 );
@@ -608,7 +664,7 @@ impl Canvas {
                 } else if id == BOOKMARK && active {
                     p.amber
                 } else if active {
-                    p.mint
+                    p.accent
                 } else if matches!(id, LOCATION | BOOKMARK | SEARCH) {
                     p.muted
                 } else {
