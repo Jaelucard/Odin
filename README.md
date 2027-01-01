@@ -243,3 +243,9 @@ The [integration ledger](STATUS.md) links the raw evidence and reviews.
 The [interface notes](ui/README.md) distinguish AppKit checks from VoiceOver
 and list incomplete controls. No installer, distribution signing or publishing
 is part of this build.
+
+## License
+
+Odin’s original code, documentation and assets are licensed under the
+[MIT License](LICENSE). Third-party components, including Servo, retain
+their own licenses.
