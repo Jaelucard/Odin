@@ -199,10 +199,10 @@ final class ProductDemoPage: ProductBoard {
         heading.lineBreakMode = .byTruncatingTail
         source.stringValue = "SIMULATION   /   \(URLComponents(string: url)?.host ?? "Local")"
         source.font = .systemFont(ofSize: 12, weight: .semibold)
-        source.textColor = Ink.mint
+        source.textColor = Ink.accent
         instructions.font = .systemFont(ofSize: 15)
-        instructions.textColor = Ink.deep
-        editor.textColor = Ink.deep
+        instructions.textColor = Ink.onAccent
+        editor.textColor = Ink.onAccent
         editor.placeholderAttributedString = NSAttributedString(string: "Type a test draft", attributes: [.foregroundColor: Ink.color(0x596961)])
         editor.stringValue = draft
         editor.paint(.white, radius: 6, border: Ink.color(0x90AA9E))
@@ -218,7 +218,7 @@ final class ProductDemoPage: ProductBoard {
     override var acceptsFirstResponder: Bool { true }
     private func updateCounter() {
         countButton.configure("Test click   \(counter)", icon: "hand.tap", help: "Test click, count \(counter)",
-                              color: Ink.ink, fill: Ink.forest, border: nil, left: false, size: 13) { [weak self] in
+                              color: Ink.ink, fill: Ink.selected, border: nil, left: false, size: 13) { [weak self] in
             guard let self = self else { return }
             self.counter += 1
             self.updateCounter()

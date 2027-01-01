@@ -206,7 +206,7 @@ final class ProductSwitcher {
     private func highlight() {
         for choice in choices {
             let active = choice.tag == selected
-            choice.layer?.borderColor = active ? Ink.mint.cgColor : NSColor.clear.cgColor
+            choice.layer?.borderColor = active ? Ink.accent.cgColor : NSColor.clear.cgColor
             choice.layer?.borderWidth = active ? 2 : 0
             choice.setAccessibilityValue(active ? "Selected" : "")
             if active { list.scrollToVisible(choice.frame.insetBy(dx: 0, dy: -4)) }
@@ -226,7 +226,7 @@ final class ProductSwitcher {
 
     private func buildCommands() {
         let w = card.bounds.width
-        controls.icon("magnifyingglass", "Search commands", 12, 15, color: Ink.mint) { [weak self] in
+        controls.icon("magnifyingglass", "Search commands", 12, 15, color: Ink.accent) { [weak self] in
             guard let self = self else { return }
             self.owner.window?.makeFirstResponder(self.input)
         }
@@ -254,7 +254,7 @@ final class ProductSwitcher {
             let row = list.panel(1, y, sectionWidth - 6, 42, Ink.tile.withAlphaComponent(0.46), radius: 7)
             let symbol = NSImageView()
             symbol.image = Ink.symbol(result.icon, size: 16)
-            symbol.contentTintColor = Ink.mint
+            symbol.contentTintColor = Ink.accent
             row.place(symbol, 12, 10, 21, 21)
             row.text(result.title, 44, 0, sectionWidth - 222, 42, size: 14, weight: .medium)
             row.text(result.label, sectionWidth - 169, 0, 145, 42, size: 12, color: Ink.muted, align: .right)
@@ -264,7 +264,7 @@ final class ProductSwitcher {
         list.frame = NSRect(x: 0, y: 0, width: sectionWidth, height: max(96, y + 5))
         footer.panel(0, 0, w, 1, Ink.edge)
         footer.text("↑ ↓  Navigate      Return to select", 17, 3, w - 173, 38, size: 12, color: Ink.muted)
-        footer.button("Customise", icon: "slider.horizontal.3", x: w - 134, y: 8, w: 118, color: Ink.mint) { [weak self] in
+        footer.button("Customise", icon: "slider.horizontal.3", x: w - 134, y: 8, w: 118, color: Ink.accent) { [weak self] in
             guard let self = self else { return }
             self.owner.settingsSection = "Commands"
             self.owner.useResult(.command(.settings))
@@ -299,8 +299,8 @@ final class ProductSwitcher {
         let fieldWidth = min(380, w - leading - 219)
         controls.panel(leading, 18, fieldWidth, 34, Ink.panel, radius: 8, border: Ink.edge)
         card.place(input, leading + 11, 25, fieldWidth - 22, 22)
-        controls.button(grid.rawValue + "  ⌄", x: w - 204, y: 19, w: 148, h: 32, color: Ink.mint,
-                        fill: Ink.forest) { [weak self] in
+        controls.button(grid.rawValue + "  ⌄", x: w - 204, y: 19, w: 148, h: 32, color: Ink.accent,
+                        fill: Ink.selected) { [weak self] in
             guard let self = self else { return }
             let menu = NSMenu()
             for (index, layout) in ProductOverview.allCases.enumerated() {
@@ -335,7 +335,7 @@ final class ProductSwitcher {
             if grid == .sites && page.host != lastHost {
                 if column > 0 { y += 50; column = 0 }
                 lastHost = page.host
-                list.text(lastHost, 10, y, sectionWidth - 20, 31, size: 13, color: Ink.mint, weight: .semibold)
+                list.text(lastHost, 10, y, sectionWidth - 20, 31, size: 13, color: Ink.accent, weight: .semibold)
                 y += 34
             }
             let h: CGFloat = large ? (grid == .large ? 187 : 144) : 41
@@ -346,7 +346,7 @@ final class ProductSwitcher {
             box.text(tab.title, 11, h - 37, tileWidth - 48, 34, size: 12.5, weight: .medium)
             let indicator = NSImageView()
             indicator.image = Ink.symbol(tab.split ? "rectangle.split.2x1" : page.symbol)
-            indicator.contentTintColor = page.load == .unloaded ? Ink.blue : Ink.mint
+            indicator.contentTintColor = page.load == .unloaded ? Ink.blue : Ink.accent
             box.place(indicator, tileWidth - 30, h - 29, 18, 18)
             makeChoice(index, title: "\(tab.title), \(page.load.rawValue)", action: .page(page.key), rect: box.frame)
             choices.last?.context = { [weak self] in self?.owner.tabMenu(tab) ?? NSMenu() }
@@ -394,10 +394,10 @@ final class ProductSwitcher {
             }
         }
         let status = page.load == .unloaded ? "Unloaded" : (page.screen == .web ? page.host : page.title)
-        let placeholder = box.panel(1, 1, width - 2, height - 1, page.load == .unloaded ? Ink.graphite : Ink.forest)
+        let placeholder = box.panel(1, 1, width - 2, height - 1, page.load == .unloaded ? Ink.strip : Ink.selected)
         let glyph = NSImageView()
         glyph.image = Ink.symbol(page.symbol, size: 24)
-        glyph.contentTintColor = page.load == .unloaded ? Ink.blue : Ink.mint
+        glyph.contentTintColor = page.load == .unloaded ? Ink.blue : Ink.accent
         placeholder.place(glyph, width / 2 - 15, height / 2 - 28, 30, 30)
         placeholder.text(status, 8, height / 2 + 6, width - 16, 24, size: 12, color: Ink.muted, align: .center)
     }

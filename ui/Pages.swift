@@ -4,7 +4,7 @@ import AppKit
 final class ProductDivider: ProductBoard {
     var moved: ((CGFloat) -> Void)?
     override var acceptsFirstResponder: Bool { true }
-    override func becomeFirstResponder() -> Bool { paint(Ink.mint); return true }
+    override func becomeFirstResponder() -> Bool { paint(Ink.accent); return true }
     override func resignFirstResponder() -> Bool { paint(Ink.tile); return true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
     override func mouseDown(with event: NSEvent) {
@@ -71,7 +71,7 @@ extension ProductWindowController {
         if split && !layout.collapsed {
             let left = CGFloat(layout.left)
             deck.place(divider, left, 0, CGFloat(ProductLayout.divider), height)
-            divider.paint(window?.firstResponder === divider ? Ink.mint : Ink.tile)
+            divider.paint(window?.firstResponder === divider ? Ink.accent : Ink.tile)
             divider.setAccessibilityElement(true)
             divider.setAccessibilityRole(.slider)
             divider.setAccessibilityLabel("Resize panes. Use left and right arrows. Return centres the divider.")
@@ -104,7 +104,7 @@ extension ProductWindowController {
                 host.status.clearContents()
                 host.status.paint(Ink.tile)
                 host.status.text("Still saved · Content unconfirmed", 12, 0, w - 162, 40, size: 12, color: Ink.amber)
-                host.status.button("Retry", x: w - 143, y: 6, w: 60, color: Ink.deep, fill: Ink.mint) { [weak self] in
+                host.status.button("Retry", x: w - 143, y: 6, w: 60, color: Ink.onAccent, fill: Ink.accent) { [weak self] in
                     self?.state.select(page.key)
                     self?.state.retry(page)
                     self?.refresh(.page)
@@ -135,7 +135,7 @@ extension ProductWindowController {
         let key = "\(page.key.tab):\(w):\(active):\(dual):\(collapsed):\(page.title):\(page.url)"
         if host.headerSignature == key { return }
         host.headerSignature = key
-        row.paint(active ? Ink.forest : Ink.panel, border: active ? Ink.mint : nil)
+        row.paint(active ? Ink.selected : Ink.panel, border: active ? Ink.accent : nil)
         for view in row.subviews where !dual || view !== host.field { view.removeFromSuperview() }
         let right: CGFloat = collapsed ? 135 : 39
         let choose = { [weak self] in self?.select(page.key) }
@@ -162,7 +162,7 @@ extension ProductWindowController {
                        x: 7, y: 3, w: w - right - 95, left: true) { choose() }
         }
         row.button(active ? "Active" : (dual ? "Focus" : page.host), help: "Focus \(page.title)", x: w - right - 86,
-                   y: 4, w: 82, h: 26, color: active ? Ink.mint : Ink.muted, size: 11) { choose() }
+                   y: 4, w: 82, h: 26, color: active ? Ink.accent : Ink.muted, size: 11) { choose() }
         if collapsed {
             row.button("Switch", icon: "arrow.left.arrow.right", x: w - 131, y: 3, w: 92, fill: Ink.bar) { [weak self] in
                 self?.perform(.switchPane)
@@ -224,7 +224,7 @@ extension ProductWindowController {
         let review = page.addressOnly || state.needsAddressReview(page)
         let retry = review ? "Review address" :
             (unloaded ? "Reload" : (state.simulated ? "Retry simulation" : "Retry in Servo"))
-        host.firstControl = body.button(retry, x: w / 2 - 145, y: y + 132, w: 138, h: 34, color: Ink.deep, fill: Ink.mint) { [weak self] in
+        host.firstControl = body.button(retry, x: w / 2 - 145, y: y + 132, w: 138, h: 34, color: Ink.onAccent, fill: Ink.accent) { [weak self] in
             guard let self = self else { return }
             self.state.select(page.key)
             if page.addressOnly || self.state.needsAddressReview(page) {

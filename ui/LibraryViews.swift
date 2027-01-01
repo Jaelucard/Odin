@@ -58,7 +58,7 @@ extension ProductWindowController {
         if side {
             body.text("Library", margin + 4, 8, 171, 33, size: 17, weight: .semibold)
             body.icon(state.pinnedSidebar ? "pin.fill" : "pin", "Keep sidebar open after success", w - 72, 10,
-                      color: state.pinnedSidebar ? Ink.mint : Ink.muted) { [weak self] in
+                      color: state.pinnedSidebar ? Ink.accent : Ink.muted) { [weak self] in
                 self?.state.pinnedSidebar.toggle()
                 self?.refresh()
             }
@@ -66,7 +66,7 @@ extension ProductWindowController {
         }
         let searchWidth = available - (side ? 0 : 110)
         let surround = body.panel(mainX, searchY, searchWidth, 33, side ? Ink.body : Ink.panel,
-                                  radius: 8, border: field.currentEditor() == nil ? Ink.edge : Ink.mint)
+                                  radius: 8, border: field.currentEditor() == nil ? Ink.edge : Ink.accent)
         surround.icon("magnifyingglass", "Search the library", 2, 2, color: Ink.muted) { [weak self, weak field] in
             self?.window?.makeFirstResponder(field)
         }
@@ -74,7 +74,7 @@ extension ProductWindowController {
         body.addSubview(surround, positioned: .below, relativeTo: field)
         if !side {
             body.button("Add link", icon: "plus", x: w - margin - 99, y: searchY, w: 99, h: 33,
-                        color: Ink.deep, fill: Ink.mint) { [weak self] in self?.addLink(section) }
+                        color: Ink.onAccent, fill: Ink.accent) { [weak self] in self?.addLink(section) }
         }
         let counts = [state.entries.filter { !$0.bookmark }.count, state.entries.filter(\.bookmark).count, state.suggestions.count]
         var top: CGFloat
@@ -88,7 +88,7 @@ extension ProductWindowController {
                 let y = start + CGFloat(index) * 34
                 let label = "\(category.rawValue)  ·  \(counts[index])"
                 nav.button("  \(label)", icon: category.icon, x: 13, y: y, w: navWidth, h: 32,
-                           color: active ? Ink.mint : Ink.ink, fill: active ? Ink.forest : .clear, left: true,
+                           color: active ? Ink.accent : Ink.ink, fill: active ? Ink.selected : .clear, left: true,
                            size: 12.5) { [weak self] in self?.chooseSection(category, side: side) }
             }
             if wide { libraryFacets(in: nav, top: 188, width: rail) }
@@ -99,7 +99,7 @@ extension ProductWindowController {
                 let chosen = section == category
                 let label = (category == .suggested ? "Cleanup" : category.rawValue) + " \(counts[index])"
                 body.button(label, x: mainX + CGFloat(index) * (chipWidth + 5), y: 63, w: chipWidth,
-                            color: chosen ? Ink.mint : Ink.muted, fill: chosen ? Ink.forest : Ink.panel,
+                            color: chosen ? Ink.accent : Ink.muted, fill: chosen ? Ink.selected : Ink.panel,
                             size: 11.5) { [weak self] in self?.chooseSection(category, side: false) }
             }
             top = 104
@@ -109,8 +109,8 @@ extension ProductWindowController {
         body.text(title, mainX, top, available - optionsWidth, 34, size: side ? 12 : (available < 450 ? 15 : 21),
                   color: side ? Ink.muted : Ink.ink, weight: .semibold)
         if isSuggested {
-            body.button("Review \(total)…", x: w - margin - 109, y: top + 2, w: 109, color: Ink.mint,
-                        fill: Ink.forest) { [weak self, weak body] in
+            body.button("Review \(total)…", x: w - margin - 109, y: top + 2, w: 109, color: Ink.accent,
+                        fill: Ink.selected) { [weak self, weak body] in
                 if let body = body { self?.bulkReview(suggestions, in: body, y: top + 25) }
             }
         } else {
@@ -129,7 +129,7 @@ extension ProductWindowController {
             }
             if gridControl {
                 body.icon(libraryGrid ? "list.bullet" : "square.grid.2x2", "Toggle library grid",
-                          w - margin - 29, top + 2, color: Ink.mint) { [weak self] in self?.libraryGrid.toggle(); self?.refresh() }
+                          w - margin - 29, top + 2, color: Ink.accent) { [weak self] in self?.libraryGrid.toggle(); self?.refresh() }
             }
         }
         let listY = top + 41
@@ -144,8 +144,8 @@ extension ProductWindowController {
             let title = !query.isEmpty ? "No matching pages." : (isSuggested ? "No tabs need review." : "No saved links here yet.")
             list.text(title, 5, 8, available - 10, 30, color: Ink.muted)
             if !isSuggested && query.isEmpty {
-                list.button("Add a link", icon: "plus", x: 4, y: 42, w: 119, color: Ink.mint,
-                            fill: Ink.forest) { [weak self] in self?.addLink(section) }
+                list.button("Add a link", icon: "plus", x: 4, y: 42, w: 119, color: Ink.accent,
+                            fill: Ink.selected) { [weak self] in self?.addLink(section) }
             }
             if isSuggested {
                 list.text("After three idle days, review eligible tabs here. Nothing moves automatically.",
@@ -176,7 +176,7 @@ extension ProductWindowController {
                 if width > 570 { tail = "\(item.visits) visits" }
                 let filed = ([item.folderPath] + item.tags.map { "#\($0)" }).filter { !$0.isEmpty }.joined(separator: "  ·  ")
                 let subtitle = !side && columns == 1 && !filed.isEmpty ? detail + "   ·   " + filed : detail
-                let main = list.pageRow(item.title, subtitle: subtitle, icon: item.icon, tint: item.permanent ? Ink.mint : Ink.blue,
+                let main = list.pageRow(item.title, subtitle: subtitle, icon: item.icon, tint: item.permanent ? Ink.accent : Ink.blue,
                                         trailing: tail, x: x + 3, y: rowY + 3, w: width - 44, h: min(55, rowHeight - 5)) { [weak self] in
                     self?.reopenEntry(item.id)
                 }
@@ -199,7 +199,7 @@ extension ProductWindowController {
         scroll.go(y: scrollOffset)
         if side {
             body.button("Open full library", icon: "arrow.up.right", x: margin, y: h - 46, w: available, h: 33,
-                        color: Ink.deep, fill: Ink.mint) { [weak self] in
+                        color: Ink.onAccent, fill: Ink.accent) { [weak self] in
                 guard let self = self else { return }
                 self.libraryQuery = self.sidebarQuery
                 self.libraryFilter.stringValue = self.libraryQuery

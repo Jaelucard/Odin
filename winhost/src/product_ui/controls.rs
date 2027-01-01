@@ -233,6 +233,11 @@ unsafe extern "system" fn subclass(
     let parent = GetParent(hwnd);
     let vk = wp as u16;
     match msg {
+        WM_PAINT | WM_PRINTCLIENT if matches!(id, ADDRESS | QUERY) => {
+            if GetWindowTextLengthW(hwnd) == 0 && paint::field_hint(hwnd, wp as HDC) {
+                return 0;
+            }
+        }
         WM_KEYDOWN if vk == VK_TAB && GetKeyState(VK_CONTROL.into()) >= 0 => {
             let target =
                 GetNextDlgTabItem(parent, hwnd, i32::from(GetKeyState(VK_SHIFT.into()) < 0));

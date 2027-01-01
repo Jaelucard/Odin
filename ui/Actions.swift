@@ -330,7 +330,7 @@ extension ProductWindowController {
             case .restore: label = "Reload"
             case .library: label = "Library"
             }
-            noticeBar.button(label, x: width - 146, y: 10, w: 104, h: 30, color: Ink.deep, fill: Ink.mint) { [weak self] in
+            noticeBar.button(label, x: width - 146, y: 10, w: 104, h: 30, color: Ink.onAccent, fill: Ink.accent) { [weak self] in
                 guard let self = self, self.state.profile == note.profile else { return }
                 self.state.notice = nil
                 switch action {

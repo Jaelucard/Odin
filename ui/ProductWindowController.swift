@@ -116,7 +116,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
         native.tabbingMode = .disallowed
         native.acceptsMouseMovedEvents = true
         native.appearance = NSAppearance(named: .darkAqua)
-        native.backgroundColor = Ink.graphite
+        native.backgroundColor = Ink.strip
         native.contentMinSize = NSSize(width: 540, height: 390)
         native.contentView = board
         native.center()
@@ -247,7 +247,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
             guard let self = self else { return }
             self.addressKey = self.state.current?.key
             if self.address.currentEditor() == nil { self.address.stringValue = self.state.current?.url ?? "" }
-            self.addressBox.paint(Ink.body, radius: 8, border: Ink.mint, weight: 2)
+            self.addressBox.paint(Ink.body, radius: 8, border: Ink.accent, weight: 2)
         }
         address.onBlur = { [weak self] in
             self?.addressBox.paint(Ink.body, radius: 8, border: Ink.edge)
@@ -352,7 +352,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
             showNotice()
             if state.current?.load == .loading {
                 board.place(activity, 0, top - 2, width * 0.38, 2)
-                activity.paint(Ink.mint)
+                activity.paint(Ink.accent)
                 activity.isHidden = false
             } else { activity.isHidden = true }
             switcher?.arrange()
@@ -373,7 +373,7 @@ final class ProductWindowController: NSWindowController, NSWindowDelegate {
         address.stringValue = state.current?.url ?? ""
         window?.makeFirstResponder(address)
         address.selectText(nil)
-        addressBox.paint(Ink.body, radius: 8, border: Ink.mint, weight: 2)
+        addressBox.paint(Ink.body, radius: 8, border: Ink.accent, weight: 2)
     }
 
     func cancelAddress() {

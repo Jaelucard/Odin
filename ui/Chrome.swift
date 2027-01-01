@@ -6,7 +6,7 @@ extension ProductWindowController {
         let width = tabRow.bounds.width
         let compact = width < 970
         let hasStrip = !stripRow.isHidden
-        let top = state.isPrivate ? Ink.purple : Ink.graphite
+        let top = state.isPrivate ? Ink.purple : Ink.strip
         let active = state.isPrivate ? Ink.plum : Ink.bar
         let space = state.workspace
         let tabs = space.tabs
@@ -34,7 +34,7 @@ extension ProductWindowController {
             let w: CGFloat = compact ? (count > 0 ? 55 : 34) : (count > 0 ? 122 : 104)
             let title = compact ? (count > 0 ? " \(count)" : "") : " Visit Later" + (count > 0 ? "  \(count)" : "")
             let button = tabRow.button(title, icon: "books.vertical", help: "Visit Later, \(count) cleanup suggestions",
-                                       x: x, y: 6, w: w, color: Ink.mint, fill: state.sidebar ? Ink.forest : Ink.panel,
+                                       x: x, y: 6, w: w, color: Ink.accent, fill: state.sidebar ? Ink.selected : Ink.panel,
                                        border: Ink.edge) { [weak self] in self?.perform(.toggleSidebar) }
             button.identifier = NSUserInterfaceItemIdentifier("odin.later")
             button.isEnabled = !state.benchmark
@@ -57,9 +57,9 @@ extension ProductWindowController {
             let w: CGFloat = state.isPrivate ? 102 : (compact ? 96 : 158)
             let picker = tabRow.button(label, icon: state.isPrivate ? "eyeglasses" : (compact ? "person.crop.circle" : "mountain.2"),
                                        help: "\(space.name) · \(profile) profile. Switch workspace",
-                                       x: x, y: 6, w: w, color: state.isPrivate ? Ink.lavender : Ink.amber,
-                                       fill: state.isPrivate ? Ink.plum : Ink.color(0x302C28),
-                                       border: state.isPrivate ? Ink.lavender : Ink.color(0x534838)) { [weak self] in self?.workspaceMenu() }
+                                       x: x, y: 6, w: w, color: state.isPrivate ? Ink.lavender : Ink.workspaceText,
+                                       fill: state.isPrivate ? Ink.plum : Ink.workspace,
+                                       border: state.isPrivate ? Ink.lavender : Ink.edge) { [weak self] in self?.workspaceMenu() }
             picker.identifier = NSUserInterfaceItemIdentifier("odin.workspace")
             x += w + 9
         }
@@ -82,7 +82,7 @@ extension ProductWindowController {
         var cursor: CGFloat = 0
         for pin in shared {
             lane.button(" \(pin.stripTitle(hosts: prefs.compactTitles))", icon: "pin", help: "Shared pin · \(pin.title). Switch to its workspace.",
-                        x: cursor, y: 6, w: 110, color: Ink.mint, fill: Ink.panel) { [weak self] in self?.select(pin.active.key) }
+                        x: cursor, y: 6, w: 110, color: Ink.accent, fill: Ink.panel) { [weak self] in self?.select(pin.active.key) }
             cursor += 115
         }
         var renderedGroups = Set<String>()
@@ -102,7 +102,7 @@ extension ProductWindowController {
                         (hiddenSelection ? ". Active tab \(space.selected?.title ?? "")" : "")
                     let header = lane.button(" \(group)  \(members.count)", icon: folded ? "chevron.right" : "chevron.down",
                                              help: help, x: cursor, y: 6, w: groupWidth, color: hue,
-                                             fill: hiddenSelection ? Ink.forest : Ink.panel, border: hiddenSelection ? Ink.mint : nil) { [weak self] in
+                                             fill: hiddenSelection ? Ink.selected : Ink.panel, border: hiddenSelection ? Ink.accent : nil) { [weak self] in
                         space.apply(.init(op: "fold", group: group))
                         self?.refresh()
                     }
@@ -138,7 +138,7 @@ extension ProductWindowController {
                 self?.closePage(tab.active, entire: true)
             }
             if let accent = accent { lane.panel(cursor, 37, tabWidth, 2, accent) }
-            else if selected { lane.panel(cursor + 7, 37, tabWidth - 14, 2, Ink.mint) }
+            else if selected { lane.panel(cursor + 7, 37, tabWidth - 14, 2, Ink.accent) }
             if !selected { lane.panel(cursor + tabWidth, 12, 1, 18, Ink.edge) }
             tabTargets[tab.id] = holder
             cursor += tabWidth + 3
@@ -165,7 +165,7 @@ extension ProductWindowController {
     private func workspaceStrip(_ width: CGFloat) {
         let offset = stripLane?.contentView.bounds.origin.x ?? 0
         stripRow.clearContents()
-        stripRow.paint(Ink.graphite)
+        stripRow.paint(Ink.strip)
         let lane = ProductBoard(frame: NSRect(x: 0, y: 0, width: width - 160, height: 28))
         lane.autoresizesSubviews = false
         lane.dragWindow = true
@@ -175,7 +175,7 @@ extension ProductWindowController {
             let active = project === state.workspace
             let label = "\(project.name) \(project.tabs.count) · \(state.name(of: project.profile))"
             let item = lane.button(" \(label)", icon: "folder", help: "\(label), switch workspace", x: x, y: 2, w: 166,
-                                   h: 24, color: active ? Ink.amber : Ink.muted, fill: active ? Ink.tile : .clear,
+                                   h: 24, color: active ? Ink.workspaceText : Ink.muted, fill: active ? Ink.workspace : .clear,
                                    size: 11) { [weak self] in self?.switchTo(project) }
             if active { selection = item }
             x += 170
@@ -242,10 +242,10 @@ extension ProductWindowController {
         toolbar.place(addressBox, 106, 6, fieldWidth, extended ? 47 : 28)
         for child in addressBox.subviews where child !== address { child.removeFromSuperview() }
         let editing = address.currentEditor() != nil
-        addressBox.paint(state.isPrivate ? Ink.purple : Ink.body, radius: 8, border: editing ? Ink.mint : Ink.edge,
+        addressBox.paint(state.isPrivate ? Ink.purple : Ink.body, radius: 8, border: editing ? Ink.accent : Ink.edge,
                          weight: editing ? 2 : 1)
         addressBox.icon(web ? "shield" : "magnifyingglass", web ? "Protection status for this origin" : "Focus address",
-                        2, 0, color: web ? Ink.muted : Ink.mint) { [weak self] in
+                        2, 0, color: web ? Ink.muted : Ink.accent) { [weak self] in
             self?.perform(web ? .protection : .focus)
         }
         var right = fieldWidth - 4
@@ -256,7 +256,7 @@ extension ProductWindowController {
                             right, 0, color: marked ? Ink.amber : Ink.muted) { [weak self] in self?.perform(.bookmark) }
             if prefs.visitLaterButton {
                 right -= 28
-                addressBox.icon("clock.badge.plus", "Save for later", right, 0, color: Ink.mint) { [weak self] in self?.perform(.later) }
+                addressBox.icon("clock.badge.plus", "Save for later", right, 0, color: Ink.accent) { [weak self] in self?.perform(.later) }
             }
         }
         let full = page?.url ?? ""

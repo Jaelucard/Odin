@@ -1,7 +1,7 @@
 mod frame;
 use super::*;
 use crate::product::shortcut;
-use crate::product_ui::{background, Chrome, MenuAnchor, MenuItem, Model, Regions};
+use crate::product_ui::{background, divider_grip, Chrome, MenuAnchor, MenuItem, Model, Regions};
 
 struct Surface {
     id: String,
@@ -360,7 +360,7 @@ pub(super) unsafe fn paint(dc: HDC, bounds: &RECT) {
             let y = (r.top + r.bottom) / 2;
             let a = px(2, scene.scale);
             let b = px(18, scene.scale);
-            SetDCBrushColor(dc, 0x00c9bfb7);
+            SetDCBrushColor(dc, divider_grip());
             FillRect(
                 dc,
                 &RECT {

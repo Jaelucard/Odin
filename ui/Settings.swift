@@ -13,7 +13,7 @@ extension ProductWindowController {
         let categories = ["Appearance", "Commands", "Search", "Memory", "Privacy", "About"]
         if narrow {
             view.text("Settings", 18, 15, 142, 36, size: 20, weight: .semibold)
-            view.button(settingsSection + "   ⌄", x: width - 178, y: 16, w: 158, h: 33, color: Ink.mint, fill: Ink.forest) { [weak self, weak view] in
+            view.button(settingsSection + "   ⌄", x: width - 178, y: 16, w: 158, h: 33, color: Ink.accent, fill: Ink.selected) { [weak self, weak view] in
                 guard let self = self, let view = view else { return }
                 let menu = NSMenu()
                 for name in categories {
@@ -28,7 +28,7 @@ extension ProductWindowController {
                 let selected = settingsSection == name
                 let icon = ["rectangle.3.group", "command", "magnifyingglass", "memorychip", "lock", "info.circle"][index]
                 rail.button("  \(name)", icon: icon, x: 11, y: 72 + CGFloat(index) * 38, w: 180, h: 34,
-                            color: selected ? Ink.mint : Ink.ink, fill: selected ? Ink.forest : .clear,
+                            color: selected ? Ink.accent : Ink.ink, fill: selected ? Ink.selected : .clear,
                             left: true, size: 13) { [weak self] in self?.settingsSection = name; self?.refresh() }
             }
         }
@@ -45,7 +45,7 @@ extension ProductWindowController {
             let size = min(144, w * 0.39)
             rows.text(title, left, y, w - size - 10, 37, size: 13, weight: .medium)
             rows.button(value, help: "\(title), \(value)", x: left + w - size, y: y + 3, w: size, h: 30,
-                        color: Ink.mint, fill: Ink.forest, action: action)
+                        color: Ink.accent, fill: Ink.selected, action: action)
             y += 46
         }
         func toggle(_ title: String, _ key: WritableKeyPath<ProductPreferences, Bool>) {
@@ -55,7 +55,7 @@ extension ProductWindowController {
             }
         }
         func subheading(_ title: String) {
-            rows.text(title, left, y, w, 34, size: 15, color: Ink.mint, weight: .semibold)
+            rows.text(title, left, y, w, 34, size: 15, color: Ink.accent, weight: .semibold)
             y += 40
         }
         func explanation(_ text: String) {
